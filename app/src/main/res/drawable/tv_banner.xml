@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+    <!-- Deep obsidian background -->
+    <path
+        android:fillColor="#FF0D111A"
+        android:pathData="M0,0h320v180h-320z" />
+    <!-- Subtle diagonal accent stripe -->
+    <path
+        android:fillColor="#184F8CFF"
+        android:pathData="M180,0 L320,0 L320,180 L120,180 Z" />
+    <!-- Glowing play badge circle -->
+    <path
+        android:fillColor="#FF4F8CFF"
+        android:pathData="M96,90m-36,0a36,36 0,1 1,72 0a36,36 0,1 1,-72 0" />
+    <!-- Crisp white play triangle -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M86,73 L114,90 L86,107 Z" />
+    <!-- Minimalist AVP monogram bars -->
+    <path
+        android:fillColor="#FFE8EEF8"
+        android:pathData="M154,110 L166,70 L174,70 L186,110 L178,110 L175.5,101 L164.5,101 L162,110 Z M166.5,94 L173.5,94 L170,81 Z" />
+    <path
+        android:fillColor="#FFE8EEF8"
+        android:pathData="M192,70 L200,70 L209,99 L218,70 L226,70 L213,110 L205,110 Z" />
+    <path
+        android:fillColor="#FF38D9A9"
+        android:pathData="M234,70 L252,70 C260,70 265,75 265,83 C265,91 260,96 252,96 L242,96 L242,110 L234,110 Z M242,77 L242,89 L251,89 C255,89 257,86.8 257,83 C257,79.2 255,77 251,77 Z" />
+</vector>

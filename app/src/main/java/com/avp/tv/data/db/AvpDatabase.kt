@@ -1,0 +1,171 @@
+package com.avp.tv.data.db
+
+import android.content.Context
+import androidx.room.Dao
+import androidx.room.Database
+import androidx.room.Delete
+import androidx.room.Entity
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.Update
+import com.avp.tv.data.model.NetworkProtocol
+import com.avp.tv.data.model.NetworkServer
+import kotlinx.coroutines.flow.Flow
+
+@Entity(tableName = "servers")
+data class ServerEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val protocol: String,
+    val host: String,
+    val port: Int,
+    val shareName: String = "",
+    val username: String = "",
+    val password: String = "",
+    val domain: String = "",
+    val createdAtMs: Long = System.currentTimeMillis()
+) {
+    fun toModel(): NetworkServer = NetworkServer(
+        id = id,
+        name = name,
+        protocol = NetworkProtocol.fromName(protocol),
+        host = host,
+        port = port,
+        shareName = shareName,
+        username = username,
+        password = password,
+        domain = domain
+    )
+
+    companion object {
+        fun fromModel(server: NetworkServer): ServerEntity = ServerEntity(
+            id = server.id,
+            name = server.name,
+            protocol = server.protocol.name,
+            host = server.host,
+            port = server.port,
+            shareName = server.shareName,
+            username = server.username,
+            password = server.password,
+            domain = server.domain
+        )
+    }
+}
+
+@Entity(tableName = "favorites")
+data class FavoriteEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val alias: String,
+    val serverId: Long,
+    val path: String,
+    val fullUri: String,
+    val protocol: String,
+    val isDirectory: Boolean = true,
+    val sortOrder: Int = 0,
+    val addedAtMs: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "watch_history")
+data class WatchHistoryEntity(
+    @PrimaryKey val uri: String,
+    val title: String,
+    val serverId: Long,
+    val parentPath: String,
+    val positionMs: Long,
+    val durationMs: Long,
+    val lastPlayedMs: Long = System.currentTimeMillis(),
+    val completed: Boolean = false
+) {
+    val progressFraction: Float
+        get() = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+}
+
+@Dao
+interface ServerDao {
+    @Query("SELECT * FROM servers ORDER BY name COLLATE NOCASE ASC")
+    fun observeAll(): Flow<List<ServerEntity>>
+
+    @Query("SELECT * FROM servers WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): ServerEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(server: ServerEntity): Long
+
+    @Delete
+    suspend fun delete(server: ServerEntity)
+
+    @Query("DELETE FROM servers WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface FavoriteDao {
+    @Query("SELECT * FROM favorites ORDER BY sortOrder ASC, addedAtMs DESC")
+    fun observeAll(): Flow<List<FavoriteEntity>>
+
+    @Query("SELECT * FROM favorites WHERE fullUri = :uri LIMIT 1")
+    suspend fun getByUri(uri: String): FavoriteEntity?
+
+    @Query("SELECT EXISTS(SELECT 1 FROM favorites WHERE fullUri = :uri)")
+    fun observeIsFavorite(uri: String): Flow<Boolean>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(favorite: FavoriteEntity): Long
+
+    @Update
+    suspend fun update(favorite: FavoriteEntity)
+
+    @Query("DELETE FROM favorites WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM favorites WHERE fullUri = :uri")
+    suspend fun deleteByUri(uri: String)
+}
+
+@Dao
+interface WatchHistoryDao {
+    @Query("SELECT * FROM watch_history ORDER BY lastPlayedMs DESC LIMIT 50")
+    fun observeRecent(): Flow<List<WatchHistoryEntity>>
+
+    @Query("SELECT * FROM watch_history WHERE uri = :uri LIMIT 1")
+    suspend fun getByUri(uri: String): WatchHistoryEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entry: WatchHistoryEntity)
+
+    @Query("DELETE FROM watch_history WHERE uri = :uri")
+    suspend fun deleteByUri(uri: String)
+
+    @Query("DELETE FROM watch_history")
+    suspend fun clearAll()
+}
+
+@Database(
+    entities = [ServerEntity::class, FavoriteEntity::class, WatchHistoryEntity::class],
+    version = 1,
+    exportSchema = false
+)
+abstract class AvpDatabase : RoomDatabase() {
+    abstract fun serverDao(): ServerDao
+    abstract fun favoriteDao(): FavoriteDao
+    abstract fun watchHistoryDao(): WatchHistoryDao
+
+    companion object {
+        @Volatile
+        private var INSTANCE: AvpDatabase? = null
+
+        fun getInstance(context: Context): AvpDatabase {
+            return INSTANCE ?: synchronized(this) {
+                INSTANCE ?: Room.databaseBuilder(
+                    context.applicationContext,
+                    AvpDatabase::class.java,
+                    "avp_database.db"
+                ).build().also { INSTANCE = it }
+            }
+        }
+    }
+}

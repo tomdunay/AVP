@@ -1,0 +1,946 @@
+package com.avp.tv.ui.iptv
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.tv.material3.Border
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.ExperimentalTvMaterial3Api
+import androidx.tv.material3.Icon
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Surface
+import androidx.tv.material3.Text
+import com.avp.tv.data.iptv.IptvChannel
+import com.avp.tv.data.iptv.IptvCountryGroup
+import com.avp.tv.ui.IptvUiState
+import com.avp.tv.ui.theme.AvpColors
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+private val IPTV_ALPHABET = listOf('#') + ('A'..'Z').toList()
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+fun IptvScreen(
+    state: IptvUiState,
+    favoriteUris: Set<String>,
+    pinnedCountries: Set<String>,
+    pinnedChannels: Set<String>,
+    onSelectCountry: (String?, Int?) -> Unit,
+    onPlayChannel: (IptvChannel, List<IptvChannel>, Int) -> Unit,
+    onToggleFavoriteChannel: (IptvChannel) -> Unit,
+    onToggleFavoriteCountry: (String) -> Unit,
+    onTogglePinCountryToTop: (String) -> Unit,
+    onTogglePinChannelToTop: (IptvChannel) -> Unit,
+    onUpdateSearch: (String) -> Unit,
+    onRefresh: () -> Unit,
+    onAddCustomM3uUrl: (String) -> Unit
+) {
+    val activeGroup = state.activeCountryGroup
+    var showSearchBar by remember { mutableStateOf(false) }
+    var showAddM3uDialog by remember { mutableStateOf(false) }
+    var contextChannel by remember { mutableStateOf<IptvChannel?>(null) }
+    var contextCountry by remember { mutableStateOf<String?>(null) }
+
+    BackHandler(enabled = activeGroup != null) {
+        onSelectCountry(null, null)
+        showSearchBar = false
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Transparent)
+            .padding(horizontal = 28.dp, vertical = 20.dp)
+    ) {
+        // --- Header ---
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (activeGroup != null) {
+                IptvIconPill(
+                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "All Countries",
+                    onClick = {
+                        onSelectCountry(null, null)
+                        showSearchBar = false
+                    }
+                )
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = activeGroup?.country ?: "Live IPTV",
+                    style = MaterialTheme.typography.displaySmall,
+                    color = AvpColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val updatedHint = when {
+                    state.isBackgroundUpdating -> "Auto-updating..."
+                    state.lastUpdatedMs > 0L -> {
+                        val ageHours = ((System.currentTimeMillis() - state.lastUpdatedMs) / 3_600_000L).coerceAtLeast(0L)
+                        if (ageHours == 0L) "Auto-updated recently" else "Auto-updated ${ageHours}h ago"
+                    }
+                    else -> "Auto-updates every 12h"
+                }
+                val subtitle = if (activeGroup != null) {
+                    "${activeGroup.channels.size} channels  •  Hold OK to pin channel  •  $updatedHint"
+                } else if (state.countries.isNotEmpty()) {
+                    "${state.countries.size} countries  •  ${state.totalChannels} streams  •  Hold OK to pin country  •  $updatedHint"
+                } else {
+                    "Free-to-air & public online TV streams organized by country"
+                }
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = AvpColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            if (state.isBackgroundUpdating) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = AvpColors.Secondary
+                )
+            }
+
+            if (activeGroup != null) {
+                val isCountryPinned = "iptv-country://${activeGroup.country}" in favoriteUris
+                IptvTextPill(
+                    icon = if (isCountryPinned) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                    label = if (isCountryPinned) "Pinned" else "Pin Country",
+                    tint = if (isCountryPinned) AvpColors.FavoriteGold else AvpColors.TextPrimary,
+                    onClick = { onToggleFavoriteCountry(activeGroup.country) }
+                )
+            }
+
+            IptvIconPill(
+                icon = Icons.Rounded.Search,
+                contentDescription = "Search",
+                tint = if (showSearchBar || state.searchQuery.isNotEmpty()) AvpColors.Primary else AvpColors.TextPrimary,
+                onClick = {
+                    showSearchBar = !showSearchBar
+                    if (!showSearchBar && state.searchQuery.isNotEmpty()) {
+                        onUpdateSearch("")
+                    }
+                }
+            )
+
+            if (activeGroup == null) {
+                IptvTextPill(
+                    icon = Icons.Rounded.Add,
+                    label = "Add M3U",
+                    onClick = { showAddM3uDialog = true }
+                )
+            }
+
+            IptvIconPill(
+                icon = Icons.Rounded.Refresh,
+                contentDescription = "Refresh",
+                onClick = onRefresh
+            )
+        }
+
+        AnimatedVisibility(visible = showSearchBar) {
+            OutlinedTextField(
+                value = state.searchQuery,
+                onValueChange = onUpdateSearch,
+                placeholder = {
+                    Text(
+                        if (activeGroup != null) "Filter channels in ${activeGroup.country}..."
+                        else "Search countries or channels...",
+                        color = AvpColors.TextMuted
+                    )
+                },
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = AvpColors.Primary,
+                    unfocusedBorderColor = AvpColors.Divider,
+                    focusedTextColor = AvpColors.TextPrimary,
+                    unfocusedTextColor = AvpColors.TextPrimary,
+                    cursorColor = AvpColors.Primary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp)
+            )
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        // --- Body ---
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            when {
+                state.isLoading -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressIndicator(color = AvpColors.Primary, strokeWidth = 3.dp)
+                            Spacer(Modifier.height(14.dp))
+                            Text("Loading worldwide free-to-air IPTV directory...", color = AvpColors.TextSecondary)
+                        }
+                    }
+                }
+
+                state.errorMessage != null && state.countries.isEmpty() -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text("Could not load IPTV directory", style = MaterialTheme.typography.titleLarge, color = AvpColors.Danger)
+                            Text(state.errorMessage, style = MaterialTheme.typography.bodyMedium, color = AvpColors.TextSecondary)
+                            IptvTextPill(icon = Icons.Rounded.Refresh, label = "Retry", onClick = onRefresh)
+                        }
+                    }
+                }
+
+                activeGroup != null -> {
+                    CountryChannelList(
+                        group = activeGroup,
+                        savedChannelIndex = state.activeSavedChannelIndex,
+                        searchQuery = state.searchQuery,
+                        favoriteUris = favoriteUris,
+                        pinnedChannels = pinnedChannels,
+                        onPlayChannel = { ch, list, idx -> onPlayChannel(ch, list, idx) },
+                        onLongClickChannel = { ch -> contextChannel = ch }
+                    )
+                }
+
+                else -> {
+                    val query = state.searchQuery.trim()
+                    val filteredCountries = remember(state.countries, query, pinnedCountries) {
+                        val base = if (query.isEmpty()) state.countries
+                        else state.countries.filter { it.country.contains(query, ignoreCase = true) }
+                        if (pinnedCountries.isEmpty()) base
+                        else base.sortedByDescending { it.country in pinnedCountries }
+                    }
+                    val gridState = rememberLazyGridState()
+                    val restoreCountryFocus = remember { FocusRequester() }
+                    val restoreGridIdx = state.savedCountryGridIndex.coerceIn(0, (filteredCountries.size - 1).coerceAtLeast(0))
+
+                    LaunchedEffect(filteredCountries.size, state.savedCountryGridIndex) {
+                        if (filteredCountries.isNotEmpty() && query.isEmpty()) {
+                            gridState.scrollToItem(restoreGridIdx)
+                            delay(40)
+                            runCatching { restoreCountryFocus.requestFocus() }
+                        }
+                    }
+
+                    if (filteredCountries.isEmpty()) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "No countries match \"$query\"",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = AvpColors.TextSecondary
+                            )
+                        }
+                    } else {
+                        val countryLetterMap = remember(filteredCountries, pinnedCountries) {
+                            val map = LinkedHashMap<Char, Int>()
+                            // First pass: map letters to the normal (unpinned) alphabetical list
+                            filteredCountries.forEachIndexed { idx, g ->
+                                if (g.country !in pinnedCountries) {
+                                    val ch = g.country.trimStart().firstOrNull()?.uppercaseChar() ?: '#'
+                                    val letter = if (ch in 'A'..'Z') ch else '#'
+                                    if (!map.containsKey(letter)) map[letter] = idx
+                                }
+                            }
+                            // Fallback pass: only if a letter exists exclusively among pinned countries
+                            filteredCountries.forEachIndexed { idx, g ->
+                                val ch = g.country.trimStart().firstOrNull()?.uppercaseChar() ?: '#'
+                                val letter = if (ch in 'A'..'Z') ch else '#'
+                                if (!map.containsKey(letter)) map[letter] = idx
+                            }
+                            map
+                        }
+                        val gridScope = rememberCoroutineScope()
+
+                        Row(modifier = Modifier.fillMaxSize()) {
+                            LazyVerticalGrid(
+                                columns = GridCells.Adaptive(minSize = 210.dp),
+                                state = gridState,
+                                contentPadding = PaddingValues(top = 4.dp, bottom = 36.dp, end = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.weight(1f).fillMaxHeight()
+                            ) {
+                                gridItemsIndexed(
+                                    items = filteredCountries,
+                                    key = { _, g -> g.country },
+                                    contentType = { _, _ -> "country_card" }
+                                ) { idx, group ->
+                                    val isFav = "iptv-country://${group.country}" in favoriteUris
+                                    val isTopPinned = group.country in pinnedCountries
+                                    CountryCard(
+                                        group = group,
+                                        isFavorite = isFav,
+                                        isPinnedToTop = isTopPinned,
+                                        modifier = if (idx == restoreGridIdx) Modifier.focusRequester(restoreCountryFocus) else Modifier,
+                                        onClick = {
+                                            showSearchBar = false
+                                            onSelectCountry(group.country, idx)
+                                        },
+                                        onLongClick = { contextCountry = group.country }
+                                    )
+                                }
+                            }
+
+                            if (filteredCountries.size >= 12 && countryLetterMap.size >= 3) {
+                                IptvAlphabetRail(
+                                    letterIndexMap = countryLetterMap,
+                                    onJump = { targetIdx ->
+                                        gridScope.launch { gridState.scrollToItem(targetIdx) }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showAddM3uDialog) {
+        AddM3uDialog(
+            onDismiss = { showAddM3uDialog = false },
+            onAdd = { url ->
+                showAddM3uDialog = false
+                onAddCustomM3uUrl(url)
+            }
+        )
+    }
+
+    contextChannel?.let { channel ->
+        val isFav = channel.streamUrl in favoriteUris
+        val isPinnedTop = channel.streamUrl in pinnedChannels
+        ChannelContextDialog(
+            title = channel.name,
+            pinLabel = if (isPinnedTop) "Unpin Channel from Top" else "Pin Channel to Top",
+            isPinnedTop = isPinnedTop,
+            favoriteLabel = if (isFav) "Remove Channel from Favorites" else "Add Channel to Favorites",
+            isFavorite = isFav,
+            onDismiss = { contextChannel = null },
+            onTogglePinTop = {
+                onTogglePinChannelToTop(channel)
+                contextChannel = null
+            },
+            onToggleFavorite = {
+                onToggleFavoriteChannel(channel)
+                contextChannel = null
+            }
+        )
+    }
+
+    contextCountry?.let { country ->
+        val isFav = "iptv-country://$country" in favoriteUris
+        val isPinnedTop = country in pinnedCountries
+        ChannelContextDialog(
+            title = "$country (IPTV)",
+            pinLabel = if (isPinnedTop) "Unpin Country from Top" else "Pin Country to Top",
+            isPinnedTop = isPinnedTop,
+            favoriteLabel = if (isFav) "Remove Country from Favorites" else "Add Country to Favorites",
+            isFavorite = isFav,
+            onDismiss = { contextCountry = null },
+            onTogglePinTop = {
+                onTogglePinCountryToTop(country)
+                contextCountry = null
+            },
+            onToggleFavorite = {
+                onToggleFavoriteCountry(country)
+                contextCountry = null
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun CountryCard(
+    group: IptvCountryGroup,
+    isFavorite: Boolean,
+    isPinnedToTop: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        onLongClick = onLongClick,
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.035f),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = if (isPinnedToTop) AvpColors.SurfaceElevated.copy(alpha = 0.92f) else AvpColors.Surface.copy(alpha = 0.88f),
+            focusedContainerColor = AvpColors.SurfaceFocused,
+            contentColor = AvpColors.TextPrimary,
+            focusedContentColor = Color.White
+        ),
+        border = ClickableSurfaceDefaults.border(
+            border = if (isPinnedToTop) Border(BorderStroke(1.dp, AvpColors.Primary.copy(alpha = 0.45f))) else Border.None,
+            focusedBorder = Border(BorderStroke(2.dp, AvpColors.PrimaryGlow))
+        ),
+        modifier = modifier
+            .fillMaxWidth()
+            .height(94.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(AvpColors.Primary.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Public,
+                    contentDescription = null,
+                    tint = AvpColors.Primary,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = group.country,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "${group.channels.size} channel${if (group.channels.size == 1) "" else "s"}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = AvpColors.Secondary
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (isPinnedToTop) {
+                    Icon(
+                        imageVector = Icons.Rounded.PushPin,
+                        contentDescription = "Pinned to Top",
+                        tint = AvpColors.PrimaryGlow,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                if (isFavorite) {
+                    Icon(
+                        imageVector = Icons.Rounded.Star,
+                        contentDescription = "Favorite Country",
+                        tint = AvpColors.FavoriteGold,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun CountryChannelList(
+    group: IptvCountryGroup,
+    savedChannelIndex: Int,
+    searchQuery: String,
+    favoriteUris: Set<String>,
+    pinnedChannels: Set<String>,
+    onPlayChannel: (IptvChannel, List<IptvChannel>, Int) -> Unit,
+    onLongClickChannel: (IptvChannel) -> Unit
+) {
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val restoreFocusRequester = remember { FocusRequester() }
+
+    val visibleChannels = remember(group.channels, searchQuery, pinnedChannels) {
+        val q = searchQuery.trim()
+        val filtered = if (q.isEmpty()) group.channels
+        else group.channels.filter {
+            it.name.contains(q, ignoreCase = true) || it.category.contains(q, ignoreCase = true)
+        }
+        if (pinnedChannels.isEmpty()) filtered
+        else filtered.sortedByDescending { it.streamUrl in pinnedChannels }
+    }
+
+    val restoreIdx = savedChannelIndex.coerceIn(0, (visibleChannels.size - 1).coerceAtLeast(0))
+
+    // Restore exact channel scroll & D-pad focus when returning from a live stream!
+    LaunchedEffect(group.country, savedChannelIndex, visibleChannels.isNotEmpty()) {
+        if (visibleChannels.isNotEmpty() && searchQuery.isBlank()) {
+            listState.scrollToItem(restoreIdx)
+            delay(40)
+            runCatching { restoreFocusRequester.requestFocus() }
+        }
+    }
+
+    val letterIndexMap = remember(visibleChannels, pinnedChannels) {
+        val map = LinkedHashMap<Char, Int>()
+        // First pass: map letters to the normal (unpinned) alphabetical list
+        visibleChannels.forEachIndexed { idx, ch ->
+            if (ch.streamUrl !in pinnedChannels && !map.containsKey(ch.firstLetter)) {
+                map[ch.firstLetter] = idx
+            }
+        }
+        // Fallback pass: only if a letter exists exclusively among pinned channels
+        visibleChannels.forEachIndexed { idx, ch ->
+            if (!map.containsKey(ch.firstLetter)) {
+                map[ch.firstLetter] = idx
+            }
+        }
+        map
+    }
+
+    if (visibleChannels.isEmpty()) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(
+                text = "No channels match \"$searchQuery\"",
+                style = MaterialTheme.typography.titleMedium,
+                color = AvpColors.TextSecondary
+            )
+        }
+        return
+    }
+
+    Row(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(top = 4.dp, bottom = 36.dp, end = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.weight(1f).fillMaxHeight()
+        ) {
+            itemsIndexed(
+                items = visibleChannels,
+                key = { _, ch -> ch.id },
+                contentType = { _, _ -> "iptv_channel" }
+            ) { index, channel ->
+                val isFav = channel.streamUrl in favoriteUris
+                val isTopPinned = channel.streamUrl in pinnedChannels
+                Surface(
+                    onClick = { onPlayChannel(channel, visibleChannels, index) },
+                    onLongClick = { onLongClickChannel(channel) },
+                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
+                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1.014f),
+                    colors = ClickableSurfaceDefaults.colors(
+                        containerColor = if (isTopPinned) AvpColors.SurfaceElevated.copy(alpha = 0.92f) else AvpColors.Surface.copy(alpha = 0.88f),
+                        focusedContainerColor = AvpColors.SurfaceFocused,
+                        contentColor = AvpColors.TextPrimary,
+                        focusedContentColor = Color.White
+                    ),
+                    border = ClickableSurfaceDefaults.border(
+                        border = if (isTopPinned) Border(BorderStroke(1.dp, AvpColors.Primary.copy(alpha = 0.45f))) else Border.None,
+                        focusedBorder = Border(BorderStroke(2.dp, AvpColors.PrimaryGlow))
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (index == restoreIdx) Modifier.focusRequester(restoreFocusRequester) else Modifier)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(AvpColors.Secondary.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.LiveTv,
+                                contentDescription = null,
+                                tint = AvpColors.Secondary,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = channel.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (channel.category.isNotBlank()) {
+                                Text(
+                                    text = channel.category,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = AvpColors.TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        if (isTopPinned) {
+                            Icon(
+                                imageVector = Icons.Rounded.PushPin,
+                                contentDescription = "Pinned to Top",
+                                tint = AvpColors.PrimaryGlow,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                        }
+
+                        if (isFav) {
+                            Icon(
+                                imageVector = Icons.Rounded.Star,
+                                contentDescription = "Favorite",
+                                tint = AvpColors.FavoriteGold,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(AvpColors.Secondary.copy(alpha = 0.16f))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Text("LIVE", style = MaterialTheme.typography.labelMedium, color = AvpColors.Secondary)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (visibleChannels.size >= 12 && letterIndexMap.size >= 3) {
+            IptvAlphabetRail(
+                letterIndexMap = letterIndexMap,
+                onJump = { targetIdx ->
+                    scope.launch { listState.scrollToItem(targetIdx) }
+                }
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun IptvAlphabetRail(
+    letterIndexMap: Map<Char, Int>,
+    onJump: (Int) -> Unit
+) {
+    val activeLetters = remember(letterIndexMap) { IPTV_ALPHABET.filter { letterIndexMap.containsKey(it) } }
+    LazyColumn(
+        modifier = Modifier
+            .width(34.dp)
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(10.dp))
+            .background(AvpColors.Surface.copy(alpha = 0.7f))
+            .padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        itemsIndexed(activeLetters, key = { _, ch -> ch }) { _, letter ->
+            val targetIdx = letterIndexMap[letter] ?: 0
+            Surface(
+                onClick = { onJump(targetIdx) },
+                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(6.dp)),
+                colors = ClickableSurfaceDefaults.colors(
+                    containerColor = Color.Transparent,
+                    focusedContainerColor = AvpColors.Primary,
+                    contentColor = AvpColors.TextSecondary,
+                    focusedContentColor = Color.White
+                ),
+                modifier = Modifier
+                    .size(26.dp)
+                    .onFocusChanged { if (it.isFocused) onJump(targetIdx) }
+            ) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(letter.toString(), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun IptvIconPill(
+    icon: ImageVector,
+    contentDescription: String,
+    tint: Color = AvpColors.TextPrimary,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = AvpColors.SurfaceElevated,
+            focusedContainerColor = AvpColors.Primary,
+            contentColor = tint,
+            focusedContentColor = Color.White
+        ),
+        modifier = Modifier.size(40.dp)
+    ) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = contentDescription, modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun IptvTextPill(
+    icon: ImageVector,
+    label: String,
+    tint: Color = AvpColors.TextPrimary,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = AvpColors.SurfaceElevated,
+            focusedContainerColor = AvpColors.Primary,
+            contentColor = tint,
+            focusedContentColor = Color.White
+        )
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+            Text(label, style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun AddM3uDialog(
+    onDismiss: () -> Unit,
+    onAdd: (String) -> Unit
+) {
+    var url by remember { mutableStateOf("") }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .width(500.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(AvpColors.SurfaceElevated)
+                .padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Text("Add Custom M3U Playlist", style = MaterialTheme.typography.headlineMedium, color = AvpColors.TextPrimary)
+            OutlinedTextField(
+                value = url,
+                onValueChange = { url = it },
+                label = { Text("M3U / M3U8 URL (https://...)") },
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = AvpColors.Primary,
+                    unfocusedBorderColor = AvpColors.Divider,
+                    focusedTextColor = AvpColors.TextPrimary,
+                    unfocusedTextColor = AvpColors.TextPrimary,
+                    cursorColor = AvpColors.Primary
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Surface(
+                    onClick = onDismiss,
+                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                    colors = ClickableSurfaceDefaults.colors(
+                        containerColor = AvpColors.Surface,
+                        focusedContainerColor = AvpColors.Primary,
+                        contentColor = AvpColors.TextPrimary,
+                        focusedContentColor = Color.White
+                    )
+                ) {
+                    Text("Cancel", modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+                }
+                Spacer(Modifier.width(10.dp))
+                Surface(
+                    onClick = { if (url.isNotBlank()) onAdd(url) },
+                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                    colors = ClickableSurfaceDefaults.colors(
+                        containerColor = AvpColors.Primary,
+                        focusedContainerColor = AvpColors.PrimaryGlow,
+                        contentColor = Color(0xFF061124),
+                        focusedContentColor = Color.White
+                    )
+                ) {
+                    Text("Import", modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp))
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun ChannelContextDialog(
+    title: String,
+    pinLabel: String,
+    isPinnedTop: Boolean,
+    favoriteLabel: String,
+    isFavorite: Boolean,
+    onDismiss: () -> Unit,
+    onTogglePinTop: () -> Unit,
+    onToggleFavorite: () -> Unit
+) {
+    var hasSeenFreshKeyDown by remember { mutableStateOf(false) }
+    val firstFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        runCatching { firstFocus.requestFocus() }
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .width(440.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(AvpColors.SurfaceElevated)
+                .onPreviewKeyEvent { keyEvent ->
+                    val native = keyEvent.nativeKeyEvent
+                    val isSelectKey = native.keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER ||
+                        native.keyCode == android.view.KeyEvent.KEYCODE_ENTER ||
+                        native.keyCode == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER
+                    if (isSelectKey) {
+                        when (native.action) {
+                            android.view.KeyEvent.ACTION_DOWN -> {
+                                if (native.repeatCount == 0) hasSeenFreshKeyDown = true
+                                else if (!hasSeenFreshKeyDown) return@onPreviewKeyEvent true
+                            }
+                            android.view.KeyEvent.ACTION_UP -> {
+                                if (!hasSeenFreshKeyDown) return@onPreviewKeyEvent true
+                            }
+                        }
+                    }
+                    false
+                }
+                .padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(title, style = MaterialTheme.typography.titleLarge, color = AvpColors.TextPrimary, maxLines = 2)
+            Spacer(Modifier.height(2.dp))
+
+            Surface(
+                onClick = onTogglePinTop,
+                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                colors = ClickableSurfaceDefaults.colors(
+                    containerColor = AvpColors.Surface,
+                    focusedContainerColor = AvpColors.Primary,
+                    contentColor = if (isPinnedTop) AvpColors.PrimaryGlow else AvpColors.TextPrimary,
+                    focusedContentColor = Color.White
+                ),
+                modifier = Modifier.fillMaxWidth().focusRequester(firstFocus)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PushPin,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = pinLabel,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                }
+            }
+
+            Surface(
+                onClick = onToggleFavorite,
+                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                colors = ClickableSurfaceDefaults.colors(
+                    containerColor = AvpColors.Surface,
+                    focusedContainerColor = AvpColors.Primary,
+                    contentColor = if (isFavorite) AvpColors.FavoriteGold else AvpColors.TextPrimary,
+                    focusedContentColor = Color.White
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = favoriteLabel,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                }
+            }
+        }
+    }
+}

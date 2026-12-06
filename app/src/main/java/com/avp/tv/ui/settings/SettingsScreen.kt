@@ -1,0 +1,435 @@
+package com.avp.tv.ui.settings
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.tv.material3.Border
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.ExperimentalTvMaterial3Api
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Surface
+import androidx.tv.material3.Text
+import com.avp.tv.data.model.HwDecodingMode
+import com.avp.tv.data.model.ResumeMode
+import com.avp.tv.data.model.SortOrder
+import com.avp.tv.data.model.ViewMode
+import com.avp.tv.data.prefs.AppSettings
+import com.avp.tv.ui.theme.AvpColors
+
+private val CACHE_OPTIONS = listOf(500, 1000, 1500, 2500, 4000, 6000)
+private val IPTV_BUFFER_OPTIONS = listOf(2500, 4000, 6000, 10000, 15000)
+private val SKIP_OPTIONS = listOf(5, 10, 15, 30, 60)
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+fun SettingsScreen(
+    settings: AppSettings,
+    onSetHwDecoding: (HwDecodingMode) -> Unit,
+    onSetNetworkCache: (Int) -> Unit,
+    onSetIptvBuffer: (Int) -> Unit,
+    onSetAudioPassthrough: (Boolean) -> Unit,
+    onSetSkipInterval: (Int) -> Unit,
+    onSetResumeMode: (ResumeMode) -> Unit,
+    onSetAutoPlayNext: (Boolean) -> Unit,
+    onSetDefaultViewMode: (ViewMode) -> Unit,
+    onSetDefaultSortOrder: (SortOrder) -> Unit,
+    onSetShowHiddenFiles: (Boolean) -> Unit,
+    onSetShowAlphabetOverlay: (Boolean) -> Unit,
+    onSetPasswordProtectEnabled: (Boolean) -> Unit,
+    onSetAppPassword: (String) -> Unit,
+    onClearCache: () -> Unit,
+    onClearHistory: () -> Unit
+) {
+    var showPasswordDialog by remember { mutableStateOf(false) }
+    var enableAfterPasswordSet by remember { mutableStateOf(false) }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Transparent)
+            .padding(horizontal = 32.dp, vertical = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(bottom = 44.dp)
+    ) {
+        item {
+            Text("Settings", style = MaterialTheme.typography.displaySmall, color = AvpColors.TextPrimary)
+            Text(
+                "LibVLC playback engine, navigation speed, and cache controls",
+                style = MaterialTheme.typography.bodyMedium,
+                color = AvpColors.TextSecondary
+            )
+            Spacer(Modifier.height(10.dp))
+        }
+
+        // --- Playback Engine (LibVLC) ---
+        item { SectionHeader("VLC PLAYBACK ENGINE") }
+
+        item {
+            SettingCycleRow(
+                title = "Hardware Acceleration",
+                subtitle = "MediaCodec GPU decoding for smooth 4K/HEVC playback",
+                value = settings.hwDecodingMode.label,
+                onClick = {
+                    val next = HwDecodingMode.entries[(settings.hwDecodingMode.ordinal + 1) % HwDecodingMode.entries.size]
+                    onSetHwDecoding(next)
+                }
+            )
+        }
+
+        item {
+            SettingCycleRow(
+                title = "LAN Network Buffer Cache",
+                subtitle = "For local SMB / NAS shares (lower = faster seeking)",
+                value = "${settings.networkCacheMs} ms",
+                onClick = {
+                    val curIdx = CACHE_OPTIONS.indexOf(settings.networkCacheMs).let { if (it < 0) 2 else it }
+                    onSetNetworkCache(CACHE_OPTIONS[(curIdx + 1) % CACHE_OPTIONS.size])
+                }
+            )
+        }
+
+        item {
+            SettingCycleRow(
+                title = "Live IPTV Read-Ahead Buffer",
+                subtitle = "Extra cushion for internet IPTV streams to absorb server hiccups",
+                value = "${settings.iptvBufferMs} ms",
+                onClick = {
+                    val curIdx = IPTV_BUFFER_OPTIONS.indexOf(settings.iptvBufferMs).let { if (it < 0) 2 else it }
+                    onSetIptvBuffer(IPTV_BUFFER_OPTIONS[(curIdx + 1) % IPTV_BUFFER_OPTIONS.size])
+                }
+            )
+        }
+
+        item {
+            SettingToggleRow(
+                title = "HDMI Audio Passthrough",
+                subtitle = "Pass AC3 / E-AC3 / DTS bitstreams directly to AV receiver",
+                checked = settings.audioPassthrough,
+                onClick = { onSetAudioPassthrough(!settings.audioPassthrough) }
+            )
+        }
+
+        item {
+            SettingCycleRow(
+                title = "D-Pad Skip Interval",
+                subtitle = "Seconds jumped on Left / Right press during playback",
+                value = "${settings.skipIntervalSeconds}s",
+                onClick = {
+                    val curIdx = SKIP_OPTIONS.indexOf(settings.skipIntervalSeconds).let { if (it < 0) 1 else it }
+                    onSetSkipInterval(SKIP_OPTIONS[(curIdx + 1) % SKIP_OPTIONS.size])
+                }
+            )
+        }
+
+        item {
+            SettingCycleRow(
+                title = "Resume Behavior",
+                subtitle = "Automatically continue partially watched videos",
+                value = settings.resumeMode.label,
+                onClick = {
+                    val next = ResumeMode.entries[(settings.resumeMode.ordinal + 1) % ResumeMode.entries.size]
+                    onSetResumeMode(next)
+                }
+            )
+        }
+
+        item {
+            SettingToggleRow(
+                title = "Auto-Play Next Video",
+                subtitle = "Automatically start the next video in the same folder when playback ends",
+                checked = settings.autoPlayNext,
+                onClick = { onSetAutoPlayNext(!settings.autoPlayNext) }
+            )
+        }
+
+        // --- Navigation & UI ---
+        item { SectionHeader("FILE BROWSER & SPEED") }
+
+        item {
+            SettingCycleRow(
+                title = "Default View Mode",
+                subtitle = "Compact List is fastest for large libraries",
+                value = settings.defaultViewMode.label,
+                onClick = {
+                    val next = if (settings.defaultViewMode == ViewMode.LIST) ViewMode.GRID else ViewMode.LIST
+                    onSetDefaultViewMode(next)
+                }
+            )
+        }
+
+        item {
+            SettingCycleRow(
+                title = "Default Sort Order",
+                subtitle = "Applied automatically when opening network folders",
+                value = settings.defaultSortOrder.label,
+                onClick = {
+                    val next = SortOrder.entries[(settings.defaultSortOrder.ordinal + 1) % SortOrder.entries.size]
+                    onSetDefaultSortOrder(next)
+                }
+            )
+        }
+
+        item {
+            SettingToggleRow(
+                title = "Fast-Scroll Letter Overlay",
+                subtitle = "Show floating A–Z letter indicator while scrolling quickly",
+                checked = settings.showAlphabetOverlay,
+                onClick = { onSetShowAlphabetOverlay(!settings.showAlphabetOverlay) }
+            )
+        }
+
+        item {
+            SettingToggleRow(
+                title = "Show Hidden Files",
+                subtitle = "Display dot-files (e.g. .DS_Store, .hidden) in folders",
+                checked = settings.showHiddenFiles,
+                onClick = { onSetShowHiddenFiles(!settings.showHiddenFiles) }
+            )
+        }
+
+        // --- Security ---
+        item { SectionHeader("SECURITY") }
+
+        item {
+            SettingToggleRow(
+                title = "Password Protect App",
+                subtitle = "Ask for your password every time AVP is launched",
+                checked = settings.passwordProtectEnabled,
+                onClick = {
+                    if (!settings.passwordProtectEnabled && settings.appPassword.isBlank()) {
+                        enableAfterPasswordSet = true
+                        showPasswordDialog = true
+                    } else {
+                        onSetPasswordProtectEnabled(!settings.passwordProtectEnabled)
+                    }
+                }
+            )
+        }
+
+        item {
+            SettingCycleRow(
+                title = "App Password",
+                subtitle = "Password required on launch when protection is enabled",
+                value = if (settings.appPassword.isNotBlank()) "••••••  (Edit)" else "Not Set",
+                accent = if (settings.appPassword.isNotBlank()) AvpColors.Secondary else AvpColors.TextMuted,
+                onClick = {
+                    enableAfterPasswordSet = false
+                    showPasswordDialog = true
+                }
+            )
+        }
+
+        // --- Maintenance ---
+        item { SectionHeader("STORAGE & CACHE") }
+
+        item {
+            SettingCycleRow(
+                title = "Clear Directory Cache",
+                subtitle = "Force fresh listings from all network shares on next open",
+                value = "Clear",
+                accent = AvpColors.Primary,
+                onClick = onClearCache
+            )
+        }
+
+        item {
+            SettingCycleRow(
+                title = "Clear Watch History",
+                subtitle = "Remove all saved resume positions and watched badges",
+                value = "Clear",
+                accent = AvpColors.Danger,
+                onClick = onClearHistory
+            )
+        }
+    }
+
+    if (showPasswordDialog) {
+        SetPasswordDialog(
+            currentPassword = settings.appPassword,
+            onDismiss = {
+                showPasswordDialog = false
+                enableAfterPasswordSet = false
+            },
+            onSave = { newPassword ->
+                onSetAppPassword(newPassword)
+                showPasswordDialog = false
+                enableAfterPasswordSet = false
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun SetPasswordDialog(
+    currentPassword: String,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit
+) {
+    var password by remember { mutableStateOf(currentPassword) }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .width(440.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(AvpColors.SurfaceElevated)
+                .padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Text(
+                text = "Set App Password",
+                style = MaterialTheme.typography.headlineMedium,
+                color = AvpColors.TextPrimary
+            )
+            Text(
+                text = "Enter the password that AVP will ask for on launch.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = AvpColors.TextSecondary
+            )
+            OutlinedTextField(
+                value = password,
+                onValueChange = { password = it },
+                label = { Text("Password") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = AvpColors.Primary,
+                    unfocusedBorderColor = AvpColors.Divider,
+                    focusedTextColor = AvpColors.TextPrimary,
+                    unfocusedTextColor = AvpColors.TextPrimary,
+                    focusedLabelColor = AvpColors.Primary,
+                    unfocusedLabelColor = AvpColors.TextSecondary,
+                    cursorColor = AvpColors.Primary
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                Surface(
+                    onClick = onDismiss,
+                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                    colors = ClickableSurfaceDefaults.colors(
+                        containerColor = AvpColors.Surface,
+                        focusedContainerColor = AvpColors.Primary,
+                        contentColor = AvpColors.TextPrimary,
+                        focusedContentColor = Color.White
+                    )
+                ) {
+                    Text("Cancel", modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+                }
+                Spacer(Modifier.width(10.dp))
+                Surface(
+                    onClick = { onSave(password) },
+                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                    colors = ClickableSurfaceDefaults.colors(
+                        containerColor = AvpColors.Primary,
+                        focusedContainerColor = AvpColors.PrimaryGlow,
+                        contentColor = Color(0xFF061124),
+                        focusedContentColor = Color.White
+                    )
+                ) {
+                    Text("Save", modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp))
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun SectionHeader(title: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.labelLarge,
+        color = AvpColors.TextMuted,
+        modifier = Modifier.padding(top = 12.dp, bottom = 2.dp)
+    )
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun SettingCycleRow(
+    title: String,
+    subtitle: String,
+    value: String,
+    accent: Color = AvpColors.Secondary,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.012f),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = AvpColors.Surface,
+            focusedContainerColor = AvpColors.SurfaceFocused,
+            contentColor = AvpColors.TextPrimary
+        ),
+        border = ClickableSurfaceDefaults.border(
+            focusedBorder = Border(BorderStroke(2.dp, AvpColors.Primary))
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = title, style = MaterialTheme.typography.titleMedium)
+                Text(text = subtitle, style = MaterialTheme.typography.bodyMedium, color = AvpColors.TextSecondary)
+            }
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMedium,
+                color = accent,
+                modifier = Modifier.padding(start = 16.dp)
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun SettingToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onClick: () -> Unit
+) {
+    SettingCycleRow(
+        title = title,
+        subtitle = subtitle,
+        value = if (checked) "ON" else "OFF",
+        accent = if (checked) AvpColors.Secondary else AvpColors.TextMuted,
+        onClick = onClick
+    )
+}

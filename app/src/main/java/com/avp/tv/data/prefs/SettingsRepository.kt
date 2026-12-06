@@ -1,0 +1,251 @@
+package com.avp.tv.data.prefs
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.avp.tv.data.model.ColorPreset
+import com.avp.tv.data.model.DeinterlaceMode
+import com.avp.tv.data.model.HwDecodingMode
+import com.avp.tv.data.model.ResumeMode
+import com.avp.tv.data.model.SharpeningLevel
+import com.avp.tv.data.model.SortOrder
+import com.avp.tv.data.model.ViewMode
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.avpDataStore: DataStore<Preferences> by preferencesDataStore(name = "avp_settings")
+
+data class AppSettings(
+    val hwDecodingMode: HwDecodingMode = HwDecodingMode.AUTO,
+    val networkCacheMs: Int = 1500,
+    val iptvBufferMs: Int = 2500,
+    val audioPassthrough: Boolean = false,
+    val skipIntervalSeconds: Int = 10,
+    val resumeMode: ResumeMode = ResumeMode.AUTO,
+    val autoPlayNext: Boolean = true,
+    val defaultPlaybackSpeed: Float = 1.0f,
+    val subtitleLanguage: String = "eng",
+    val subtitleSizeSp: Int = 22,
+    val subtitleBackgroundOpacity: Int = 60,
+    val defaultViewMode: ViewMode = ViewMode.LIST,
+    val defaultSortOrder: SortOrder = SortOrder.NAME_ASC,
+    val showHiddenFiles: Boolean = false,
+    val showAlphabetOverlay: Boolean = true,
+    val sharpeningLevel: SharpeningLevel = SharpeningLevel.OFF,
+    val debandingEnabled: Boolean = false,
+    val colorPreset: ColorPreset = ColorPreset.STANDARD,
+    val deinterlaceMode: DeinterlaceMode = DeinterlaceMode.AUTO,
+    val autoFrameRateMatch: Boolean = false,
+    val passwordProtectEnabled: Boolean = false,
+    val appPassword: String = "",
+    val customIptvUrls: Set<String> = emptySet(),
+    val pinnedIptvCountries: Set<String> = emptySet(),
+    val pinnedIptvChannels: Set<String> = emptySet()
+) {
+    val activeEnhancementCount: Int
+        get() {
+            var count = 0
+            if (sharpeningLevel != SharpeningLevel.OFF) count++
+            if (debandingEnabled) count++
+            if (colorPreset != ColorPreset.STANDARD) count++
+            if (deinterlaceMode == DeinterlaceMode.ON) count++
+            if (autoFrameRateMatch) count++
+            return count
+        }
+}
+
+class SettingsRepository(private val context: Context) {
+
+    private object Keys {
+        val HW_DECODING = stringPreferencesKey("hw_decoding")
+        val NETWORK_CACHE_MS = intPreferencesKey("network_cache_ms")
+        val IPTV_BUFFER_MS = intPreferencesKey("iptv_buffer_ms")
+        val AUDIO_PASSTHROUGH = booleanPreferencesKey("audio_passthrough")
+        val SKIP_INTERVAL = intPreferencesKey("skip_interval")
+        val RESUME_MODE = stringPreferencesKey("resume_mode")
+        val AUTO_PLAY_NEXT = booleanPreferencesKey("auto_play_next")
+        val DEFAULT_SPEED = floatPreferencesKey("default_speed")
+        val SUBTITLE_LANG = stringPreferencesKey("subtitle_lang")
+        val SUBTITLE_SIZE = intPreferencesKey("subtitle_size")
+        val SUBTITLE_BG_OPACITY = intPreferencesKey("subtitle_bg_opacity")
+        val VIEW_MODE = stringPreferencesKey("view_mode")
+        val SORT_ORDER = stringPreferencesKey("sort_order")
+        val SHOW_HIDDEN = booleanPreferencesKey("show_hidden")
+        val SHOW_ALPHABET_OVERLAY = booleanPreferencesKey("show_alphabet_overlay")
+        val SHARPENING = stringPreferencesKey("enh_sharpening")
+        val DEBANDING = booleanPreferencesKey("enh_debanding")
+        val COLOR_PRESET = stringPreferencesKey("enh_color_preset")
+        val DEINTERLACE = stringPreferencesKey("enh_deinterlace")
+        val AUTO_FPS = booleanPreferencesKey("enh_auto_fps")
+        val PASSWORD_ENABLED = booleanPreferencesKey("sec_password_enabled")
+        val APP_PASSWORD = stringPreferencesKey("sec_app_password")
+        val CUSTOM_IPTV_URLS = stringSetPreferencesKey("iptv_custom_urls")
+        val PINNED_IPTV_COUNTRIES = stringSetPreferencesKey("iptv_pinned_countries")
+        val PINNED_IPTV_CHANNELS = stringSetPreferencesKey("iptv_pinned_channels")
+    }
+
+    val settingsFlow: Flow<AppSettings> = context.avpDataStore.data.map { prefs ->
+        AppSettings(
+            hwDecodingMode = HwDecodingMode.fromName(prefs[Keys.HW_DECODING] ?: HwDecodingMode.AUTO.name),
+            networkCacheMs = prefs[Keys.NETWORK_CACHE_MS] ?: 1500,
+            iptvBufferMs = prefs[Keys.IPTV_BUFFER_MS] ?: 2500,
+            audioPassthrough = prefs[Keys.AUDIO_PASSTHROUGH] ?: false,
+            skipIntervalSeconds = prefs[Keys.SKIP_INTERVAL] ?: 10,
+            resumeMode = ResumeMode.fromName(prefs[Keys.RESUME_MODE] ?: ResumeMode.AUTO.name),
+            autoPlayNext = prefs[Keys.AUTO_PLAY_NEXT] ?: true,
+            defaultPlaybackSpeed = prefs[Keys.DEFAULT_SPEED] ?: 1.0f,
+            subtitleLanguage = prefs[Keys.SUBTITLE_LANG] ?: "eng",
+            subtitleSizeSp = prefs[Keys.SUBTITLE_SIZE] ?: 22,
+            subtitleBackgroundOpacity = prefs[Keys.SUBTITLE_BG_OPACITY] ?: 60,
+            defaultViewMode = ViewMode.fromName(prefs[Keys.VIEW_MODE] ?: ViewMode.LIST.name),
+            defaultSortOrder = SortOrder.fromName(prefs[Keys.SORT_ORDER] ?: SortOrder.NAME_ASC.name),
+            showHiddenFiles = prefs[Keys.SHOW_HIDDEN] ?: false,
+            showAlphabetOverlay = prefs[Keys.SHOW_ALPHABET_OVERLAY] ?: true,
+            sharpeningLevel = SharpeningLevel.fromName(prefs[Keys.SHARPENING] ?: SharpeningLevel.OFF.name),
+            debandingEnabled = prefs[Keys.DEBANDING] ?: false,
+            colorPreset = ColorPreset.fromName(prefs[Keys.COLOR_PRESET] ?: ColorPreset.STANDARD.name),
+            deinterlaceMode = DeinterlaceMode.fromName(prefs[Keys.DEINTERLACE] ?: DeinterlaceMode.AUTO.name),
+            autoFrameRateMatch = prefs[Keys.AUTO_FPS] ?: false,
+            passwordProtectEnabled = prefs[Keys.PASSWORD_ENABLED] ?: false,
+            appPassword = prefs[Keys.APP_PASSWORD] ?: "",
+            customIptvUrls = prefs[Keys.CUSTOM_IPTV_URLS] ?: emptySet(),
+            pinnedIptvCountries = prefs[Keys.PINNED_IPTV_COUNTRIES] ?: emptySet(),
+            pinnedIptvChannels = prefs[Keys.PINNED_IPTV_CHANNELS] ?: emptySet()
+        )
+    }
+
+    suspend fun setHwDecodingMode(mode: HwDecodingMode) {
+        context.avpDataStore.edit { it[Keys.HW_DECODING] = mode.name }
+    }
+
+    suspend fun setNetworkCacheMs(ms: Int) {
+        context.avpDataStore.edit { it[Keys.NETWORK_CACHE_MS] = ms.coerceIn(300, 10000) }
+    }
+
+    suspend fun setIptvBufferMs(ms: Int) {
+        context.avpDataStore.edit { it[Keys.IPTV_BUFFER_MS] = ms.coerceIn(1500, 15000) }
+    }
+
+    suspend fun setAudioPassthrough(enabled: Boolean) {
+        context.avpDataStore.edit { it[Keys.AUDIO_PASSTHROUGH] = enabled }
+    }
+
+    suspend fun setSkipIntervalSeconds(seconds: Int) {
+        context.avpDataStore.edit { it[Keys.SKIP_INTERVAL] = seconds }
+    }
+
+    suspend fun setResumeMode(mode: ResumeMode) {
+        context.avpDataStore.edit { it[Keys.RESUME_MODE] = mode.name }
+    }
+
+    suspend fun setAutoPlayNext(enabled: Boolean) {
+        context.avpDataStore.edit { it[Keys.AUTO_PLAY_NEXT] = enabled }
+    }
+
+    suspend fun setDefaultViewMode(mode: ViewMode) {
+        context.avpDataStore.edit { it[Keys.VIEW_MODE] = mode.name }
+    }
+
+    suspend fun setDefaultSortOrder(order: SortOrder) {
+        context.avpDataStore.edit { it[Keys.SORT_ORDER] = order.name }
+    }
+
+    suspend fun setShowHiddenFiles(show: Boolean) {
+        context.avpDataStore.edit { it[Keys.SHOW_HIDDEN] = show }
+    }
+
+    suspend fun setShowAlphabetOverlay(show: Boolean) {
+        context.avpDataStore.edit { it[Keys.SHOW_ALPHABET_OVERLAY] = show }
+    }
+
+    suspend fun setSharpeningLevel(level: SharpeningLevel) {
+        context.avpDataStore.edit { it[Keys.SHARPENING] = level.name }
+    }
+
+    suspend fun setDebandingEnabled(enabled: Boolean) {
+        context.avpDataStore.edit { it[Keys.DEBANDING] = enabled }
+    }
+
+    suspend fun setColorPreset(preset: ColorPreset) {
+        context.avpDataStore.edit { it[Keys.COLOR_PRESET] = preset.name }
+    }
+
+    suspend fun setDeinterlaceMode(mode: DeinterlaceMode) {
+        context.avpDataStore.edit { it[Keys.DEINTERLACE] = mode.name }
+    }
+
+    suspend fun setAutoFrameRateMatch(enabled: Boolean) {
+        context.avpDataStore.edit { it[Keys.AUTO_FPS] = enabled }
+    }
+
+    suspend fun setPasswordProtectEnabled(enabled: Boolean) {
+        context.avpDataStore.edit { it[Keys.PASSWORD_ENABLED] = enabled }
+    }
+
+    suspend fun setAppPassword(password: String) {
+        context.avpDataStore.edit { it[Keys.APP_PASSWORD] = password }
+    }
+
+    suspend fun addCustomIptvUrl(url: String) {
+        val clean = url.trim()
+        if (clean.isBlank()) return
+        context.avpDataStore.edit { prefs ->
+            val current = prefs[Keys.CUSTOM_IPTV_URLS] ?: emptySet()
+            prefs[Keys.CUSTOM_IPTV_URLS] = current + clean
+        }
+    }
+
+    suspend fun removeCustomIptvUrl(url: String) {
+        context.avpDataStore.edit { prefs ->
+            val current = prefs[Keys.CUSTOM_IPTV_URLS] ?: emptySet()
+            prefs[Keys.CUSTOM_IPTV_URLS] = current - url
+        }
+    }
+
+    suspend fun togglePinnedIptvCountry(country: String): Boolean {
+        var nowPinned = false
+        context.avpDataStore.edit { prefs ->
+            val current = prefs[Keys.PINNED_IPTV_COUNTRIES] ?: emptySet()
+            if (country in current) {
+                prefs[Keys.PINNED_IPTV_COUNTRIES] = current - country
+                nowPinned = false
+            } else {
+                prefs[Keys.PINNED_IPTV_COUNTRIES] = current + country
+                nowPinned = true
+            }
+        }
+        return nowPinned
+    }
+
+    suspend fun togglePinnedIptvChannel(streamUrl: String): Boolean {
+        var nowPinned = false
+        context.avpDataStore.edit { prefs ->
+            val current = prefs[Keys.PINNED_IPTV_CHANNELS] ?: emptySet()
+            if (streamUrl in current) {
+                prefs[Keys.PINNED_IPTV_CHANNELS] = current - streamUrl
+                nowPinned = false
+            } else {
+                prefs[Keys.PINNED_IPTV_CHANNELS] = current + streamUrl
+                nowPinned = true
+            }
+        }
+        return nowPinned
+    }
+
+    suspend fun resetEnhancements() {
+        context.avpDataStore.edit {
+            it[Keys.SHARPENING] = SharpeningLevel.OFF.name
+            it[Keys.DEBANDING] = false
+            it[Keys.COLOR_PRESET] = ColorPreset.STANDARD.name
+            it[Keys.DEINTERLACE] = DeinterlaceMode.AUTO.name
+            it[Keys.AUTO_FPS] = false
+        }
+    }
+}
