@@ -98,12 +98,8 @@ dependencies {
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.kotlinx.coroutines.android)
 
-    // VLC for Android playback engine (LAN / SMB / MKV / all codecs)
+    // VLC for Android playback engine (LAN / SMB / IPTV / all codecs)
     implementation(libs.libvlc.all)
-
-    // Media3 ExoPlayer + HLS engine (buttery-smooth live IPTV streaming)
-    implementation(libs.media3.exoplayer)
-    implementation(libs.media3.exoplayer.hls)
 
     // Fast SMB2/3 network directory client
     implementation(libs.smbj)

@@ -62,7 +62,6 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
-import com.avp.tv.player.ExoIptvPlayerScreen
 import com.avp.tv.player.PlayerScreen
 import com.avp.tv.ui.MainViewModel
 import com.avp.tv.ui.NavSection
@@ -133,37 +132,20 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                 onUnlockAttempt = viewModel::tryUnlockApp
             )
         } else if (playbackSession != null) {
-            val activeSession = playbackSession!!
-            val isHttpIptv = activeSession.server == null &&
-                (activeSession.currentItem.fullUri.startsWith("http://", ignoreCase = true) ||
-                    activeSession.currentItem.fullUri.startsWith("https://", ignoreCase = true))
-            var forceVlcForUri by remember(activeSession.currentItem.fullUri) { mutableStateOf(false) }
-
-            if (isHttpIptv && !forceVlcForUri) {
-                ExoIptvPlayerScreen(
-                    session = activeSession,
-                    settings = settings,
-                    onPlayNext = viewModel::playNextInPlaylist,
-                    onPlayPrevious = viewModel::playPreviousInPlaylist,
-                    onFallbackToVlc = { forceVlcForUri = true },
-                    onExit = viewModel::closePlayer
-                )
-            } else {
-                PlayerScreen(
-                    session = activeSession,
-                    settings = settings,
-                    onSaveProgress = viewModel::saveWatchProgress,
-                    onPlayNext = viewModel::playNextInPlaylist,
-                    onPlayPrevious = viewModel::playPreviousInPlaylist,
-                    onSetSharpening = viewModel::setSharpeningLevel,
-                    onSetDebanding = viewModel::setDebandingEnabled,
-                    onSetColorPreset = viewModel::setColorPreset,
-                    onSetDeinterlace = viewModel::setDeinterlaceMode,
-                    onSetAutoFrameRate = viewModel::setAutoFrameRateMatch,
-                    onResetEnhancements = viewModel::resetEnhancements,
-                    onExit = viewModel::closePlayer
-                )
-            }
+            PlayerScreen(
+                session = playbackSession!!,
+                settings = settings,
+                onSaveProgress = viewModel::saveWatchProgress,
+                onPlayNext = viewModel::playNextInPlaylist,
+                onPlayPrevious = viewModel::playPreviousInPlaylist,
+                onSetSharpening = viewModel::setSharpeningLevel,
+                onSetDebanding = viewModel::setDebandingEnabled,
+                onSetColorPreset = viewModel::setColorPreset,
+                onSetDeinterlace = viewModel::setDeinterlaceMode,
+                onSetAutoFrameRate = viewModel::setAutoFrameRateMatch,
+                onResetEnhancements = viewModel::resetEnhancements,
+                onExit = viewModel::closePlayer
+            )
         } else {
             Row(modifier = Modifier.fillMaxSize()) {
                 // Sleek Left Navigation Rail
