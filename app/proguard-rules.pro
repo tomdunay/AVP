@@ -14,6 +14,10 @@
 -dontwarn java.lang.management.**
 -dontwarn org.slf4j.**
 
+# jCIFS-ng (SMBv1/2/3 fallback)
+-keep class jcifs.** { *; }
+-dontwarn jcifs.**
+
 # Room entities & DAOs
 -keep class com.avp.tv.data.db.** { *; }
 -keep class * extends androidx.room.RoomDatabase

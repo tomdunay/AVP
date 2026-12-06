@@ -121,7 +121,29 @@ fun FileBrowserScreen(
     val scope = rememberCoroutineScope()
 
     var showSearchBar by remember { mutableStateOf(false) }
+    var hideWatched by remember { mutableStateOf(false) }
     var contextItem by remember { mutableStateOf<NetworkFileItem?>(null) }
+
+    val watchedCount = remember(state.visibleItems, watchHistoryMap) {
+        state.visibleItems.count { item ->
+            if (item.isDirectory) false
+            else {
+                val h = watchHistoryMap[item.fullUri]
+                h != null && (h.completed || h.progressFraction >= 0.90f)
+            }
+        }
+    }
+
+    val displayedItems = remember(state.visibleItems, watchHistoryMap, hideWatched) {
+        if (!hideWatched) state.visibleItems
+        else state.visibleItems.filter { item ->
+            if (item.isDirectory) true
+            else {
+                val h = watchHistoryMap[item.fullUri]
+                !(h != null && (h.completed || h.progressFraction >= 0.90f))
+            }
+        }
+    }
     var pendingDeleteItem by remember { mutableStateOf<NetworkFileItem?>(null) }
     var focusedIndex by remember { mutableIntStateOf(0) }
     var showJumpOverlay by remember { mutableStateOf(false) }
@@ -144,9 +166,9 @@ fun FileBrowserScreen(
     }
 
     // Build A–Z jump map once per directory change
-    val letterIndexMap = remember(state.visibleItems) {
+    val letterIndexMap = remember(displayedItems) {
         val map = LinkedHashMap<Char, Int>()
-        state.visibleItems.forEachIndexed { idx, item ->
+        displayedItems.forEachIndexed { idx, item ->
             val letter = item.firstLetter
             if (!map.containsKey(letter)) {
                 map[letter] = idx
@@ -249,6 +271,15 @@ fun FileBrowserScreen(
                     modifier = Modifier.size(18.dp),
                     strokeWidth = 2.dp,
                     color = AvpColors.Primary
+                )
+            }
+
+            if (watchedCount > 0 || hideWatched) {
+                HeaderTextPill(
+                    icon = Icons.Rounded.CheckCircle,
+                    label = if (hideWatched) "Watched Hidden" else "Hide Watched ($watchedCount)",
+                    tint = if (hideWatched) AvpColors.Secondary else AvpColors.TextSecondary,
+                    onClick = { hideWatched = !hideWatched }
                 )
             }
 
@@ -386,7 +417,7 @@ fun FileBrowserScreen(
                 else -> {
                     Row(modifier = Modifier.fillMaxSize()) {
                         // Main File List or Grid
-                        val restoreIdx = state.initialScrollIndex.coerceIn(0, (state.visibleItems.size - 1).coerceAtLeast(0))
+                        val restoreIdx = state.initialScrollIndex.coerceIn(0, (displayedItems.size - 1).coerceAtLeast(0))
                         Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                             if (state.viewMode == ViewMode.LIST) {
                                 LazyColumn(
@@ -396,7 +427,7 @@ fun FileBrowserScreen(
                                     modifier = Modifier.fillMaxSize()
                                 ) {
                                     itemsIndexed(
-                                        items = state.visibleItems,
+                                        items = displayedItems,
                                         key = { _, item -> item.id },
                                         contentType = { _, item -> if (item.isDirectory) "folder" else "video" }
                                     ) { index, item ->
@@ -427,7 +458,7 @@ fun FileBrowserScreen(
                                     modifier = Modifier.fillMaxSize()
                                 ) {
                                     gridItemsIndexed(
-                                        items = state.visibleItems,
+                                        items = displayedItems,
                                         key = { _, item -> item.id },
                                         contentType = { _, item -> if (item.isDirectory) "folder_grid" else "video_grid" }
                                     ) { index, item ->
@@ -452,7 +483,7 @@ fun FileBrowserScreen(
                         }
 
                         // A–Z Quick Jump Rail (shown when folder has 10+ items)
-                        if (state.visibleItems.size >= 10 && letterIndexMap.size >= 3) {
+                        if (displayedItems.size >= 10 && letterIndexMap.size >= 3) {
                             AlphabetJumpRail(
                                 letterIndexMap = letterIndexMap,
                                 onJumpToLetter = { letter, targetIdx ->
@@ -651,13 +682,27 @@ private fun FileListRow(
                     Spacer(Modifier.width(10.dp))
                 }
 
-                if (history?.completed == true) {
-                    Icon(
-                        imageVector = Icons.Rounded.CheckCircle,
-                        contentDescription = "Watched",
-                        tint = AvpColors.Secondary,
-                        modifier = Modifier.size(18.dp)
-                    )
+                if (history != null && (history.completed || history.progressFraction >= 0.90f)) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color(0x2E22C55E))
+                            .padding(horizontal = 7.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CheckCircle,
+                            contentDescription = "Watched",
+                            tint = Color(0xFF4ADE80),
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "Watched",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF4ADE80)
+                        )
+                    }
                     Spacer(Modifier.width(10.dp))
                 }
 

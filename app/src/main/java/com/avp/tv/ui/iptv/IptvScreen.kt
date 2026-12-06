@@ -35,6 +35,8 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -66,6 +68,7 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
+import com.avp.tv.data.iptv.ChannelNowNext
 import com.avp.tv.data.iptv.IptvChannel
 import com.avp.tv.data.iptv.IptvCountryGroup
 import com.avp.tv.ui.IptvUiState
@@ -82,12 +85,16 @@ fun IptvScreen(
     favoriteUris: Set<String>,
     pinnedCountries: Set<String>,
     pinnedChannels: Set<String>,
+    hiddenChannels: Set<String>,
     onSelectCountry: (String?, Int?) -> Unit,
     onPlayChannel: (IptvChannel, List<IptvChannel>, Int) -> Unit,
     onToggleFavoriteChannel: (IptvChannel) -> Unit,
     onToggleFavoriteCountry: (String) -> Unit,
     onTogglePinCountryToTop: (String) -> Unit,
     onTogglePinChannelToTop: (IptvChannel) -> Unit,
+    onToggleHideChannel: (IptvChannel) -> Unit,
+    onToggleShowHiddenChannels: () -> Unit,
+    onUnhideAllChannels: () -> Unit,
     onUpdateSearch: (String) -> Unit,
     onRefresh: () -> Unit,
     onAddCustomM3uUrl: (String) -> Unit
@@ -167,6 +174,25 @@ fun IptvScreen(
             }
 
             if (activeGroup != null) {
+                val hiddenInCountryCount = remember(activeGroup.channels, hiddenChannels) {
+                    activeGroup.channels.count { it.streamUrl in hiddenChannels }
+                }
+                if (hiddenInCountryCount > 0 || state.showHiddenChannels) {
+                    IptvTextPill(
+                        icon = if (state.showHiddenChannels) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                        label = if (state.showHiddenChannels) "Showing Hidden" else "Hidden ($hiddenInCountryCount)",
+                        tint = if (state.showHiddenChannels) AvpColors.Secondary else AvpColors.TextSecondary,
+                        onClick = onToggleShowHiddenChannels
+                    )
+                    if (state.showHiddenChannels && hiddenChannels.isNotEmpty()) {
+                        IptvTextPill(
+                            icon = Icons.Rounded.Refresh,
+                            label = "Unhide All",
+                            tint = AvpColors.Primary,
+                            onClick = onUnhideAllChannels
+                        )
+                    }
+                }
                 val isCountryPinned = "iptv-country://${activeGroup.country}" in favoriteUris
                 IptvTextPill(
                     icon = if (isCountryPinned) Icons.Rounded.Star else Icons.Rounded.StarBorder,
@@ -263,6 +289,10 @@ fun IptvScreen(
                         searchQuery = state.searchQuery,
                         favoriteUris = favoriteUris,
                         pinnedChannels = pinnedChannels,
+                        hiddenChannels = hiddenChannels,
+                        showHiddenChannels = state.showHiddenChannels,
+                        deadChannelUrls = state.deadChannelUrls,
+                        epgNowNext = state.epgNowNext,
                         onPlayChannel = { ch, list, idx -> onPlayChannel(ch, list, idx) },
                         onLongClickChannel = { ch -> contextChannel = ch }
                     )
@@ -270,6 +300,129 @@ fun IptvScreen(
 
                 else -> {
                     val query = state.searchQuery.trim()
+                    if (query.length >= 2) {
+                        // Global IPTV Search across ALL countries & channels!
+                        val globalResults = remember(state.countries, query, hiddenChannels) {
+                            val matches = ArrayList<IptvChannel>(120)
+                            for (grp in state.countries) {
+                                for (ch in grp.channels) {
+                                    if (ch.streamUrl in hiddenChannels) continue
+                                    if (ch.name.contains(query, ignoreCase = true) ||
+                                        ch.country.contains(query, ignoreCase = true) ||
+                                        ch.category.contains(query, ignoreCase = true)
+                                    ) {
+                                        matches.add(ch)
+                                        if (matches.size >= 120) break
+                                    }
+                                }
+                                if (matches.size >= 120) break
+                            }
+                            matches
+                        }
+                        if (globalResults.isEmpty()) {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "No channels or countries match \"$query\"",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = AvpColors.TextSecondary
+                                )
+                            }
+                        } else {
+                            LazyColumn(
+                                contentPadding = PaddingValues(top = 4.dp, bottom = 36.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                item {
+                                    Text(
+                                        text = "${globalResults.size}${if (globalResults.size == 120) "+" else ""} matching channels across all countries",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = AvpColors.Secondary,
+                                        modifier = Modifier.padding(bottom = 6.dp)
+                                    )
+                                }
+                                itemsIndexed(
+                                    items = globalResults,
+                                    key = { _, ch -> "global_${ch.id}" }
+                                ) { index, channel ->
+                                    val isFav = channel.streamUrl in favoriteUris
+                                    val isDead = channel.streamUrl in state.deadChannelUrls
+                                    Surface(
+                                        onClick = { onPlayChannel(channel, globalResults, index) },
+                                        onLongClick = { contextChannel = channel },
+                                        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
+                                        colors = ClickableSurfaceDefaults.colors(
+                                            containerColor = AvpColors.Surface.copy(alpha = 0.88f),
+                                            focusedContainerColor = AvpColors.SurfaceFocused,
+                                            contentColor = AvpColors.TextPrimary,
+                                            focusedContentColor = Color.White
+                                        ),
+                                        border = ClickableSurfaceDefaults.border(
+                                            focusedBorder = Border(BorderStroke(2.dp, AvpColors.PrimaryGlow))
+                                        ),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.LiveTv,
+                                                contentDescription = null,
+                                                tint = if (isDead) AvpColors.Danger else AvpColors.Secondary,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            Spacer(Modifier.width(12.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = channel.name,
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = buildString {
+                                                        append(channel.country)
+                                                        if (channel.category.isNotBlank()) append("  •  ${channel.category}")
+                                                    },
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = AvpColors.TextSecondary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            if (isFav) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Star,
+                                                    contentDescription = "Favorite",
+                                                    tint = AvpColors.FavoriteGold,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Spacer(Modifier.width(8.dp))
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(
+                                                        if (isDead) AvpColors.Danger.copy(alpha = 0.2f)
+                                                        else AvpColors.Secondary.copy(alpha = 0.16f)
+                                                    )
+                                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                                            ) {
+                                                Text(
+                                                    text = if (isDead) "OFFLINE" else "LIVE",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = if (isDead) AvpColors.Danger else AvpColors.Secondary
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
                     val filteredCountries = remember(state.countries, query, pinnedCountries) {
                         val base = if (query.isEmpty()) state.countries
                         else state.countries.filter { it.country.contains(query, ignoreCase = true) }
@@ -357,6 +510,7 @@ fun IptvScreen(
                             }
                         }
                     }
+                    }
                 }
             }
         }
@@ -375,12 +529,15 @@ fun IptvScreen(
     contextChannel?.let { channel ->
         val isFav = channel.streamUrl in favoriteUris
         val isPinnedTop = channel.streamUrl in pinnedChannels
+        val isHidden = channel.streamUrl in hiddenChannels
         ChannelContextDialog(
             title = channel.name,
             pinLabel = if (isPinnedTop) "Unpin Channel from Top" else "Pin Channel to Top",
             isPinnedTop = isPinnedTop,
             favoriteLabel = if (isFav) "Remove Channel from Favorites" else "Add Channel to Favorites",
             isFavorite = isFav,
+            hideLabel = if (isHidden) "Unhide Channel" else "Hide Channel",
+            isHidden = isHidden,
             onDismiss = { contextChannel = null },
             onTogglePinTop = {
                 onTogglePinChannelToTop(channel)
@@ -388,6 +545,10 @@ fun IptvScreen(
             },
             onToggleFavorite = {
                 onToggleFavoriteChannel(channel)
+                contextChannel = null
+            },
+            onToggleHide = {
+                onToggleHideChannel(channel)
                 contextChannel = null
             }
         )
@@ -509,6 +670,10 @@ private fun CountryChannelList(
     searchQuery: String,
     favoriteUris: Set<String>,
     pinnedChannels: Set<String>,
+    hiddenChannels: Set<String>,
+    showHiddenChannels: Boolean,
+    deadChannelUrls: Set<String>,
+    epgNowNext: Map<String, ChannelNowNext>,
     onPlayChannel: (IptvChannel, List<IptvChannel>, Int) -> Unit,
     onLongClickChannel: (IptvChannel) -> Unit
 ) {
@@ -516,14 +681,20 @@ private fun CountryChannelList(
     val scope = rememberCoroutineScope()
     val restoreFocusRequester = remember { FocusRequester() }
 
-    val visibleChannels = remember(group.channels, searchQuery, pinnedChannels) {
+    val visibleChannels = remember(group.channels, searchQuery, pinnedChannels, hiddenChannels, showHiddenChannels, deadChannelUrls) {
         val q = searchQuery.trim()
-        val filtered = if (q.isEmpty()) group.channels
-        else group.channels.filter {
-            it.name.contains(q, ignoreCase = true) || it.category.contains(q, ignoreCase = true)
+        val base = if (showHiddenChannels) group.channels
+        else group.channels.filter { it.streamUrl !in hiddenChannels }
+        val filtered = if (q.isEmpty()) base
+        else base.filter {
+            it.name.contains(q, ignoreCase = true) ||
+                it.category.contains(q, ignoreCase = true) ||
+                (epgNowNext[it.streamUrl]?.now?.title?.contains(q, ignoreCase = true) == true)
         }
-        if (pinnedChannels.isEmpty()) filtered
-        else filtered.sortedByDescending { it.streamUrl in pinnedChannels }
+        filtered.sortedWith(
+            compareByDescending<IptvChannel> { it.streamUrl in pinnedChannels }
+                .thenBy { it.streamUrl in deadChannelUrls }
+        )
     }
 
     val restoreIdx = savedChannelIndex.coerceIn(0, (visibleChannels.size - 1).coerceAtLeast(0))
@@ -579,6 +750,9 @@ private fun CountryChannelList(
             ) { index, channel ->
                 val isFav = channel.streamUrl in favoriteUris
                 val isTopPinned = channel.streamUrl in pinnedChannels
+                val isDead = channel.streamUrl in deadChannelUrls
+                val isHidden = channel.streamUrl in hiddenChannels
+                val epg = epgNowNext[channel.streamUrl]
                 Surface(
                     onClick = { onPlayChannel(channel, visibleChannels, index) },
                     onLongClick = { onLongClickChannel(channel) },
@@ -626,7 +800,18 @@ private fun CountryChannelList(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            if (channel.category.isNotBlank()) {
+                            if (epg?.now != null) {
+                                Text(
+                                    text = buildString {
+                                        append("Now: ${epg.now.title}")
+                                        epg.next?.let { append("  •  Next: ${it.title}") }
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = AvpColors.Secondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            } else if (channel.category.isNotBlank()) {
                                 Text(
                                     text = channel.category,
                                     style = MaterialTheme.typography.labelMedium,
@@ -635,6 +820,18 @@ private fun CountryChannelList(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
+                        }
+
+                        if (isHidden) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(AvpColors.TextMuted.copy(alpha = 0.22f))
+                                    .padding(horizontal = 7.dp, vertical = 3.dp)
+                            ) {
+                                Text("HIDDEN", style = MaterialTheme.typography.labelSmall, color = AvpColors.TextSecondary)
+                            }
+                            Spacer(Modifier.width(8.dp))
                         }
 
                         if (isTopPinned) {
@@ -660,10 +857,17 @@ private fun CountryChannelList(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(AvpColors.Secondary.copy(alpha = 0.16f))
+                                .background(
+                                    if (isDead) AvpColors.Danger.copy(alpha = 0.2f)
+                                    else AvpColors.Secondary.copy(alpha = 0.16f)
+                                )
                                 .padding(horizontal = 8.dp, vertical = 3.dp)
                         ) {
-                            Text("LIVE", style = MaterialTheme.typography.labelMedium, color = AvpColors.Secondary)
+                            Text(
+                                text = if (isDead) "OFFLINE" else "LIVE",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (isDead) AvpColors.Danger else AvpColors.Secondary
+                            )
                         }
                     }
                 }
@@ -846,9 +1050,12 @@ private fun ChannelContextDialog(
     isPinnedTop: Boolean,
     favoriteLabel: String,
     isFavorite: Boolean,
+    hideLabel: String? = null,
+    isHidden: Boolean = false,
     onDismiss: () -> Unit,
     onTogglePinTop: () -> Unit,
-    onToggleFavorite: () -> Unit
+    onToggleFavorite: () -> Unit,
+    onToggleHide: (() -> Unit)? = null
 ) {
     var hasSeenFreshKeyDown by remember { mutableStateOf(false) }
     val firstFocus = remember { FocusRequester() }
@@ -939,6 +1146,36 @@ private fun ChannelContextDialog(
                         text = favoriteLabel,
                         style = MaterialTheme.typography.titleMedium
                     )
+                }
+            }
+
+            if (hideLabel != null && onToggleHide != null) {
+                Surface(
+                    onClick = onToggleHide,
+                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                    colors = ClickableSurfaceDefaults.colors(
+                        containerColor = AvpColors.Surface,
+                        focusedContainerColor = AvpColors.Danger,
+                        contentColor = if (isHidden) AvpColors.Secondary else AvpColors.TextSecondary,
+                        focusedContentColor = Color.White
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isHidden) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = hideLabel,
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                    }
                 }
             }
         }

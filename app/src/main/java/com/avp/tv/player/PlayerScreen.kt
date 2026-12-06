@@ -34,6 +34,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -44,6 +46,8 @@ import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -91,6 +95,7 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
+import com.avp.tv.data.iptv.ChannelNowNext
 import com.avp.tv.data.model.ColorPreset
 import com.avp.tv.data.model.DeinterlaceMode
 import com.avp.tv.data.model.FileFormatUtils
@@ -112,9 +117,13 @@ import kotlin.math.roundToInt
 fun PlayerScreen(
     session: PlaybackSession,
     settings: AppSettings,
+    epgNowNext: Map<String, ChannelNowNext> = emptyMap(),
     onSaveProgress: (positionMs: Long, durationMs: Long) -> Unit,
     onPlayNext: () -> Boolean,
     onPlayPrevious: () -> Boolean,
+    onSwitchToPlaylistIndex: (Int) -> Boolean = { false },
+    onJumpToLastChannel: () -> Boolean = { false },
+    onReportDeadIptvChannel: (String) -> Unit = {},
     onSetSharpening: (SharpeningLevel) -> Unit,
     onSetDebanding: (Boolean) -> Unit,
     onSetColorPreset: (ColorPreset) -> Unit,
@@ -132,6 +141,15 @@ fun PlayerScreen(
     val controller = remember { VlcPlayerController(context, settings) }
     val uiState by controller.uiState.collectAsState()
     var matchedRefreshHz by remember { mutableStateOf<Float?>(null) }
+    var showMiniGuide by remember { mutableStateOf(false) }
+    var upNextDismissed by remember(session.currentItem.fullUri) { mutableStateOf(false) }
+
+    // Auto-flag dead IPTV streams when LibVLC reports a playback error
+    LaunchedEffect(uiState.errorMessage, session.currentItem.fullUri, session.isIptv) {
+        if (session.isIptv && !uiState.errorMessage.isNullOrBlank()) {
+            onReportDeadIptvChannel(session.currentItem.fullUri)
+        }
+    }
 
     // Apply enhancement changes live to the active controller without recreating it
     LaunchedEffect(
@@ -418,6 +436,10 @@ fun PlayerScreen(
 
     BackHandler {
         when {
+            showMiniGuide -> {
+                showMiniGuide = false
+                showControls = false
+            }
             showAudioSyncOverlay -> {
                 showAudioSyncOverlay = false
                 showControls = false
@@ -478,9 +500,12 @@ fun PlayerScreen(
                 // Handle single-press BACK directly in preview so HUD/overlays ALWAYS dismiss in 1 click!
                 if (code == KeyEvent.KEYCODE_BACK && !showAudioDialog && !showSubtitleDialog) {
                     if (native.action == KeyEvent.ACTION_DOWN) {
-                        if (native.repeatCount == 0 && (showAudioSyncOverlay || showEnhancePanel || isScrubbing || showControls)) {
+                        if (native.repeatCount == 0 && (showMiniGuide || showAudioSyncOverlay || showEnhancePanel || isScrubbing || showControls)) {
                             consumedBackDown = true
-                            if (showAudioSyncOverlay) {
+                            if (showMiniGuide) {
+                                showMiniGuide = false
+                                showControls = false
+                            } else if (showAudioSyncOverlay) {
                                 showAudioSyncOverlay = false
                                 showControls = false
                             } else if (showEnhancePanel) {
@@ -498,6 +523,20 @@ fun PlayerScreen(
                         consumedBackDown = false
                         return@onPreviewKeyEvent true
                     }
+                    return@onPreviewKeyEvent false
+                }
+
+                // Quick Menu/Guide button opens IPTV Mini-Guide directly
+                if (session.isIptv && session.playlist.size > 1 &&
+                    (code == KeyEvent.KEYCODE_MENU || code == KeyEvent.KEYCODE_GUIDE) &&
+                    native.action == KeyEvent.ACTION_DOWN && native.repeatCount == 0
+                ) {
+                    showControls = false
+                    showMiniGuide = !showMiniGuide
+                    return@onPreviewKeyEvent true
+                }
+
+                if (showMiniGuide) {
                     return@onPreviewKeyEvent false
                 }
 
@@ -768,11 +807,29 @@ fun PlayerScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         if (session.playlist.size > 1) {
+                            val itemWord = if (session.isIptv) "Channel" else "Video"
                             Text(
-                                text = "Video ${session.currentIndex + 1} of ${session.playlist.size}",
+                                text = "$itemWord ${session.currentIndex + 1} of ${session.playlist.size}",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = AvpColors.TextSecondary
                             )
+                        }
+                        if (session.isIptv) {
+                            val epg = epgNowNext[session.currentItem.fullUri]
+                            if (epg?.now != null || epg?.next != null) {
+                                val epgLine = buildString {
+                                    epg.now?.let { append("Now: ${it.title}") }
+                                    if (epg.now != null && epg.next != null) append("  •  ")
+                                    epg.next?.let { append("Next: ${it.title}") }
+                                }
+                                Text(
+                                    text = epgLine,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = AvpColors.Secondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
 
@@ -882,6 +939,27 @@ fun PlayerScreen(
                         }
 
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (session.isIptv && session.playlist.size > 1) {
+                                HudPillButton(
+                                    icon = Icons.Rounded.LiveTv,
+                                    label = "Guide",
+                                    highlighted = showMiniGuide,
+                                    onClick = {
+                                        showControls = false
+                                        showMiniGuide = true
+                                    }
+                                )
+                            }
+                            if (session.isIptv && session.previousChannelItem != null) {
+                                HudPillButton(
+                                    icon = Icons.Rounded.History,
+                                    label = "Last Ch",
+                                    onClick = {
+                                        pingControls(true)
+                                        onJumpToLastChannel()
+                                    }
+                                )
+                            }
                             val activeEnhCount = settings.activeEnhancementCount
                             HudPillButton(
                                 icon = Icons.Rounded.AutoFixHigh,
@@ -957,6 +1035,62 @@ fun PlayerScreen(
                     controller.adjustAudioDelay(+50L)
                 }
             )
+        }
+
+        // Translucent Left IPTV Mini-Guide Drawer (surf channels without exiting playback)
+        AnimatedVisibility(
+            visible = showMiniGuide && session.isIptv && session.playlist.size > 1,
+            enter = slideInHorizontally(initialOffsetX = { -it }) + fadeIn(),
+            exit = slideOutHorizontally(targetOffsetX = { -it }) + fadeOut(),
+            modifier = Modifier.align(Alignment.CenterStart)
+        ) {
+            IptvMiniGuideDrawer(
+                countryTitle = session.parentPath.ifBlank { "Live Channels" },
+                playlist = session.playlist,
+                currentIndex = session.currentIndex,
+                epgNowNext = epgNowNext,
+                onSelectChannel = { idx ->
+                    showMiniGuide = false
+                    onSwitchToPlaylistIndex(idx)
+                },
+                onClose = {
+                    showMiniGuide = false
+                    showControls = false
+                }
+            )
+        }
+
+        // Sleek "Up Next" Corner Card during the final 30 seconds of a non-IPTV playlist video
+        val nextVideo = if (!session.isIptv && session.currentIndex + 1 < session.playlist.size) {
+            session.playlist[session.currentIndex + 1]
+        } else null
+        val remainingMs = if (uiState.durationMs > 60_000L && uiState.positionMs > 0L) {
+            (uiState.durationMs - uiState.positionMs).coerceAtLeast(0L)
+        } else -1L
+        val showUpNextCard = nextVideo != null &&
+            remainingMs in 1_000L..30_000L &&
+            !upNextDismissed &&
+            !showControls &&
+            !isScrubbing &&
+            !showEnhancePanel &&
+            !showAudioSyncOverlay
+
+        AnimatedVisibility(
+            visible = showUpNextCard,
+            enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
+            exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 36.dp, bottom = 36.dp)
+        ) {
+            if (nextVideo != null) {
+                UpNextCornerCard(
+                    nextTitle = nextVideo.name,
+                    secondsRemaining = ((remainingMs + 999L) / 1000L).toInt().coerceAtLeast(1),
+                    onPlayNow = { onPlayNext() },
+                    onDismiss = { upNextDismissed = true }
+                )
+            }
         }
 
         // Live Translucent Video Enhancements Side Panel (lets you watch video while toggling!)
@@ -1739,6 +1873,208 @@ private fun TrackPickerDialog(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun IptvMiniGuideDrawer(
+    countryTitle: String,
+    playlist: List<com.avp.tv.data.model.NetworkFileItem>,
+    currentIndex: Int,
+    epgNowNext: Map<String, ChannelNowNext>,
+    onSelectChannel: (Int) -> Unit,
+    onClose: () -> Unit
+) {
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = (currentIndex - 2).coerceAtLeast(0))
+    val activeFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        delay(50)
+        runCatching { activeFocusRequester.requestFocus() }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxHeight()
+            .width(360.dp)
+            .background(Color(0xE60B0F1A))
+            .border(BorderStroke(1.dp, AvpColors.Divider.copy(alpha = 0.6f)))
+            .padding(horizontal = 18.dp, vertical = 22.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = countryTitle,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${playlist.size} channels  •  Back to close",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AvpColors.TextSecondary
+                )
+            }
+            Surface(
+                onClick = onClose,
+                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
+                colors = ClickableSurfaceDefaults.colors(
+                    containerColor = AvpColors.SurfaceElevated,
+                    focusedContainerColor = AvpColors.Primary,
+                    contentColor = AvpColors.TextPrimary,
+                    focusedContentColor = Color.White
+                )
+            ) {
+                Text("Close", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        LazyColumn(
+            state = listState,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            itemsIndexed(playlist, key = { idx, item -> "${idx}_${item.fullUri}" }) { idx, item ->
+                val isCurrent = idx == currentIndex
+                val nowTitle = epgNowNext[item.fullUri]?.now?.title
+                Surface(
+                    onClick = { onSelectChannel(idx) },
+                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                    colors = ClickableSurfaceDefaults.colors(
+                        containerColor = if (isCurrent) AvpColors.Primary.copy(alpha = 0.28f) else AvpColors.Surface.copy(alpha = 0.72f),
+                        focusedContainerColor = AvpColors.Primary,
+                        contentColor = Color.White,
+                        focusedContentColor = Color.White
+                    ),
+                    border = ClickableSurfaceDefaults.border(
+                        focusedBorder = Border(BorderStroke(2.dp, Color.White), shape = RoundedCornerShape(10.dp))
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (isCurrent) Modifier.focusRequester(activeFocusRequester) else Modifier)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = item.name,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (isCurrent) {
+                                Text(
+                                    text = "LIVE",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = AvpColors.Secondary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                        if (!nowTitle.isNullOrBlank()) {
+                            Text(
+                                text = "Now: $nowTitle",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AvpColors.TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun UpNextCornerCard(
+    nextTitle: String,
+    secondsRemaining: Int,
+    onPlayNow: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .width(340.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0xEB101524))
+            .border(BorderStroke(1.5.dp, AvpColors.Primary.copy(alpha = 0.7f)), RoundedCornerShape(16.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = "UP NEXT IN ${secondsRemaining}s",
+            style = MaterialTheme.typography.labelMedium,
+            color = AvpColors.Secondary,
+            fontWeight = FontWeight.Bold
+        )
+        Text(
+            text = nextTitle,
+            style = MaterialTheme.typography.titleMedium,
+            color = Color.White,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Surface(
+                onClick = onPlayNow,
+                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                colors = ClickableSurfaceDefaults.colors(
+                    containerColor = AvpColors.Primary,
+                    focusedContainerColor = AvpColors.PrimaryGlow,
+                    contentColor = Color.White,
+                    focusedContentColor = Color.White
+                ),
+                modifier = Modifier.weight(1f)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Play Now", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+            Surface(
+                onClick = onDismiss,
+                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                colors = ClickableSurfaceDefaults.colors(
+                    containerColor = AvpColors.SurfaceElevated,
+                    focusedContainerColor = AvpColors.Surface,
+                    contentColor = AvpColors.TextSecondary,
+                    focusedContentColor = Color.White
+                )
+            ) {
+                Text(
+                    text = "Dismiss",
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
+                )
             }
         }
     }

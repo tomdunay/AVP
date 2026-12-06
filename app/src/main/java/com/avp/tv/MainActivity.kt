@@ -112,6 +112,8 @@ private fun AvpRootApp(viewModel: MainViewModel) {
     val iptvState by viewModel.iptvState.collectAsState()
     val playbackSession by viewModel.playbackSession.collectAsState()
     val toastMessage by viewModel.toastMessage.collectAsState()
+    val isSyncing by viewModel.isSyncing.collectAsState()
+    val syncStatusText by viewModel.syncStatusText.collectAsState()
 
     LaunchedEffect(toastMessage) {
         if (toastMessage != null) {
@@ -135,9 +137,13 @@ private fun AvpRootApp(viewModel: MainViewModel) {
             PlayerScreen(
                 session = playbackSession!!,
                 settings = settings,
+                epgNowNext = iptvState.epgNowNext,
                 onSaveProgress = viewModel::saveWatchProgress,
                 onPlayNext = viewModel::playNextInPlaylist,
                 onPlayPrevious = viewModel::playPreviousInPlaylist,
+                onSwitchToPlaylistIndex = viewModel::switchToPlaylistIndex,
+                onJumpToLastChannel = viewModel::jumpToLastChannel,
+                onReportDeadIptvChannel = viewModel::reportDeadIptvChannel,
                 onSetSharpening = viewModel::setSharpeningLevel,
                 onSetDebanding = viewModel::setDebandingEnabled,
                 onSetColorPreset = viewModel::setColorPreset,
@@ -224,12 +230,16 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                                     favoriteUris = favoriteUris,
                                     pinnedCountries = settings.pinnedIptvCountries,
                                     pinnedChannels = settings.pinnedIptvChannels,
+                                    hiddenChannels = settings.hiddenIptvChannels,
                                     onSelectCountry = viewModel::selectIptvCountry,
                                     onPlayChannel = viewModel::playIptvChannel,
                                     onToggleFavoriteChannel = viewModel::toggleFavoriteIptvChannel,
                                     onToggleFavoriteCountry = viewModel::toggleFavoriteIptvCountry,
                                     onTogglePinCountryToTop = viewModel::togglePinIptvCountryToTop,
                                     onTogglePinChannelToTop = viewModel::togglePinIptvChannelToTop,
+                                    onToggleHideChannel = viewModel::toggleHideIptvChannel,
+                                    onToggleShowHiddenChannels = viewModel::toggleShowHiddenIptvChannels,
+                                    onUnhideAllChannels = viewModel::unhideAllIptvChannels,
                                     onUpdateSearch = viewModel::updateIptvSearch,
                                     onRefresh = { viewModel.loadIptv(forceRefresh = true) },
                                     onAddCustomM3uUrl = viewModel::addCustomIptvUrl
@@ -237,6 +247,12 @@ private fun AvpRootApp(viewModel: MainViewModel) {
 
                                 NavSection.SETTINGS -> SettingsScreen(
                                     settings = settings,
+                                    servers = servers,
+                                    discoveredDevices = discoveredDevices,
+                                    isSyncing = isSyncing,
+                                    syncStatusText = syncStatusText,
+                                    onBrowseSyncFolders = viewModel::browseSyncSubfolders,
+                                    onSelectSyncFolder = viewModel::selectSyncFolder,
                                     onSetHwDecoding = viewModel::setHwDecodingMode,
                                     onSetNetworkCache = viewModel::setNetworkCacheMs,
                                     onSetIptvBuffer = viewModel::setIptvBufferMs,
@@ -250,6 +266,10 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                                     onSetShowAlphabetOverlay = viewModel::setShowAlphabetOverlay,
                                     onSetPasswordProtectEnabled = viewModel::setPasswordProtectEnabled,
                                     onSetAppPassword = viewModel::setAppPassword,
+                                    onSetSyncEnabled = viewModel::setSyncEnabled,
+                                    onSetSyncTarget = viewModel::setSyncTarget,
+                                    onSyncNow = { viewModel.syncNow(silent = false) },
+                                    onAddCustomEpgUrl = viewModel::addCustomEpgUrl,
                                     onClearCache = viewModel::clearDirectoryCache,
                                     onClearHistory = viewModel::clearWatchHistory
                                 )

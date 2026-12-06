@@ -1,0 +1,386 @@
+package com.avp.tv.data.sync
+
+import android.util.Log
+import com.avp.tv.data.db.AvpDatabase
+import com.avp.tv.data.db.FavoriteEntity
+import com.avp.tv.data.db.WatchHistoryEntity
+import com.avp.tv.data.model.NetworkProtocol
+import com.avp.tv.data.model.NetworkServer
+import com.avp.tv.data.network.SmbBrowser
+import com.avp.tv.data.prefs.AppSettings
+import com.avp.tv.data.prefs.SettingsRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+private const val SYNC_TAG = "AVP_SYNC"
+private const val SYNC_FILENAME = "avp_sync.json"
+
+data class SyncPayload(
+    val version: Int = 1,
+    val updatedAtMs: Long = System.currentTimeMillis(),
+    val watchHistory: List<WatchHistoryEntity> = emptyList(),
+    val favorites: List<FavoriteEntity> = emptyList(),
+    val deletedFavorites: Map<String, Long> = emptyMap(),
+    val pinnedIptvCountries: Set<String> = emptySet(),
+    val pinnedIptvChannels: Set<String> = emptySet(),
+    val hiddenIptvChannels: Set<String> = emptySet(),
+    val customIptvUrls: Set<String> = emptySet(),
+    val passwordProtectEnabled: Boolean = false,
+    val appPassword: String = "",
+    val passwordUpdatedAtMs: Long = 0L
+)
+
+data class SyncSummary(
+    val watchHistoryCount: Int,
+    val favoritesCount: Int,
+    val pinnedCount: Int,
+    val serverName: String
+)
+
+/**
+ * Multi-TV household sync via an SMB router/NAS share (e.g. READYSHARE).
+ * Stores a lightweight avp_sync.json file and merges Continue Watching timestamps,
+ * Favorites, Pinned IPTV Countries/Channels, Hidden Channels, and Custom M3U URLs
+ * without clobbering changes made on other TVs.
+ */
+class MultiTvSyncManager(
+    private val db: AvpDatabase,
+    private val settingsRepo: SettingsRepository,
+    private val smbBrowser: SmbBrowser
+) {
+    private val syncMutex = Mutex()
+    private val localDeletedFavorites = HashMap<String, Long>()
+
+    fun recordFavoriteDeleted(fullUri: String) {
+        synchronized(localDeletedFavorites) {
+            localDeletedFavorites[fullUri] = System.currentTimeMillis()
+        }
+    }
+
+    fun recordFavoriteAdded(fullUri: String) {
+        synchronized(localDeletedFavorites) {
+            localDeletedFavorites.remove(fullUri)
+        }
+    }
+
+    suspend fun resolveSyncServer(settings: AppSettings): NetworkServer? {
+        val allServers = db.serverDao().getAll().map { it.toModel() }
+        val smbServers = allServers.filter { it.protocol == NetworkProtocol.SMB }
+        if (smbServers.isEmpty()) return null
+
+        if (settings.syncServerId >= 0L) {
+            smbServers.firstOrNull { it.id == settings.syncServerId }?.let { return it }
+        }
+        // Auto-detect READYSHARE first, else first saved SMB server
+        return smbServers.firstOrNull {
+            it.name.contains("READYSHARE", ignoreCase = true) ||
+                it.host.contains("READYSHARE", ignoreCase = true)
+        } ?: smbServers.first()
+    }
+
+    suspend fun syncNow(settings: AppSettings): Result<SyncSummary> = syncMutex.withLock {
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val server = resolveSyncServer(settings)
+                    ?: error("No SMB server found. Add or discover your router share first.")
+
+                val folder = settings.syncFolderPath.trim().trim('/', '\\')
+                val relativeFilePath = if (folder.isBlank()) SYNC_FILENAME else "$folder/$SYNC_FILENAME"
+
+                // 1. Read remote avp_sync.json (null if first time)
+                val remoteJson = smbBrowser.readTextFile(server, relativeFilePath).getOrThrow()
+                val remote = if (!remoteJson.isNullOrBlank()) parsePayload(remoteJson) else SyncPayload()
+
+                // 2. Read local snapshot
+                val localWatch = db.watchHistoryDao().getAll()
+                val localFavs = db.favoriteDao().getAll()
+                val localDeleted = synchronized(localDeletedFavorites) { HashMap(localDeletedFavorites) }
+
+                val local = SyncPayload(
+                    updatedAtMs = System.currentTimeMillis(),
+                    watchHistory = localWatch,
+                    favorites = localFavs,
+                    deletedFavorites = localDeleted,
+                    pinnedIptvCountries = settings.pinnedIptvCountries,
+                    pinnedIptvChannels = settings.pinnedIptvChannels,
+                    hiddenIptvChannels = settings.hiddenIptvChannels,
+                    customIptvUrls = settings.customIptvUrls,
+                    passwordProtectEnabled = settings.passwordProtectEnabled,
+                    appPassword = settings.appPassword,
+                    passwordUpdatedAtMs = settings.passwordUpdatedAtMs
+                )
+
+                // 3. Merge local + remote
+                val merged = mergePayloads(local, remote)
+
+                // 4. Write merged JSON back to SMB share
+                val serialized = serializePayload(merged)
+                smbBrowser.writeTextFile(server, relativeFilePath, serialized).getOrThrow()
+
+                // 5. Apply merged state to local DB & DataStore
+                for (entry in merged.watchHistory) {
+                    db.watchHistoryDao().upsert(entry)
+                }
+
+                val existingLocalFavsByUri = localFavs.associateBy { it.fullUri }
+                val mergedFavUris = merged.favorites.map { it.fullUri }.toSet()
+
+                // Remove favorites deleted on another TV
+                for (localFav in localFavs) {
+                    if (localFav.fullUri !in mergedFavUris) {
+                        db.favoriteDao().deleteByUri(localFav.fullUri)
+                    }
+                }
+                // Insert favorites added on another TV
+                for (fav in merged.favorites) {
+                    if (fav.fullUri !in existingLocalFavsByUri) {
+                        db.favoriteDao().insert(fav.copy(id = 0))
+                    }
+                }
+
+                settingsRepo.applySyncedSets(
+                    pinnedCountries = merged.pinnedIptvCountries,
+                    pinnedChannels = merged.pinnedIptvChannels,
+                    hiddenChannels = merged.hiddenIptvChannels,
+                    customIptvUrls = merged.customIptvUrls
+                )
+                if (merged.passwordUpdatedAtMs > 0L) {
+                    settingsRepo.applySyncedPassword(
+                        enabled = merged.passwordProtectEnabled,
+                        password = merged.appPassword,
+                        updatedAtMs = merged.passwordUpdatedAtMs
+                    )
+                }
+                settingsRepo.setLastSyncMs(System.currentTimeMillis())
+
+                Log.d(
+                    SYNC_TAG,
+                    "Synced with ${server.name}/$relativeFilePath: ${merged.watchHistory.size} history, ${merged.favorites.size} favs"
+                )
+                SyncSummary(
+                    watchHistoryCount = merged.watchHistory.size,
+                    favoritesCount = merged.favorites.size,
+                    pinnedCount = merged.pinnedIptvCountries.size + merged.pinnedIptvChannels.size,
+                    serverName = server.name
+                )
+            }
+        }
+    }
+
+    companion object {
+        fun mergePayloads(local: SyncPayload, remote: SyncPayload): SyncPayload {
+            // Merge watch history: keep newest lastPlayedMs per URI
+            val watchMap = LinkedHashMap<String, WatchHistoryEntity>()
+            for (item in remote.watchHistory) {
+                watchMap[item.uri] = item
+            }
+            for (item in local.watchHistory) {
+                val existing = watchMap[item.uri]
+                if (existing == null ||
+                    item.lastPlayedMs > existing.lastPlayedMs ||
+                    (item.lastPlayedMs == existing.lastPlayedMs &&
+                        (item.completed && !existing.completed || item.positionMs > existing.positionMs))
+                ) {
+                    watchMap[item.uri] = item
+                }
+            }
+            val mergedWatch = watchMap.values
+                .sortedByDescending { it.lastPlayedMs }
+                .take(200)
+
+            // Merge tombstones for deleted favorites (keep newest deletion timestamp, prune >30 days old)
+            val cutoffMs = System.currentTimeMillis() - 30L * 24L * 60L * 60L * 1000L
+            val deletedMap = HashMap<String, Long>()
+            for ((uri, ts) in remote.deletedFavorites) {
+                if (ts >= cutoffMs) deletedMap[uri] = ts
+            }
+            for ((uri, ts) in local.deletedFavorites) {
+                val existing = deletedMap[uri] ?: 0L
+                if (ts > existing && ts >= cutoffMs) deletedMap[uri] = ts
+            }
+
+            // Merge favorites by fullUri, skipping those deleted more recently than added
+            val favMap = LinkedHashMap<String, FavoriteEntity>()
+            for (fav in remote.favorites) {
+                val deletedAt = deletedMap[fav.fullUri] ?: 0L
+                if (fav.addedAtMs >= deletedAt) {
+                    favMap[fav.fullUri] = fav
+                }
+            }
+            for (fav in local.favorites) {
+                val deletedAt = deletedMap[fav.fullUri] ?: 0L
+                if (fav.addedAtMs >= deletedAt) {
+                    val existing = favMap[fav.fullUri]
+                    if (existing == null || fav.addedAtMs > existing.addedAtMs) {
+                        favMap[fav.fullUri] = fav
+                    }
+                }
+            }
+
+            val useRemotePassword = remote.passwordUpdatedAtMs > local.passwordUpdatedAtMs ||
+                (local.passwordUpdatedAtMs == 0L && remote.passwordUpdatedAtMs == 0L &&
+                    !local.passwordProtectEnabled && local.appPassword.isBlank() &&
+                    (remote.passwordProtectEnabled || remote.appPassword.isNotBlank()))
+
+            val syncedPasswordEnabled = if (useRemotePassword) remote.passwordProtectEnabled else local.passwordProtectEnabled
+            val syncedAppPassword = if (useRemotePassword) remote.appPassword else local.appPassword
+            val syncedPasswordUpdatedAt = maxOf(local.passwordUpdatedAtMs, remote.passwordUpdatedAtMs).let {
+                if (it == 0L && (syncedPasswordEnabled || syncedAppPassword.isNotBlank())) System.currentTimeMillis() else it
+            }
+
+            return SyncPayload(
+                version = 1,
+                updatedAtMs = System.currentTimeMillis(),
+                watchHistory = mergedWatch,
+                favorites = favMap.values.sortedWith(compareBy<FavoriteEntity> { it.sortOrder }.thenByDescending { it.addedAtMs }),
+                deletedFavorites = deletedMap,
+                pinnedIptvCountries = local.pinnedIptvCountries + remote.pinnedIptvCountries,
+                pinnedIptvChannels = local.pinnedIptvChannels + remote.pinnedIptvChannels,
+                hiddenIptvChannels = local.hiddenIptvChannels + remote.hiddenIptvChannels,
+                customIptvUrls = local.customIptvUrls + remote.customIptvUrls,
+                passwordProtectEnabled = syncedPasswordEnabled,
+                appPassword = syncedAppPassword,
+                passwordUpdatedAtMs = syncedPasswordUpdatedAt
+            )
+        }
+
+        fun serializePayload(payload: SyncPayload): String {
+            val root = JSONObject()
+            root.put("version", payload.version)
+            root.put("updatedAtMs", payload.updatedAtMs)
+
+            val watchArr = JSONArray()
+            for (w in payload.watchHistory) {
+                watchArr.put(
+                    JSONObject().apply {
+                        put("uri", w.uri)
+                        put("title", w.title)
+                        put("serverId", w.serverId)
+                        put("parentPath", w.parentPath)
+                        put("positionMs", w.positionMs)
+                        put("durationMs", w.durationMs)
+                        put("lastPlayedMs", w.lastPlayedMs)
+                        put("completed", w.completed)
+                    }
+                )
+            }
+            root.put("watchHistory", watchArr)
+
+            val favArr = JSONArray()
+            for (f in payload.favorites) {
+                favArr.put(
+                    JSONObject().apply {
+                        put("alias", f.alias)
+                        put("serverId", f.serverId)
+                        put("path", f.path)
+                        put("fullUri", f.fullUri)
+                        put("protocol", f.protocol)
+                        put("isDirectory", f.isDirectory)
+                        put("sortOrder", f.sortOrder)
+                        put("addedAtMs", f.addedAtMs)
+                    }
+                )
+            }
+            root.put("favorites", favArr)
+
+            val delObj = JSONObject()
+            for ((uri, ts) in payload.deletedFavorites) {
+                delObj.put(uri, ts)
+            }
+            root.put("deletedFavorites", delObj)
+
+            root.put("pinnedIptvCountries", JSONArray(payload.pinnedIptvCountries.toList()))
+            root.put("pinnedIptvChannels", JSONArray(payload.pinnedIptvChannels.toList()))
+            root.put("hiddenIptvChannels", JSONArray(payload.hiddenIptvChannels.toList()))
+            root.put("customIptvUrls", JSONArray(payload.customIptvUrls.toList()))
+            root.put("passwordProtectEnabled", payload.passwordProtectEnabled)
+            root.put("appPassword", payload.appPassword)
+            root.put("passwordUpdatedAtMs", payload.passwordUpdatedAtMs)
+            return root.toString(2)
+        }
+
+        fun parsePayload(jsonText: String): SyncPayload {
+            val root = JSONObject(jsonText)
+
+            val watchList = mutableListOf<WatchHistoryEntity>()
+            root.optJSONArray("watchHistory")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val uri = obj.optString("uri", "")
+                    if (uri.isBlank()) continue
+                    watchList.add(
+                        WatchHistoryEntity(
+                            uri = uri,
+                            title = obj.optString("title", ""),
+                            serverId = obj.optLong("serverId", -1L),
+                            parentPath = obj.optString("parentPath", ""),
+                            positionMs = obj.optLong("positionMs", 0L),
+                            durationMs = obj.optLong("durationMs", 0L),
+                            lastPlayedMs = obj.optLong("lastPlayedMs", 0L),
+                            completed = obj.optBoolean("completed", false)
+                        )
+                    )
+                }
+            }
+
+            val favList = mutableListOf<FavoriteEntity>()
+            root.optJSONArray("favorites")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val fullUri = obj.optString("fullUri", "")
+                    if (fullUri.isBlank()) continue
+                    favList.add(
+                        FavoriteEntity(
+                            alias = obj.optString("alias", ""),
+                            serverId = obj.optLong("serverId", -1L),
+                            path = obj.optString("path", ""),
+                            fullUri = fullUri,
+                            protocol = obj.optString("protocol", "SMB"),
+                            isDirectory = obj.optBoolean("isDirectory", true),
+                            sortOrder = obj.optInt("sortOrder", 0),
+                            addedAtMs = obj.optLong("addedAtMs", 0L)
+                        )
+                    )
+                }
+            }
+
+            val deletedMap = HashMap<String, Long>()
+            root.optJSONObject("deletedFavorites")?.let { obj ->
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    deletedMap[k] = obj.optLong(k, 0L)
+                }
+            }
+
+            fun JSONObject.optStringSet(key: String): Set<String> {
+                val arr = optJSONArray(key) ?: return emptySet()
+                val set = LinkedHashSet<String>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val v = arr.optString(i, "")
+                    if (v.isNotBlank()) set.add(v)
+                }
+                return set
+            }
+
+            return SyncPayload(
+                version = root.optInt("version", 1),
+                updatedAtMs = root.optLong("updatedAtMs", 0L),
+                watchHistory = watchList,
+                favorites = favList,
+                deletedFavorites = deletedMap,
+                pinnedIptvCountries = root.optStringSet("pinnedIptvCountries"),
+                pinnedIptvChannels = root.optStringSet("pinnedIptvChannels"),
+                hiddenIptvChannels = root.optStringSet("hiddenIptvChannels"),
+                customIptvUrls = root.optStringSet("customIptvUrls"),
+                passwordProtectEnabled = root.optBoolean("passwordProtectEnabled", false),
+                appPassword = root.optString("appPassword", ""),
+                passwordUpdatedAtMs = root.optLong("passwordUpdatedAtMs", 0L)
+            )
+        }
+    }
+}

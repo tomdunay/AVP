@@ -7,6 +7,7 @@ import com.avp.tv.AvpApplication
 import com.avp.tv.data.db.FavoriteEntity
 import com.avp.tv.data.db.ServerEntity
 import com.avp.tv.data.db.WatchHistoryEntity
+import com.avp.tv.data.iptv.ChannelNowNext
 import com.avp.tv.data.iptv.IptvChannel
 import com.avp.tv.data.iptv.IptvCountryGroup
 import com.avp.tv.data.model.ColorPreset
@@ -24,6 +25,7 @@ import com.avp.tv.data.model.ViewMode
 import com.avp.tv.data.prefs.AppSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -51,7 +53,10 @@ data class IptvUiState(
     val errorMessage: String? = null,
     val searchQuery: String = "",
     val savedChannelIndexByCountry: Map<String, Int> = emptyMap(),
-    val savedCountryGridIndex: Int = 0
+    val savedCountryGridIndex: Int = 0,
+    val epgNowNext: Map<String, ChannelNowNext> = emptyMap(),
+    val deadChannelUrls: Set<String> = emptySet(),
+    val showHiddenChannels: Boolean = false
 ) {
     val totalChannels: Int
         get() = countries.sumOf { it.channels.size }
@@ -108,7 +113,9 @@ data class PlaybackSession(
     val sidecarSubtitles: List<NetworkFileItem>,
     val startPositionMs: Long,
     val server: NetworkServer?,
-    val parentPath: String
+    val parentPath: String,
+    val isIptv: Boolean = false,
+    val previousChannelItem: NetworkFileItem? = null
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -119,6 +126,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val networkRepo = app.networkRepository
     private val lanDiscovery = app.lanDiscoveryManager
     private val iptvRepo = app.iptvRepository
+    private val epgRepo = app.epgRepository
+    private val syncManager = app.multiTvSyncManager
 
     val settings: StateFlow<AppSettings> = settingsRepo.settingsFlow.stateIn(
         viewModelScope,
@@ -171,8 +180,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _toastMessage = MutableStateFlow<String?>(null)
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
 
+    private val _isSyncing = MutableStateFlow(false)
+    val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
+
+    private val _syncStatusText = MutableStateFlow<String?>(null)
+    val syncStatusText: StateFlow<String?> = _syncStatusText.asStateFlow()
+
     private val scrollMemory = HashMap<String, Int>()
     private var loadJob: Job? = null
+    private var autoSyncJob: Job? = null
+    private var hasRunStartupSync = false
 
     init {
         viewModelScope.launch {
@@ -182,6 +199,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _settingsLoaded.value = true
                     if (!s.passwordProtectEnabled || s.appPassword.isBlank()) {
                         _isAppUnlocked.value = true
+                    }
+                    if (s.syncEnabled && !hasRunStartupSync) {
+                        hasRunStartupSync = true
+                        syncNow(silent = true)
                     }
                 }
                 _browserState.update { state ->
@@ -296,6 +317,69 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 savedCountryGridIndex = fromGridIndex ?: it.savedCountryGridIndex
             )
         }
+        if (country != null) {
+            loadEpgForCountryInBackground(country)
+        }
+    }
+
+    private fun loadEpgForCountryInBackground(country: String) {
+        viewModelScope.launch {
+            val loaded = epgRepo.loadEpgForCountry(
+                country = country,
+                extraUrls = latestSettings.customEpgUrls
+            )
+            if (loaded) {
+                val channels = _iptvState.value.countries
+                    .firstOrNull { it.country == country }
+                    ?.channels
+                    .orEmpty()
+                if (channels.isNotEmpty()) {
+                    val nowNext = withContext(Dispatchers.Default) {
+                        epgRepo.buildNowNextMap(channels)
+                    }
+                    if (nowNext.isNotEmpty()) {
+                        _iptvState.update { it.copy(epgNowNext = it.epgNowNext + nowNext) }
+                    }
+                }
+            }
+        }
+    }
+
+    fun reportDeadIptvChannel(streamUrl: String) {
+        if (streamUrl.isBlank()) return
+        _iptvState.update { it.copy(deadChannelUrls = it.deadChannelUrls + streamUrl) }
+    }
+
+    fun toggleHideIptvChannel(channel: IptvChannel) {
+        viewModelScope.launch {
+            val hidden = settingsRepo.toggleHiddenIptvChannel(channel.streamUrl)
+            showToast(if (hidden) "Hidden '${channel.name}'" else "Unhidden '${channel.name}'")
+            scheduleBackgroundSync()
+        }
+    }
+
+    fun toggleShowHiddenIptvChannels() {
+        _iptvState.update { it.copy(showHiddenChannels = !it.showHiddenChannels) }
+    }
+
+    fun unhideAllIptvChannels() {
+        viewModelScope.launch {
+            settingsRepo.unhideAllIptvChannels()
+            _iptvState.update { it.copy(showHiddenChannels = false) }
+            showToast("All hidden IPTV channels restored")
+            scheduleBackgroundSync()
+        }
+    }
+
+    fun addCustomEpgUrl(url: String) {
+        val clean = url.trim()
+        if (clean.isBlank()) return
+        viewModelScope.launch {
+            settingsRepo.addCustomEpgUrl(clean)
+            latestSettings = latestSettings.copy(customEpgUrls = latestSettings.customEpgUrls + clean)
+            showToast("Added EPG guide URL")
+            _iptvState.value.selectedCountry?.let { loadEpgForCountryInBackground(it) }
+        }
     }
 
     fun rememberIptvChannelIndex(country: String, index: Int) {
@@ -324,6 +408,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         val index = playlist.indexOfFirst { it.fullUri == channel.streamUrl }.coerceAtLeast(0)
+        val prev = _playbackSession.value?.takeIf { it.isIptv }?.currentItem
         _playbackSession.value = PlaybackSession(
             currentItem = playlist[index],
             playlist = playlist,
@@ -331,8 +416,47 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             sidecarSubtitles = emptyList(),
             startPositionMs = 0L,
             server = null,
-            parentPath = channel.country
+            parentPath = channel.country,
+            isIptv = true,
+            previousChannelItem = prev?.takeIf { it.fullUri != channel.streamUrl }
         )
+    }
+
+    fun switchToPlaylistIndex(targetIndex: Int): Boolean {
+        val session = _playbackSession.value ?: return false
+        if (targetIndex !in session.playlist.indices || targetIndex == session.currentIndex) return false
+        val targetItem = session.playlist[targetIndex]
+        if (session.isIptv && session.parentPath.isNotBlank()) {
+            rememberIptvChannelIndex(session.parentPath, targetIndex)
+        }
+        val subtitles = session.server?.let {
+            networkRepo.findSidecarSubtitles(it, session.parentPath, targetItem.name)
+        } ?: emptyList()
+        _playbackSession.value = session.copy(
+            currentItem = targetItem,
+            currentIndex = targetIndex,
+            sidecarSubtitles = subtitles,
+            startPositionMs = 0L,
+            previousChannelItem = session.currentItem
+        )
+        return true
+    }
+
+    fun jumpToLastChannel(): Boolean {
+        val session = _playbackSession.value ?: return false
+        val prev = session.previousChannelItem ?: return false
+        val prevIdx = session.playlist.indexOfFirst { it.fullUri == prev.fullUri }
+        val targetIdx = if (prevIdx >= 0) prevIdx else session.currentIndex
+        if (session.isIptv && session.parentPath.isNotBlank() && prevIdx >= 0) {
+            rememberIptvChannelIndex(session.parentPath, prevIdx)
+        }
+        _playbackSession.value = session.copy(
+            currentItem = prev,
+            currentIndex = targetIdx,
+            startPositionMs = 0L,
+            previousChannelItem = session.currentItem
+        )
+        return true
     }
 
     fun toggleFavoriteIptvCountry(country: String) {
@@ -341,6 +465,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val existing = db.favoriteDao().getByUri(uri)
             if (existing != null) {
                 db.favoriteDao().deleteById(existing.id)
+                syncManager.recordFavoriteDeleted(uri)
                 showToast("Removed '$country' from Favorites")
             } else {
                 db.favoriteDao().insert(
@@ -353,8 +478,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         isDirectory = true
                     )
                 )
+                syncManager.recordFavoriteAdded(uri)
                 showToast("Added '$country' to Favorites")
             }
+            scheduleBackgroundSync()
         }
     }
 
@@ -362,6 +489,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val pinned = settingsRepo.togglePinnedIptvCountry(country)
             showToast(if (pinned) "Pinned '$country' to top" else "Unpinned '$country' from top")
+            scheduleBackgroundSync()
         }
     }
 
@@ -369,6 +497,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val pinned = settingsRepo.togglePinnedIptvChannel(channel.streamUrl)
             showToast(if (pinned) "Pinned '${channel.name}' to top" else "Unpinned '${channel.name}' from top")
+            scheduleBackgroundSync()
         }
     }
 
@@ -377,6 +506,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val existing = db.favoriteDao().getByUri(channel.streamUrl)
             if (existing != null) {
                 db.favoriteDao().deleteById(existing.id)
+                syncManager.recordFavoriteDeleted(channel.streamUrl)
                 showToast("Removed '${channel.name}' from Favorites")
             } else {
                 db.favoriteDao().insert(
@@ -389,8 +519,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         isDirectory = false
                     )
                 )
+                syncManager.recordFavoriteAdded(channel.streamUrl)
                 showToast("Pinned '${channel.name}' to Favorites")
             }
+            scheduleBackgroundSync()
         }
     }
 
@@ -897,7 +1029,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             currentItem = nextItem,
             currentIndex = nextIdx,
             sidecarSubtitles = subtitles,
-            startPositionMs = 0L
+            startPositionMs = 0L,
+            previousChannelItem = session.currentItem
         )
         return true
     }
@@ -917,7 +1050,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             currentItem = prevItem,
             currentIndex = prevIdx,
             sidecarSubtitles = subtitles,
-            startPositionMs = 0L
+            startPositionMs = 0L,
+            previousChannelItem = session.currentItem
         )
         return true
     }
@@ -999,10 +1133,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
 
-            val relativeFilePath = if (entry.parentPath.isNotBlank()) {
+            val uriPath = parsed.path?.trim('/')?.takeIf { it.isNotBlank() }
+            val rawRelativePath = uriPath ?: if (entry.parentPath.isNotBlank()) {
                 "${entry.parentPath.trimEnd('/')}/${entry.title}"
             } else {
-                parsed.path?.trim('/') ?: entry.title
+                entry.title
+            }
+            val relativeFilePath = if (server.shareName.isNotBlank() &&
+                rawRelativePath.startsWith("${server.shareName.trim('/')}/", ignoreCase = true)
+            ) {
+                rawRelativePath.substring(server.shareName.trim('/').length + 1)
+            } else {
+                rawRelativePath
             }
 
             val item = NetworkFileItem(
@@ -1020,6 +1162,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             result.onSuccess {
                 db.watchHistoryDao().deleteByUri(entry.uri)
                 db.favoriteDao().deleteByUri(entry.uri)
+                syncManager.recordFavoriteDeleted(entry.uri)
+                if (_browserState.value.server != null) {
+                    refreshCurrentDirectory()
+                }
+                scheduleBackgroundSync()
                 showToast("Deleted '${entry.title}'")
             }.onFailure { err ->
                 showToast("Delete failed: ${err.message ?: "Permission denied or unsupported share"}")
@@ -1035,11 +1182,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             result.onSuccess {
                 db.favoriteDao().deleteByUri(item.fullUri)
                 db.watchHistoryDao().deleteByUri(item.fullUri)
+                syncManager.recordFavoriteDeleted(item.fullUri)
                 _browserState.update { state ->
-                    val updatedRaw = state.rawItems.filterNot { it.id == item.id }
-                    val updatedVisible = state.visibleItems.filterNot { it.id == item.id }
+                    val updatedRaw = state.rawItems.filterNot { it.id == item.id || it.fullUri == item.fullUri }
+                    val updatedVisible = state.visibleItems.filterNot { it.id == item.id || it.fullUri == item.fullUri }
                     state.copy(rawItems = updatedRaw, visibleItems = updatedVisible)
                 }
+                refreshCurrentDirectory()
+                scheduleBackgroundSync()
                 showToast("Deleted '${item.name}'")
             }.onFailure { err ->
                 showToast("Delete failed: ${err.message ?: "Permission denied or unsupported share"}")
@@ -1065,11 +1215,101 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 db.watchHistoryDao().deleteByUri(item.fullUri)
             }
+            scheduleBackgroundSync()
         }
     }
 
     fun closePlayer() {
         _playbackSession.value = null
+        scheduleBackgroundSync()
+    }
+
+    // --- Multi-TV Sync ---
+
+    fun setSyncEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            latestSettings = latestSettings.copy(syncEnabled = enabled)
+            settingsRepo.setSyncEnabled(enabled)
+            if (enabled) {
+                syncNow(silent = false)
+            } else {
+                _syncStatusText.value = "Sync disabled"
+                showToast("Multi-TV Sync disabled")
+            }
+        }
+    }
+
+    fun setSyncTarget(serverId: Long, folderPath: String) {
+        viewModelScope.launch {
+            val clean = folderPath.trim().trim('/', '\\')
+            latestSettings = latestSettings.copy(syncServerId = serverId, syncFolderPath = clean)
+            settingsRepo.setSyncTarget(serverId, clean)
+            showToast("Sync folder updated")
+            if (latestSettings.syncEnabled) {
+                syncNow(silent = false)
+            }
+        }
+    }
+
+    suspend fun browseSyncSubfolders(
+        server: NetworkServer,
+        relativePath: String,
+        directUri: String? = null
+    ): Result<List<NetworkFileItem>> = withContext(Dispatchers.IO) {
+        val result = networkRepo.listDirectory(server, relativePath, directUri = directUri, forceRefresh = false)
+        result.map { items ->
+            items.filter { it.isDirectory }
+                .sortedWith { a, b -> FileFormatUtils.naturalCompare(a.name, b.name) }
+        }
+    }
+
+    fun selectSyncFolder(server: NetworkServer, folderPath: String) {
+        viewModelScope.launch {
+            val resolvedServerId = if (server.id > 0L) {
+                server.id
+            } else {
+                val existing = db.serverDao().getAll().firstOrNull {
+                    it.protocol == NetworkProtocol.SMB.name &&
+                        it.host.equals(server.host, ignoreCase = true)
+                }
+                existing?.id ?: db.serverDao().upsert(ServerEntity.fromModel(server.copy(id = 0L)))
+            }
+            val clean = folderPath.trim().trim('/', '\\')
+            latestSettings = latestSettings.copy(syncServerId = resolvedServerId, syncFolderPath = clean)
+            settingsRepo.setSyncTarget(resolvedServerId, clean)
+            showToast("Sync folder set to ${server.name}/${clean.ifBlank { server.shareName }}")
+            if (latestSettings.syncEnabled) {
+                syncNow(silent = false)
+            }
+        }
+    }
+
+    fun syncNow(silent: Boolean = false) {
+        if (_isSyncing.value) return
+        viewModelScope.launch {
+            _isSyncing.value = true
+            _syncStatusText.value = "Syncing..."
+            val result = syncManager.syncNow(latestSettings)
+            _isSyncing.value = false
+            result.onSuccess { summary ->
+                val msg = "Synced ${summary.watchHistoryCount} watched, ${summary.favoritesCount} favorites, ${summary.pinnedCount} pins via ${summary.serverName}"
+                _syncStatusText.value = msg
+                if (!silent) showToast(msg)
+            }.onFailure { err ->
+                val msg = "Sync failed: ${err.message ?: "Check SMB share & folder"}"
+                _syncStatusText.value = msg
+                if (!silent) showToast(msg)
+            }
+        }
+    }
+
+    private fun scheduleBackgroundSync() {
+        if (!latestSettings.syncEnabled) return
+        autoSyncJob?.cancel()
+        autoSyncJob = viewModelScope.launch {
+            delay(3_000L)
+            syncNow(silent = true)
+        }
     }
 
     // --- Settings ---
@@ -1091,18 +1331,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setDeinterlaceMode(mode: DeinterlaceMode) = viewModelScope.launch { settingsRepo.setDeinterlaceMode(mode) }
     fun setAutoFrameRateMatch(enabled: Boolean) = viewModelScope.launch { settingsRepo.setAutoFrameRateMatch(enabled) }
     fun setPasswordProtectEnabled(enabled: Boolean) = viewModelScope.launch {
-        latestSettings = latestSettings.copy(passwordProtectEnabled = enabled)
+        val now = System.currentTimeMillis()
+        latestSettings = latestSettings.copy(passwordProtectEnabled = enabled, passwordUpdatedAtMs = now)
         settingsRepo.setPasswordProtectEnabled(enabled)
         if (!enabled) _isAppUnlocked.value = true
         showToast(if (enabled) "Password protection enabled" else "Password protection disabled")
+        scheduleBackgroundSync()
     }
     fun setAppPassword(password: String) = viewModelScope.launch {
         val autoEnable = password.isNotBlank()
-        latestSettings = latestSettings.copy(appPassword = password, passwordProtectEnabled = autoEnable)
+        val now = System.currentTimeMillis()
+        latestSettings = latestSettings.copy(
+            appPassword = password,
+            passwordProtectEnabled = autoEnable,
+            passwordUpdatedAtMs = now
+        )
         settingsRepo.setAppPassword(password)
         settingsRepo.setPasswordProtectEnabled(autoEnable)
         if (!autoEnable) _isAppUnlocked.value = true
         showToast(if (autoEnable) "Password saved & protection enabled" else "Password cleared & protection disabled")
+        scheduleBackgroundSync()
     }
     fun tryUnlockApp(input: String): Boolean {
         val ok = input == latestSettings.appPassword

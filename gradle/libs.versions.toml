@@ -13,6 +13,7 @@ datastore = "1.1.1"
 coroutines = "1.9.0"
 libvlc = "3.6.0"
 smbj = "0.13.0"
+jcifsNg = "2.1.10"
 junit = "4.13.2"
 
 [libraries]
@@ -43,6 +44,7 @@ kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-cor
 
 libvlc-all = { group = "org.videolan.android", name = "libvlc-all", version.ref = "libvlc" }
 smbj = { group = "com.hierynomus", name = "smbj", version.ref = "smbj" }
+jcifs-ng = { group = "eu.agno3.jcifs", name = "jcifs-ng", version.ref = "jcifsNg" }
 
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 

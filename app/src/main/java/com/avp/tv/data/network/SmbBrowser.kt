@@ -1,10 +1,14 @@
 package com.avp.tv.data.network
 
+import android.util.Log
 import com.avp.tv.data.model.FileFormatUtils
 import com.avp.tv.data.model.NetworkFileItem
 import com.avp.tv.data.model.NetworkProtocol
 import com.avp.tv.data.model.NetworkServer
+import com.hierynomus.msdtyp.AccessMask
 import com.hierynomus.msfscc.FileAttributes
+import com.hierynomus.mssmb2.SMB2CreateDisposition
+import com.hierynomus.mssmb2.SMB2ShareAccess
 import com.hierynomus.smbj.SMBClient
 import com.hierynomus.smbj.SmbConfig
 import com.hierynomus.smbj.auth.AuthenticationContext
@@ -13,6 +17,9 @@ import com.hierynomus.smbj.session.Session
 import com.hierynomus.smbj.share.DiskShare
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.FileNotFoundException
+import java.net.URLDecoder
+import java.util.EnumSet
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -75,12 +82,17 @@ class SmbBrowser {
         val resolvedHost = NetBiosResolver.resolveHost(server.host)
         val port = if (server.port > 0) server.port else 445
         val connection = client.connect(resolvedHost, port)
-        val session = authenticateWithFallback(connection, server)
-        val share = session.connectShare(shareName) as DiskShare
-        val pooled = PooledSession(connection, session)
-        pooled.shares[shareName] = share
-        sessions[key] = pooled
-        return share
+        return try {
+            val session = authenticateWithFallback(connection, server)
+            val share = session.connectShare(shareName) as DiskShare
+            val pooled = PooledSession(connection, session)
+            pooled.shares[shareName] = share
+            sessions[key] = pooled
+            share
+        } catch (t: Throwable) {
+            runCatching { connection.close() }
+            throw t
+        }
     }
 
     private fun authenticateWithFallback(connection: Connection, server: NetworkServer): Session {
@@ -161,24 +173,81 @@ class SmbBrowser {
         item: NetworkFileItem
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val (shareName, targetPath) = resolveShareAndPath(server, item.path)
+            val (shareName, targetPath) = resolveShareAndPathForItem(server, item)
             require(shareName.isNotBlank()) { "Cannot delete a top-level SMB share root" }
             require(targetPath.isNotBlank()) { "Cannot delete a top-level SMB share root" }
+            runCatching { Log.d("AVP_SMB_DELETE", "Deleting host=${server.host} share='$shareName' path='$targetPath' isDir=${item.isDirectory}") }
 
-            val share = try {
-                getOrCreateShare(server, shareName)
-            } catch (_: Exception) {
+            try {
+                // Always use a fresh share handle if pooled connection is stale
+                val share = try {
+                    getOrCreateShare(server, shareName)
+                } catch (_: Exception) {
+                    closeSession(sessionKey(server))
+                    getOrCreateShare(server, shareName)
+                }
+
+                val smbPath = targetPath.replace('/', '\\').trim('\\')
+                if (item.isDirectory) {
+                    if (!share.folderExists(smbPath)) {
+                        throw FileNotFoundException("Folder not found: //$shareName/$targetPath")
+                    }
+                    deleteDirectoryRecursive(share, smbPath)
+                    if (share.folderExists(smbPath)) {
+                        throw IllegalStateException("Folder still exists after delete: //$shareName/$targetPath")
+                    }
+                } else {
+                    if (!share.fileExists(smbPath)) {
+                        throw FileNotFoundException("File not found: //$shareName/$targetPath")
+                    }
+                    share.rm(smbPath)
+                    if (share.fileExists(smbPath)) {
+                        throw IllegalStateException("File still exists after delete: //$shareName/$targetPath")
+                    }
+                }
+                runCatching { Log.d("AVP_SMB_DELETE", "Deleted via SMBJ: //$shareName/$targetPath") }
+            } catch (smbjError: Throwable) {
                 closeSession(sessionKey(server))
-                getOrCreateShare(server, shareName)
+                runCatching { Log.w("AVP_SMB_DELETE", "SMBJ delete failed (${smbjError.message}), falling back to jCIFS") }
+                JcifsFallbackClient.deleteItem(
+                    server = server,
+                    shareName = shareName,
+                    targetPath = targetPath,
+                    isDirectory = item.isDirectory
+                )
+                runCatching { Log.d("AVP_SMB_DELETE", "Deleted via jCIFS: //$shareName/$targetPath") }
             }
+            Unit
+        }
+    }
 
-            val smbPath = targetPath.replace('/', '\\').trim('\\')
-            if (item.isDirectory) {
-                deleteDirectoryRecursive(share, smbPath)
-            } else {
-                share.rm(smbPath)
+    /**
+     * Resolves (shareName, relativePathInsideShare) reliably even when a folder was opened
+     * via a Favorite or Direct URI (where item.path may omit the leading share name),
+     * and handles special characters (#, ?, +, spaces) without Uri.parse truncation.
+     */
+    fun resolveShareAndPathForItem(server: NetworkServer, item: NetworkFileItem): Pair<String, String> {
+        if (item.fullUri.startsWith("smb://", ignoreCase = true)) {
+            val withoutScheme = item.fullUri.substring(6) // strip "smb://"
+            val firstSlash = withoutScheme.indexOf('/')
+            if (firstSlash > 0 && firstSlash < withoutScheme.lastIndex) {
+                val rawPath = withoutScheme.substring(firstSlash + 1).trim('/', '\\')
+                val decodedPath = runCatching {
+                    // Protect literal '+' before URLDecoder.decode (which turns '+' into space)
+                    URLDecoder.decode(rawPath.replace("+", "%2B"), "UTF-8")
+                }.getOrDefault(rawPath).trim('/', '\\')
+
+                val shareSlash = decodedPath.indexOf('/')
+                if (shareSlash > 0) {
+                    val uriShare = decodedPath.substring(0, shareSlash)
+                    val uriTarget = decodedPath.substring(shareSlash + 1).trim('/', '\\')
+                    if (uriShare.isNotBlank() && uriTarget.isNotBlank()) {
+                        return uriShare to uriTarget
+                    }
+                }
             }
         }
+        return resolveShareAndPath(server, item.path)
     }
 
     private fun deleteDirectoryRecursive(share: DiskShare, smbDirPath: String) {
@@ -226,6 +295,81 @@ class SmbBrowser {
             cleaned to ""
         } else {
             cleaned.substring(0, firstSlash) to cleaned.substring(firstSlash + 1)
+        }
+    }
+
+    suspend fun readTextFile(
+        server: NetworkServer,
+        relativePath: String
+    ): Result<String?> = withContext(Dispatchers.IO) {
+        runCatching {
+            val (shareName, filePath) = resolveShareAndPath(server, relativePath)
+            require(shareName.isNotBlank()) { "Share name is required to read sync file (set Sync Folder to <ShareName>/...)" }
+            require(filePath.isNotBlank()) { "File path is required" }
+
+            try {
+                val share = try {
+                    getOrCreateShare(server, shareName)
+                } catch (_: Exception) {
+                    closeSession(sessionKey(server))
+                    getOrCreateShare(server, shareName)
+                }
+
+                val smbPath = filePath.replace('/', '\\').trim('\\')
+                if (!share.fileExists(smbPath)) {
+                    return@runCatching null
+                }
+                share.openFile(
+                    smbPath,
+                    EnumSet.of(AccessMask.GENERIC_READ),
+                    null,
+                    SMB2ShareAccess.ALL,
+                    SMB2CreateDisposition.FILE_OPEN,
+                    null
+                ).use { file ->
+                    file.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                }
+            } catch (_: Throwable) {
+                JcifsFallbackClient.readTextFile(server, shareName, filePath)
+            }
+        }
+    }
+
+    suspend fun writeTextFile(
+        server: NetworkServer,
+        relativePath: String,
+        content: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val (shareName, filePath) = resolveShareAndPath(server, relativePath)
+            require(shareName.isNotBlank()) { "Share name is required to write sync file (set Sync Folder to <ShareName>/...)" }
+            require(filePath.isNotBlank()) { "File path is required" }
+
+            try {
+                val share = try {
+                    getOrCreateShare(server, shareName)
+                } catch (_: Exception) {
+                    closeSession(sessionKey(server))
+                    getOrCreateShare(server, shareName)
+                }
+
+                val smbPath = filePath.replace('/', '\\').trim('\\')
+                share.openFile(
+                    smbPath,
+                    EnumSet.of(AccessMask.GENERIC_WRITE),
+                    EnumSet.of(FileAttributes.FILE_ATTRIBUTE_NORMAL),
+                    SMB2ShareAccess.ALL,
+                    SMB2CreateDisposition.FILE_OVERWRITE_IF,
+                    null
+                ).use { file ->
+                    file.outputStream.use { out ->
+                        out.write(content.toByteArray(Charsets.UTF_8))
+                        out.flush()
+                    }
+                }
+            } catch (_: Throwable) {
+                JcifsFallbackClient.writeTextFile(server, shareName, filePath, content)
+            }
         }
     }
 

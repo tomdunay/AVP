@@ -89,6 +89,9 @@ interface ServerDao {
     @Query("SELECT * FROM servers ORDER BY name COLLATE NOCASE ASC")
     fun observeAll(): Flow<List<ServerEntity>>
 
+    @Query("SELECT * FROM servers ORDER BY name COLLATE NOCASE ASC")
+    suspend fun getAll(): List<ServerEntity>
+
     @Query("SELECT * FROM servers WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): ServerEntity?
 
@@ -106,6 +109,9 @@ interface ServerDao {
 interface FavoriteDao {
     @Query("SELECT * FROM favorites ORDER BY sortOrder ASC, addedAtMs DESC")
     fun observeAll(): Flow<List<FavoriteEntity>>
+
+    @Query("SELECT * FROM favorites ORDER BY sortOrder ASC, addedAtMs DESC")
+    suspend fun getAll(): List<FavoriteEntity>
 
     @Query("SELECT * FROM favorites WHERE fullUri = :uri LIMIT 1")
     suspend fun getByUri(uri: String): FavoriteEntity?
@@ -130,6 +136,9 @@ interface FavoriteDao {
 interface WatchHistoryDao {
     @Query("SELECT * FROM watch_history ORDER BY lastPlayedMs DESC LIMIT 50")
     fun observeRecent(): Flow<List<WatchHistoryEntity>>
+
+    @Query("SELECT * FROM watch_history ORDER BY lastPlayedMs DESC LIMIT 200")
+    suspend fun getAll(): List<WatchHistoryEntity>
 
     @Query("SELECT * FROM watch_history WHERE uri = :uri LIMIT 1")
     suspend fun getByUri(uri: String): WatchHistoryEntity?

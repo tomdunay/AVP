@@ -36,7 +36,11 @@ android {
         abi {
             isEnable = true
             reset()
-            include("armeabi-v7a", "arm64-v8a")
+            if (project.findProperty("includeArm64") == "true") {
+                include("armeabi-v7a", "arm64-v8a")
+            } else {
+                include("armeabi-v7a")
+            }
             isUniversalApk = false
         }
     }
@@ -101,8 +105,9 @@ dependencies {
     // VLC for Android playback engine (LAN / SMB / IPTV / all codecs)
     implementation(libs.libvlc.all)
 
-    // Fast SMB2/3 network directory client
+    // Fast SMB2/3 network directory client + jCIFS-ng SMBv1/2/3 fallback (for READYSHARE/older routers)
     implementation(libs.smbj)
+    implementation(libs.jcifs.ng)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
