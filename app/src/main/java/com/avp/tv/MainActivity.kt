@@ -63,8 +63,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.avp.tv.player.PlayerScreen
-import com.avp.tv.ui.MainViewModel
-import com.avp.tv.ui.NavSection
+import com.avp.tv.ui.* // MainViewModel, NavSection and the MainViewModel feature extensions
 import com.avp.tv.ui.browser.FileBrowserScreen
 import com.avp.tv.ui.favorites.FavoritesScreen
 import com.avp.tv.ui.iptv.IptvScreen
