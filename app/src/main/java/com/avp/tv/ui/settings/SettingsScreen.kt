@@ -60,6 +60,7 @@ import com.avp.tv.data.model.SortOrder
 import com.avp.tv.data.model.ViewMode
 import com.avp.tv.data.prefs.AppSettings
 import com.avp.tv.service.AvpRemoteButtonService
+import com.avp.tv.ui.NavSection
 import com.avp.tv.ui.theme.AvpColors
 
 private val CACHE_OPTIONS = listOf(500, 1000, 1500, 2500, 4000, 6000)
@@ -93,13 +94,14 @@ fun SettingsScreen(
     onSetSyncTarget: (Long, String) -> Unit,
     onSyncNow: () -> Unit,
     onSetNetflixButtonLaunchAvp: (Boolean) -> Unit,
+    onSetCustomStartScreenEnabled: (Boolean) -> Unit,
+    onSetCustomStartScreen: (String) -> Unit,
     onClearCache: () -> Unit,
     onClearHistory: () -> Unit
 ) {
     val context = LocalContext.current
     val accessibilityActive = remember { AvpRemoteButtonService.isServiceEnabled(context) }
     var showPasswordDialog by remember { mutableStateOf(false) }
-    var enableAfterPasswordSet by remember { mutableStateOf(false) }
     var showSyncFolderDialog by remember { mutableStateOf(false) }
     val smbServers = remember(servers, discoveredDevices) {
         val saved = servers.filter { it.protocol == NetworkProtocol.SMB }
@@ -142,6 +144,35 @@ fun SettingsScreen(
                 color = AvpColors.TextSecondary
             )
             Spacer(Modifier.height(10.dp))
+        }
+
+        // --- Startup Screen ---
+        item { SectionHeader("STARTUP") }
+
+        item {
+            SettingToggleRow(
+                title = "Custom Start Screen",
+                subtitle = "Choose which menu tab AVP opens to on launch (OFF = default Network)",
+                checked = settings.customStartScreenEnabled,
+                onClick = { onSetCustomStartScreenEnabled(!settings.customStartScreenEnabled) }
+            )
+        }
+
+        if (settings.customStartScreenEnabled) {
+            item {
+                val activeStart = NavSection.entries.firstOrNull { it.name == settings.customStartScreen }
+                    ?: NavSection.NETWORK
+                SettingCycleRow(
+                    title = "Start Screen",
+                    subtitle = "Screen opened automatically when AVP launches",
+                    value = activeStart.label,
+                    accent = AvpColors.Secondary,
+                    onClick = {
+                        val next = NavSection.entries[(activeStart.ordinal + 1) % NavSection.entries.size]
+                        onSetCustomStartScreen(next.name)
+                    }
+                )
+            }
         }
 
         // --- Playback Engine (LibVLC) ---
@@ -378,7 +409,6 @@ fun SettingsScreen(
                 checked = settings.passwordProtectEnabled,
                 onClick = {
                     if (!settings.passwordProtectEnabled && settings.appPassword.isBlank()) {
-                        enableAfterPasswordSet = true
                         showPasswordDialog = true
                     } else {
                         onSetPasswordProtectEnabled(!settings.passwordProtectEnabled)
@@ -394,7 +424,6 @@ fun SettingsScreen(
                 value = if (settings.appPassword.isNotBlank()) "••••••  (Edit)" else "Not Set",
                 accent = if (settings.appPassword.isNotBlank()) AvpColors.Secondary else AvpColors.TextMuted,
                 onClick = {
-                    enableAfterPasswordSet = false
                     showPasswordDialog = true
                 }
             )
@@ -427,14 +456,10 @@ fun SettingsScreen(
     if (showPasswordDialog) {
         SetPasswordDialog(
             currentPassword = settings.appPassword,
-            onDismiss = {
-                showPasswordDialog = false
-                enableAfterPasswordSet = false
-            },
+            onDismiss = { showPasswordDialog = false },
             onSave = { newPassword ->
                 onSetAppPassword(newPassword)
                 showPasswordDialog = false
-                enableAfterPasswordSet = false
             }
         )
     }
@@ -742,79 +767,6 @@ private fun BrowseSyncFolderDialog(
                     )
                 ) {
                     Text("Cancel", modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun SimpleTextInputDialog(
-    title: String,
-    subtitle: String,
-    label: String,
-    initialValue: String,
-    onDismiss: () -> Unit,
-    onSave: (String) -> Unit
-) {
-    var value by remember { mutableStateOf(initialValue) }
-
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .width(500.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(AvpColors.SurfaceElevated)
-                .padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Text(title, style = MaterialTheme.typography.headlineMedium, color = AvpColors.TextPrimary)
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = AvpColors.TextSecondary)
-            OutlinedTextField(
-                value = value,
-                onValueChange = { value = it },
-                label = { Text(label) },
-                singleLine = true,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = AvpColors.Primary,
-                    unfocusedBorderColor = AvpColors.Divider,
-                    focusedTextColor = AvpColors.TextPrimary,
-                    unfocusedTextColor = AvpColors.TextPrimary,
-                    focusedLabelColor = AvpColors.Primary,
-                    unfocusedLabelColor = AvpColors.TextSecondary,
-                    cursorColor = AvpColors.Primary
-                ),
-                modifier = Modifier.fillMaxWidth()
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End
-            ) {
-                Surface(
-                    onClick = onDismiss,
-                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                    colors = ClickableSurfaceDefaults.colors(
-                        containerColor = AvpColors.Surface,
-                        focusedContainerColor = AvpColors.Primary,
-                        contentColor = AvpColors.TextPrimary,
-                        focusedContentColor = Color.White
-                    )
-                ) {
-                    Text("Cancel", modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
-                }
-                Spacer(Modifier.width(10.dp))
-                Surface(
-                    onClick = { onSave(value) },
-                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                    colors = ClickableSurfaceDefaults.colors(
-                        containerColor = AvpColors.Primary,
-                        focusedContainerColor = AvpColors.PrimaryGlow,
-                        contentColor = Color.White,
-                        focusedContentColor = Color.White
-                    )
-                ) {
-                    Text("Save", modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp))
                 }
             }
         }

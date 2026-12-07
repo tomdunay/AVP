@@ -225,6 +225,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     if (!s.passwordProtectEnabled || s.appPassword.isBlank()) {
                         _isAppUnlocked.value = true
                     }
+                    if (s.customStartScreenEnabled) {
+                        val target = NavSection.entries.firstOrNull { it.name == s.customStartScreen }
+                            ?: NavSection.NETWORK
+                        selectSection(target)
+                    }
                     if (s.syncEnabled && !hasRunStartupSync) {
                         hasRunStartupSync = true
                         syncNow(silent = true)
@@ -540,26 +545,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             isIptv = true,
             previousChannelItem = prev?.takeIf { it.fullUri != channel.streamUrl }
         )
-    }
-
-    fun switchToPlaylistIndex(targetIndex: Int): Boolean {
-        val session = _playbackSession.value ?: return false
-        if (targetIndex !in session.playlist.indices || targetIndex == session.currentIndex) return false
-        val targetItem = session.playlist[targetIndex]
-        if (session.isIptv && session.parentPath.isNotBlank()) {
-            rememberIptvChannelIndex(session.parentPath, targetIndex)
-        }
-        val subtitles = session.server?.let {
-            networkRepo.findSidecarSubtitles(it, session.parentPath, targetItem.name)
-        } ?: emptyList()
-        _playbackSession.value = session.copy(
-            currentItem = targetItem,
-            currentIndex = targetIndex,
-            sidecarSubtitles = subtitles,
-            startPositionMs = 0L,
-            previousChannelItem = session.currentItem
-        )
-        return true
     }
 
     fun jumpToLastChannel(): Boolean {
@@ -1469,6 +1454,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setIptvChannelGridView(isGrid: Boolean) = viewModelScope.launch {
         latestSettings = latestSettings.copy(iptvChannelGridView = isGrid)
         settingsRepo.setIptvChannelGridView(isGrid)
+    }
+    fun setCustomStartScreenEnabled(enabled: Boolean) = viewModelScope.launch {
+        latestSettings = latestSettings.copy(customStartScreenEnabled = enabled)
+        settingsRepo.setCustomStartScreenEnabled(enabled)
+    }
+    fun setCustomStartScreen(sectionName: String) = viewModelScope.launch {
+        latestSettings = latestSettings.copy(customStartScreen = sectionName)
+        settingsRepo.setCustomStartScreen(sectionName)
+    }
+    fun setNavRailHidden(hidden: Boolean) = viewModelScope.launch {
+        latestSettings = latestSettings.copy(navRailHidden = hidden)
+        settingsRepo.setNavRailHidden(hidden)
     }
     fun setPasswordProtectEnabled(enabled: Boolean) = viewModelScope.launch {
         val now = System.currentTimeMillis()

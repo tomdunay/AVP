@@ -21,8 +21,7 @@ data class IptvChannel(
     val streamUrl: String,
     val country: String,
     val category: String = "",
-    val logoUrl: String = "",
-    val tvgId: String = ""
+    val logoUrl: String = ""
 ) {
     val firstLetter: Char
         get() {
@@ -261,7 +260,6 @@ class IptvRepository(private val context: Context) {
         private val GROUP_TITLE_REGEX = Regex("""group-title="([^"]*)"""")
         private val TVG_LOGO_REGEX = Regex("""tvg-logo="([^"]*)"""")
         private val TVG_COUNTRY_REGEX = Regex("""tvg-country="([^"]*)"""")
-        private val TVG_ID_REGEX = Regex("""tvg-id="([^"]*)"""")
 
         fun parseM3u(content: String, defaultCountry: String = "International"): List<IptvChannel> {
             val result = ArrayList<IptvChannel>(1024)
@@ -269,7 +267,6 @@ class IptvRepository(private val context: Context) {
             var pendingCountry: String = defaultCountry
             var pendingCategory: String = ""
             var pendingLogo: String = ""
-            var pendingTvgId: String = ""
 
             content.lineSequence().forEach { rawLine ->
                 val line = rawLine.trim()
@@ -286,7 +283,6 @@ class IptvRepository(private val context: Context) {
                     val rawGroup = GROUP_TITLE_REGEX.find(line)?.groupValues?.getOrNull(1)?.trim().orEmpty()
                     val rawCountryAttr = TVG_COUNTRY_REGEX.find(line)?.groupValues?.getOrNull(1)?.trim().orEmpty()
                     pendingLogo = TVG_LOGO_REGEX.find(line)?.groupValues?.getOrNull(1)?.trim().orEmpty()
-                    pendingTvgId = TVG_ID_REGEX.find(line)?.groupValues?.getOrNull(1)?.trim().orEmpty()
 
                     val primaryGroup = rawGroup.substringBefore(';').trim()
                     val secondaryGroup = if (rawGroup.contains(';')) rawGroup.substringAfter(';').trim() else ""
@@ -314,8 +310,7 @@ class IptvRepository(private val context: Context) {
                                 streamUrl = url,
                                 country = pendingCountry,
                                 category = pendingCategory,
-                                logoUrl = pendingLogo,
-                                tvgId = pendingTvgId
+                                logoUrl = pendingLogo
                             )
                         )
                     }
@@ -323,7 +318,6 @@ class IptvRepository(private val context: Context) {
                     pendingCountry = defaultCountry
                     pendingCategory = ""
                     pendingLogo = ""
-                    pendingTvgId = ""
                 }
             }
             return result

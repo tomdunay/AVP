@@ -116,9 +116,6 @@ interface FavoriteDao {
     @Query("SELECT * FROM favorites WHERE fullUri = :uri LIMIT 1")
     suspend fun getByUri(uri: String): FavoriteEntity?
 
-    @Query("SELECT EXISTS(SELECT 1 FROM favorites WHERE fullUri = :uri)")
-    fun observeIsFavorite(uri: String): Flow<Boolean>
-
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(favorite: FavoriteEntity): Long
 

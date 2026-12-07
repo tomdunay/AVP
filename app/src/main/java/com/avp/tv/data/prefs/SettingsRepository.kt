@@ -56,7 +56,10 @@ data class AppSettings(
     val syncFolderPath: String = "",
     val lastSyncMs: Long = 0L,
     val netflixButtonLaunchAvp: Boolean = true,
-    val iptvChannelGridView: Boolean = false
+    val iptvChannelGridView: Boolean = false,
+    val customStartScreenEnabled: Boolean = false,
+    val customStartScreen: String = "NETWORK",
+    val navRailHidden: Boolean = false
 ) {
     val activeEnhancementCount: Int
         get() {
@@ -106,6 +109,9 @@ class SettingsRepository(private val context: Context) {
         val LAST_SYNC_MS = longPreferencesKey("sync_last_ms")
         val NETFLIX_BUTTON_LAUNCH_AVP = booleanPreferencesKey("remote_netflix_launch_avp")
         val IPTV_CHANNEL_GRID_VIEW = booleanPreferencesKey("iptv_channel_grid_view")
+        val CUSTOM_START_SCREEN_ENABLED = booleanPreferencesKey("startup_custom_enabled")
+        val CUSTOM_START_SCREEN = stringPreferencesKey("startup_custom_screen")
+        val NAV_RAIL_HIDDEN = booleanPreferencesKey("ui_nav_rail_hidden")
     }
 
     val settingsFlow: Flow<AppSettings> = context.avpDataStore.data.map { prefs ->
@@ -142,7 +148,10 @@ class SettingsRepository(private val context: Context) {
             syncFolderPath = prefs[Keys.SYNC_FOLDER_PATH] ?: "",
             lastSyncMs = prefs[Keys.LAST_SYNC_MS] ?: 0L,
             netflixButtonLaunchAvp = prefs[Keys.NETFLIX_BUTTON_LAUNCH_AVP] ?: true,
-            iptvChannelGridView = prefs[Keys.IPTV_CHANNEL_GRID_VIEW] ?: false
+            iptvChannelGridView = prefs[Keys.IPTV_CHANNEL_GRID_VIEW] ?: false,
+            customStartScreenEnabled = prefs[Keys.CUSTOM_START_SCREEN_ENABLED] ?: false,
+            customStartScreen = prefs[Keys.CUSTOM_START_SCREEN] ?: "NETWORK",
+            navRailHidden = prefs[Keys.NAV_RAIL_HIDDEN] ?: false
         )
     }
 
@@ -241,13 +250,6 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
-    suspend fun removeCustomIptvUrl(url: String) {
-        context.avpDataStore.edit { prefs ->
-            val current = prefs[Keys.CUSTOM_IPTV_URLS] ?: emptySet()
-            prefs[Keys.CUSTOM_IPTV_URLS] = current - url
-        }
-    }
-
     suspend fun togglePinnedIptvCountry(country: String): Boolean {
         var nowPinned = false
         context.avpDataStore.edit { prefs ->
@@ -340,6 +342,18 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setIptvChannelGridView(isGrid: Boolean) {
         context.avpDataStore.edit { it[Keys.IPTV_CHANNEL_GRID_VIEW] = isGrid }
+    }
+
+    suspend fun setCustomStartScreenEnabled(enabled: Boolean) {
+        context.avpDataStore.edit { it[Keys.CUSTOM_START_SCREEN_ENABLED] = enabled }
+    }
+
+    suspend fun setCustomStartScreen(sectionName: String) {
+        context.avpDataStore.edit { it[Keys.CUSTOM_START_SCREEN] = sectionName }
+    }
+
+    suspend fun setNavRailHidden(hidden: Boolean) {
+        context.avpDataStore.edit { it[Keys.NAV_RAIL_HIDDEN] = hidden }
     }
 
     suspend fun resetEnhancements() {

@@ -3,6 +3,7 @@ package com.avp.tv
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
@@ -11,9 +12,12 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +33,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Lan
@@ -44,6 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -51,7 +58,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -120,6 +131,19 @@ private fun AvpRootApp(viewModel: MainViewModel) {
     val isSyncing by viewModel.isSyncing.collectAsState()
     val syncStatusText by viewModel.syncStatusText.collectAsState()
 
+    val isNavRailHidden = settings.navRailHidden
+    var isNavRailPeeking by remember { mutableStateOf(false) }
+    var lastPeekDismissMs by remember { mutableLongStateOf(0L) }
+    val peekRailFocusRequester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+
+    fun dismissPeekRail() {
+        if (isNavRailPeeking) {
+            lastPeekDismissMs = System.currentTimeMillis()
+            isNavRailPeeking = false
+        }
+    }
+
     LaunchedEffect(toastMessage) {
         if (toastMessage != null) {
             delay(2600)
@@ -133,16 +157,22 @@ private fun AvpRootApp(viewModel: MainViewModel) {
             .background(AvpColors.AmbientBackdrop)
             .onPreviewKeyEvent { keyEvent ->
                 val native = keyEvent.nativeKeyEvent
-                if (isPipMode && playbackSession != null &&
-                    native.action == KeyEvent.ACTION_DOWN &&
-                    native.repeatCount == 0 &&
-                    native.keyCode == KeyEvent.KEYCODE_MENU
-                ) {
-                    viewModel.exitPipMode()
-                    true
-                } else {
-                    false
+                if (native.action == KeyEvent.ACTION_DOWN && native.repeatCount == 0) {
+                    if (isPipMode && playbackSession != null && native.keyCode == KeyEvent.KEYCODE_MENU) {
+                        viewModel.exitPipMode()
+                        return@onPreviewKeyEvent true
+                    }
+                    // Whenever the hidden left menu is peeking as an overlay, pressing Right
+                    // ALWAYS dismisses it cleanly regardless of which screen or button has focus!
+                    val showingMain = playbackSession == null || isPipMode
+                    if (showingMain && isNavRailHidden && isNavRailPeeking &&
+                        native.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+                    ) {
+                        dismissPeekRail()
+                        return@onPreviewKeyEvent true
+                    }
                 }
+                false
             }
     ) {
         if (!settingsLoaded) {
@@ -155,27 +185,76 @@ private fun AvpRootApp(viewModel: MainViewModel) {
             val activeSession = playbackSession
             val showMainApp = activeSession == null || isPipMode
 
+            LaunchedEffect(isNavRailHidden) {
+                if (!isNavRailHidden) {
+                    isNavRailPeeking = false
+                } else {
+                    lastPeekDismissMs = System.currentTimeMillis()
+                }
+            }
+
+            LaunchedEffect(isNavRailPeeking) {
+                if (isNavRailPeeking) {
+                    delay(60)
+                    runCatching { peekRailFocusRequester.requestFocus() }
+                } else if (isNavRailHidden) {
+                    delay(50)
+                    runCatching { focusManager.moveFocus(FocusDirection.Right) }
+                }
+            }
+
+            BackHandler(enabled = showMainApp && isNavRailHidden && isNavRailPeeking) {
+                dismissPeekRail()
+            }
+
             if (showMainApp) {
-                Row(modifier = Modifier.fillMaxSize()) {
-                    // Sleek Left Navigation Rail (with Now Playing PiP controls when active)
-                    AvpNavRail(
-                        selected = selectedSection,
-                        pipTitle = if (isPipMode && activeSession != null) activeSession.currentItem.name else null,
-                        onExpandPip = viewModel::exitPipMode,
-                        onClosePip = viewModel::closePlayer,
-                        onSelect = viewModel::selectSection
-                    )
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        if (!isNavRailHidden) {
+                            // Docked Left Navigation Rail (normal mode)
+                            AvpNavRail(
+                                selected = selectedSection,
+                                isHidden = false,
+                                pipTitle = if (isPipMode && activeSession != null) activeSession.currentItem.name else null,
+                                onToggleHideRail = {
+                                    lastPeekDismissMs = System.currentTimeMillis()
+                                    isNavRailPeeking = false
+                                    viewModel.setNavRailHidden(true)
+                                },
+                                onExpandPip = viewModel::exitPipMode,
+                                onClosePip = viewModel::closePlayer,
+                                onSelect = viewModel::selectSection
+                            )
 
-                    // Vertical hairline divider
-                    Box(
-                        modifier = Modifier
-                            .width(1.dp)
-                            .fillMaxHeight()
-                            .background(AvpColors.Divider)
-                    )
+                            // Vertical hairline divider
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .fillMaxHeight()
+                                    .background(AvpColors.Divider)
+                            )
+                        } else if (!isNavRailPeeking) {
+                            // Invisible 2dp left-edge focus catcher: pressing Left from the leftmost item
+                            // smoothly reveals the hidden menu bar (with cooldown so focus recovery never re-opens it).
+                            Box(
+                                modifier = Modifier
+                                    .width(2.dp)
+                                    .fillMaxHeight()
+                                    .onFocusChanged { focusState ->
+                                        if (focusState.isFocused) {
+                                            if (System.currentTimeMillis() - lastPeekDismissMs > 500L) {
+                                                isNavRailPeeking = true
+                                            } else {
+                                                runCatching { focusManager.moveFocus(FocusDirection.Right) }
+                                            }
+                                        }
+                                    }
+                                    .focusable()
+                            )
+                        }
 
-                    // Active Content Pane with snappy 120ms crossfade
-                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        // Active Content Pane (maximizes to 100% width when menu bar is hidden!)
+                        Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                         val activePaneKey = if (browserState.server != null) "BROWSER" else selectedSection.name
                         Crossfade(
                             targetState = activePaneKey,
@@ -281,11 +360,62 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                                         onSetSyncTarget = viewModel::setSyncTarget,
                                         onSyncNow = { viewModel.syncNow(silent = false) },
                                         onSetNetflixButtonLaunchAvp = viewModel::setNetflixButtonLaunchAvp,
+                                        onSetCustomStartScreenEnabled = viewModel::setCustomStartScreenEnabled,
+                                        onSetCustomStartScreen = viewModel::setCustomStartScreen,
                                         onClearCache = viewModel::clearDirectoryCache,
                                         onClearHistory = viewModel::clearWatchHistory
                                     )
                                 }
                             }
+                        }
+                    }
+                    }
+
+                    // Sliding overlay Left Navigation Rail when hidden and user pressed Left to peek
+                    AnimatedVisibility(
+                        visible = isNavRailHidden && isNavRailPeeking,
+                        enter = slideInHorizontally(initialOffsetX = { -it }) + fadeIn(tween(140)),
+                        exit = slideOutHorizontally(targetOffsetX = { -it }) + fadeOut(tween(140)),
+                        modifier = Modifier.align(Alignment.CenterStart)
+                    ) {
+                        var peekRailHadFocus by remember { mutableStateOf(false) }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .onFocusChanged { state ->
+                                    if (state.hasFocus) {
+                                        peekRailHadFocus = true
+                                    } else if (peekRailHadFocus) {
+                                        // If focus moves off the overlaid rail for any reason, hide it immediately
+                                        dismissPeekRail()
+                                    }
+                                }
+                        ) {
+                            AvpNavRail(
+                                selected = selectedSection,
+                                isHidden = true,
+                                pipTitle = if (isPipMode && activeSession != null) activeSession.currentItem.name else null,
+                                initialFocusRequester = peekRailFocusRequester,
+                                onToggleHideRail = {
+                                    dismissPeekRail()
+                                    viewModel.setNavRailHidden(false)
+                                },
+                                onExpandPip = {
+                                    dismissPeekRail()
+                                    viewModel.exitPipMode()
+                                },
+                                onClosePip = viewModel::closePlayer,
+                                onSelect = { section ->
+                                    dismissPeekRail()
+                                    viewModel.selectSection(section)
+                                }
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .fillMaxHeight()
+                                    .background(AvpColors.Primary.copy(alpha = 0.55f))
+                            )
                         }
                     }
                 }
@@ -457,7 +587,10 @@ private fun PasswordLockScreen(
 @Composable
 private fun AvpNavRail(
     selected: NavSection,
+    isHidden: Boolean,
     pipTitle: String?,
+    initialFocusRequester: FocusRequester? = null,
+    onToggleHideRail: () -> Unit,
     onExpandPip: () -> Unit,
     onClosePip: () -> Unit,
     onSelect: (NavSection) -> Unit
@@ -514,6 +647,7 @@ private fun AvpNavRail(
             label = NavSection.FAVORITES.label,
             selected = selected == NavSection.FAVORITES,
             accent = AvpColors.FavoriteGold,
+            modifier = if (selected == NavSection.FAVORITES && initialFocusRequester != null) Modifier.focusRequester(initialFocusRequester) else Modifier,
             onClick = { onSelect(NavSection.FAVORITES) }
         )
         NavRailItem(
@@ -521,6 +655,7 @@ private fun AvpNavRail(
             label = NavSection.NETWORK.label,
             selected = selected == NavSection.NETWORK,
             accent = AvpColors.Primary,
+            modifier = if (selected == NavSection.NETWORK && initialFocusRequester != null) Modifier.focusRequester(initialFocusRequester) else Modifier,
             onClick = { onSelect(NavSection.NETWORK) }
         )
         NavRailItem(
@@ -528,6 +663,7 @@ private fun AvpNavRail(
             label = NavSection.RECENT.label,
             selected = selected == NavSection.RECENT,
             accent = AvpColors.Secondary,
+            modifier = if (selected == NavSection.RECENT && initialFocusRequester != null) Modifier.focusRequester(initialFocusRequester) else Modifier,
             onClick = { onSelect(NavSection.RECENT) }
         )
         NavRailItem(
@@ -535,6 +671,7 @@ private fun AvpNavRail(
             label = NavSection.IPTV.label,
             selected = selected == NavSection.IPTV,
             accent = Color(0xFF9B7BFF),
+            modifier = if (selected == NavSection.IPTV && initialFocusRequester != null) Modifier.focusRequester(initialFocusRequester) else Modifier,
             onClick = { onSelect(NavSection.IPTV) }
         )
 
@@ -565,9 +702,9 @@ private fun AvpNavRail(
                     maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                 )
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Surface(
                         onClick = onExpandPip,
@@ -578,16 +715,16 @@ private fun AvpNavRail(
                             contentColor = Color.White,
                             focusedContentColor = Color.White
                         ),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(Icons.Rounded.OpenInFull, contentDescription = "Expand", modifier = Modifier.size(13.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Full", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.width(5.dp))
+                            Text("Full Screen", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                     Surface(
@@ -598,10 +735,17 @@ private fun AvpNavRail(
                             focusedContainerColor = AvpColors.Danger,
                             contentColor = AvpColors.TextSecondary,
                             focusedContentColor = Color.White
-                        )
+                        ),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Box(modifier = Modifier.padding(6.dp), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Close PiP", modifier = Modifier.size(14.dp))
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Close PiP", modifier = Modifier.size(13.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("Close PiP", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -610,10 +754,19 @@ private fun AvpNavRail(
         }
 
         NavRailItem(
+            icon = if (isHidden) Icons.Rounded.ChevronRight else Icons.Rounded.ChevronLeft,
+            label = if (isHidden) "Unhide" else "Hide",
+            selected = false,
+            accent = AvpColors.Primary,
+            onClick = onToggleHideRail
+        )
+
+        NavRailItem(
             icon = Icons.Rounded.Settings,
             label = NavSection.SETTINGS.label,
             selected = selected == NavSection.SETTINGS,
             accent = AvpColors.TextSecondary,
+            modifier = if (selected == NavSection.SETTINGS && initialFocusRequester != null) Modifier.focusRequester(initialFocusRequester) else Modifier,
             onClick = { onSelect(NavSection.SETTINGS) }
         )
     }
@@ -626,6 +779,7 @@ private fun NavRailItem(
     label: String,
     selected: Boolean,
     accent: Color,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     Surface(
@@ -641,7 +795,7 @@ private fun NavRailItem(
         border = ClickableSurfaceDefaults.border(
             focusedBorder = Border(BorderStroke(2.dp, AvpColors.Primary))
         ),
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
