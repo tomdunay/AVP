@@ -27,3 +27,7 @@ captures/
 # OS files
 .DS_Store
 Thumbs.db
+
+# Release signing secrets (see docs/RELEASE_SIGNING.md)
+keystore.properties
+*.p12
