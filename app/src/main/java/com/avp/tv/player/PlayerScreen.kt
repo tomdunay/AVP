@@ -6,54 +6,24 @@ import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AspectRatio
-import androidx.compose.material.icons.rounded.Audiotrack
-import androidx.compose.material.icons.rounded.AutoFixHigh
-import androidx.compose.material.icons.rounded.ChevronLeft
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.FastForward
-import androidx.compose.material.icons.rounded.FastRewind
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Subtitles
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -67,46 +37,29 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.tv.material3.Border
-import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
-import androidx.tv.material3.Icon
-import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
-import androidx.tv.material3.Text
 import com.avp.tv.data.model.ColorPreset
 import com.avp.tv.data.model.DeinterlaceMode
-import com.avp.tv.data.model.FileFormatUtils
 import com.avp.tv.data.model.SharpeningLevel
 import com.avp.tv.data.prefs.AppSettings
 import com.avp.tv.ui.PlaybackSession
-import com.avp.tv.ui.theme.AvpColors
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.videolan.libvlc.util.VLCVideoLayout
-import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -675,40 +628,12 @@ fun PlayerScreen(
 
         // Buffering / Reconnecting indicator (hidden while scrubbing so paused frames stay crystal clear)
         if (uiState.isBuffering && uiState.errorMessage == null && !isScrubbing) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(color = AvpColors.Primary, strokeWidth = 3.5.dp)
-                    val statusText = when {
-                        uiState.isReconnecting -> "Reconnecting stream..."
-                        uiState.bufferingPercent > 0f && uiState.bufferingPercent < 99f -> "Buffering ${uiState.bufferingPercent.toInt()}%"
-                        else -> null
-                    }
-                    if (statusText != null) {
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            text = statusText,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = Color.White
-                        )
-                    }
-                }
-            }
+            PlayerBufferingIndicator(uiState)
         }
 
         // Error overlay
         uiState.errorMessage?.let { err ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.78f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(err, style = MaterialTheme.typography.titleLarge, color = AvpColors.Danger)
-                    Spacer(Modifier.height(16.dp))
-                    HudPillButton(icon = Icons.Rounded.PlayArrow, label = "Back to Browser", onClick = onExit)
-                }
-            }
+            PlayerErrorOverlay(message = err, onExit = onExit)
         }
 
         // --- Compact Scrub-Only Overlay (when HUD is hidden & user presses Left/Right) ---
@@ -753,47 +678,11 @@ fun PlayerScreen(
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 // Top multi-stop cinema scrim & title bar
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.TopCenter)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    Color.Black.copy(alpha = 0.86f),
-                                    Color.Black.copy(alpha = 0.42f),
-                                    Color.Transparent
-                                )
-                            )
-                        )
-                        .padding(horizontal = 36.dp, vertical = 24.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = session.currentItem.name,
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (session.playlist.size > 1) {
-                            val itemWord = if (session.isIptv) "Channel" else "Video"
-                            Text(
-                                text = "$itemWord ${session.currentIndex + 1} of ${session.playlist.size}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = AvpColors.TextSecondary
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = "${uiState.scaleMode.label}  •  ${String.format(Locale.US, "%.2gx", uiState.playbackRate)}",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = AvpColors.Secondary
-                    )
-                }
+                PlayerHudTitleBar(
+                    session = session,
+                    uiState = uiState,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
 
                 // Bottom multi-stop cinema scrim, interactive scrub bar & TV remote control bar
                 Column(
@@ -830,132 +719,63 @@ fun PlayerScreen(
 
                     Spacer(Modifier.height(16.dp))
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (session.playlist.size > 1) {
-                                HudIconButton(
-                                    icon = Icons.Rounded.SkipPrevious,
-                                    contentDescription = "Previous",
-                                    onClick = {
-                                        pingControls(true)
-                                        onPlayPrevious()
-                                    }
-                                )
-                            }
-                            HudIconButton(
-                                icon = Icons.Rounded.FastRewind,
-                                contentDescription = "Rewind",
-                                onClick = {
-                                    pingControls(true)
-                                    startScrubHold(-1)
-                                    stopScrubHold()
-                                }
-                            )
-                            HudIconButton(
-                                icon = if (uiState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = "Play/Pause",
-                                primary = true,
-                                modifier = Modifier.focusRequester(playPauseFocusRequester),
-                                onClick = {
-                                    if (isScrubbing) {
-                                        confirmScrubAndPlay()
-                                    } else {
-                                        pingControls(true)
-                                        controller.togglePlayPause()
-                                    }
-                                }
-                            )
-                            HudIconButton(
-                                icon = Icons.Rounded.FastForward,
-                                contentDescription = "Fast Forward",
-                                onClick = {
-                                    pingControls(true)
-                                    startScrubHold(+1)
-                                    stopScrubHold()
-                                }
-                            )
-                            if (session.playlist.size > 1) {
-                                HudIconButton(
-                                    icon = Icons.Rounded.SkipNext,
-                                    contentDescription = "Next",
-                                    onClick = {
-                                        pingControls(true)
-                                        onPlayNext()
-                                    }
-                                )
-                            }
-                        }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            if (session.isIptv && session.previousChannelItem != null) {
-                                HudPillButton(
-                                    icon = Icons.Rounded.History,
-                                    label = "Last Ch",
-                                    onClick = {
-                                        pingControls(true)
-                                        onJumpToLastChannel()
-                                    }
-                                )
-                            }
-                            val activeEnhCount = settings.activeEnhancementCount
-                            HudPillButton(
-                                icon = Icons.Rounded.AutoFixHigh,
-                                label = if (activeEnhCount > 0) "Enhance ($activeEnhCount)" else "Enhance",
-                                highlighted = activeEnhCount > 0,
-                                onClick = {
-                                    pingControls(false)
-                                    showControls = false
-                                    showEnhancePanel = true
-                                }
-                            )
-                            val audioLabel = if (uiState.audioDelayMs != 0L) {
-                                val sign = if (uiState.audioDelayMs > 0L) "+" else ""
-                                "Audio (${sign}${uiState.audioDelayMs}ms)"
+                    PlayerHudControlBar(
+                        session = session,
+                        uiState = uiState,
+                        settings = settings,
+                        playPauseModifier = Modifier.focusRequester(playPauseFocusRequester),
+                        onPrevious = {
+                            pingControls(true)
+                            onPlayPrevious()
+                        },
+                        onRewind = {
+                            pingControls(true)
+                            startScrubHold(-1)
+                            stopScrubHold()
+                        },
+                        onPlayPause = {
+                            if (isScrubbing) {
+                                confirmScrubAndPlay()
                             } else {
-                                "Audio"
+                                pingControls(true)
+                                controller.togglePlayPause()
                             }
-                            HudPillButton(
-                                icon = Icons.Rounded.Audiotrack,
-                                label = audioLabel,
-                                highlighted = uiState.audioDelayMs != 0L,
-                                onClick = {
-                                    pingControls(true)
-                                    showAudioDialog = true
-                                }
-                            )
-                            HudPillButton(
-                                icon = Icons.Rounded.Subtitles,
-                                label = "Subtitles",
-                                onClick = {
-                                    pingControls(true)
-                                    showSubtitleDialog = true
-                                }
-                            )
-                            HudPillButton(
-                                icon = Icons.Rounded.Speed,
-                                label = String.format(Locale.US, "%.2gx", uiState.playbackRate),
-                                onClick = {
-                                    pingControls(true)
-                                    controller.cyclePlaybackRate()
-                                }
-                            )
-                            HudPillButton(
-                                icon = Icons.Rounded.AspectRatio,
-                                label = uiState.scaleMode.label,
-                                onClick = {
-                                    pingControls(true)
-                                    controller.cycleScaleMode()
-                                }
-                            )
+                        },
+                        onFastForward = {
+                            pingControls(true)
+                            startScrubHold(+1)
+                            stopScrubHold()
+                        },
+                        onNext = {
+                            pingControls(true)
+                            onPlayNext()
+                        },
+                        onLastChannel = {
+                            pingControls(true)
+                            onJumpToLastChannel()
+                        },
+                        onEnhance = {
+                            pingControls(false)
+                            showControls = false
+                            showEnhancePanel = true
+                        },
+                        onAudio = {
+                            pingControls(true)
+                            showAudioDialog = true
+                        },
+                        onSubtitles = {
+                            pingControls(true)
+                            showSubtitleDialog = true
+                        },
+                        onCycleSpeed = {
+                            pingControls(true)
+                            controller.cyclePlaybackRate()
+                        },
+                        onCycleAspect = {
+                            pingControls(true)
+                            controller.cycleScaleMode()
                         }
-                    }
+                    )
                 }
             }
         }
@@ -1080,796 +900,5 @@ fun PlayerScreen(
             },
             onDismiss = { showSubtitleDialog = false }
         )
-    }
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun InteractiveScrubBar(
-    animatedProgress: Float,
-    originProgress: Float,
-    displayedPosMs: Long,
-    durationMs: Long,
-    deltaMs: Long,
-    isScrubbing: Boolean,
-    isHolding: Boolean,
-    isFocused: Boolean,
-    speedTier: Int,
-    thumbnail: ImageBitmap?,
-    focusable: Boolean,
-    modifier: Modifier = Modifier
-) {
-    val barHeight by animateDpAsState(
-        targetValue = if (isFocused || isScrubbing) 10.dp else 6.dp,
-        label = "barHeight"
-    )
-    val thumbSize by animateDpAsState(
-        targetValue = if (isFocused || isScrubbing) 20.dp else 0.dp,
-        label = "thumbSize"
-    )
-    val density = LocalDensity.current
-
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .then(if (focusable) Modifier.focusable() else Modifier)
-    ) {
-        // Floating Preview Window (Live Decoded Frame + Timestamp + Delta + Play Prompt)
-        AnimatedVisibility(
-            visible = isScrubbing || isFocused,
-            enter = fadeIn(),
-            exit = fadeOut()
-        ) {
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 12.dp)
-            ) {
-                val trackWidthPx = constraints.maxWidth.toFloat()
-                val cardWidthDp = if (isScrubbing) 224.dp else 184.dp
-                val cardWidthPx = with(density) { cardWidthDp.toPx() }
-                val rawX = (animatedProgress * trackWidthPx) - (cardWidthPx / 2f)
-                val clampedX = rawX.coerceIn(0f, (trackWidthPx - cardWidthPx).coerceAtLeast(0f))
-
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .offset { IntOffset(clampedX.roundToInt(), 0) }
-                        .width(cardWidthDp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(AvpColors.SurfaceElevated.copy(alpha = 0.96f))
-                        .border(1.5.dp, AvpColors.Primary.copy(alpha = 0.9f), RoundedCornerShape(12.dp))
-                        .padding(6.dp)
-                ) {
-                    if (isScrubbing) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(118.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color.Black),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (thumbnail != null) {
-                                Image(
-                                    bitmap = thumbnail,
-                                    contentDescription = "Preview frame",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Rounded.Movie,
-                                    contentDescription = null,
-                                    tint = AvpColors.Primary.copy(alpha = 0.6f),
-                                    modifier = Modifier.size(28.dp)
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(6.dp))
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = FileFormatUtils.formatDuration(displayedPosMs),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
-                        if (isScrubbing && deltaMs != 0L) {
-                            val sign = if (deltaMs > 0L) "+" else "-"
-                            Text(
-                                text = "$sign${FileFormatUtils.formatDuration(abs(deltaMs))}",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = AvpColors.Secondary
-                            )
-                        }
-                    }
-
-                    when {
-                        isScrubbing && isHolding && speedTier >= 2 -> {
-                            val speedLabel = when (speedTier) {
-                                2 -> "FAST"
-                                3 -> "FASTER"
-                                else -> "TURBO"
-                            }
-                            Text(
-                                text = if (deltaMs >= 0) "⏩ $speedLabel" else "⏪ $speedLabel",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = AvpColors.FavoriteGold,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        isScrubbing && !isHolding -> {
-                            Text(
-                                text = "PAUSED  •  Press OK to Play",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = AvpColors.Secondary,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                        isFocused && !isScrubbing -> {
-                            Text(
-                                text = "Hold ◀ / ▶ to scrub fast",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = AvpColors.TextSecondary
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Timestamp header row
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = FileFormatUtils.formatDuration(displayedPosMs),
-                style = MaterialTheme.typography.labelLarge,
-                color = if (isScrubbing) AvpColors.Secondary else Color.White
-            )
-            Text(
-                text = FileFormatUtils.formatDuration(durationMs),
-                style = MaterialTheme.typography.labelLarge,
-                color = AvpColors.TextSecondary
-            )
-        }
-
-        Spacer(Modifier.height(8.dp))
-
-        // Smooth scrub track with origin marker + glowing thumb
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(24.dp),
-            contentAlignment = Alignment.CenterStart
-        ) {
-            val trackWidthPx = constraints.maxWidth.toFloat()
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(barHeight)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = if (isFocused || isScrubbing) 0.30f else 0.22f))
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(animatedProgress.coerceIn(0f, 1f))
-                        .fillMaxHeight()
-                        .clip(CircleShape)
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(AvpColors.Primary, AvpColors.Secondary)
-                            )
-                        )
-                )
-            }
-
-            if (isScrubbing && durationMs > 0L) {
-                Box(
-                    modifier = Modifier
-                        .offset { IntOffset((originProgress * trackWidthPx).roundToInt(), 0) }
-                        .width(3.dp)
-                        .height(14.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.7f))
-                )
-            }
-
-            if (thumbSize > 0.dp) {
-                val thumbPx = with(density) { thumbSize.toPx() }
-                val thumbOffsetX = ((animatedProgress * trackWidthPx) - (thumbPx / 2f))
-                    .coerceIn(0f, (trackWidthPx - thumbPx).coerceAtLeast(0f))
-                Box(
-                    modifier = Modifier
-                        .offset { IntOffset(thumbOffsetX.roundToInt(), 0) }
-                        .size(thumbSize)
-                        .clip(CircleShape)
-                        .background(Color.White)
-                        .border(3.dp, AvpColors.Primary, CircleShape)
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun HudIconButton(
-    icon: ImageVector,
-    contentDescription: String,
-    primary: Boolean = false,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        shape = ClickableSurfaceDefaults.shape(CircleShape),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.12f),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (primary) AvpColors.Primary else Color.White.copy(alpha = 0.16f),
-            focusedContainerColor = if (primary) AvpColors.PrimaryGlow else AvpColors.Primary,
-            contentColor = if (primary) Color(0xFF061124) else Color.White,
-            focusedContentColor = Color.White
-        ),
-        modifier = modifier.size(if (primary) 52.dp else 44.dp)
-    ) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = contentDescription, modifier = Modifier.size(if (primary) 28.dp else 22.dp))
-        }
-    }
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun HudPillButton(
-    icon: ImageVector,
-    label: String,
-    highlighted: Boolean = false,
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (highlighted) AvpColors.Secondary.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.14f),
-            focusedContainerColor = AvpColors.Primary,
-            contentColor = if (highlighted) AvpColors.Secondary else Color.White,
-            focusedContentColor = Color.White
-        ),
-        border = ClickableSurfaceDefaults.border(
-            focusedBorder = Border(BorderStroke(1.5.dp, Color.White.copy(alpha = 0.7f)))
-        )
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
-            Text(label, style = MaterialTheme.typography.labelLarge)
-        }
-    }
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun VideoEnhancementsPanel(
-    settings: AppSettings,
-    videoFps: Float,
-    matchedRefreshHz: Float?,
-    onCycleSharpening: () -> Unit,
-    onToggleDebanding: () -> Unit,
-    onCycleColorPreset: () -> Unit,
-    onCycleDeinterlace: () -> Unit,
-    onToggleAutoFrameRate: () -> Unit,
-    onResetAll: () -> Unit,
-    onClose: () -> Unit
-) {
-    val firstFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        runCatching { firstFocus.requestFocus() }
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxHeight()
-            .width(370.dp)
-            .background(AvpColors.Background.copy(alpha = 0.88f))
-            .border(1.dp, AvpColors.Divider)
-            .padding(horizontal = 22.dp, vertical = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column {
-                Text(
-                    text = "Video Enhancements",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = Color.White
-                )
-                Text(
-                    text = "GPU-accelerated • Toggle one or multiple",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = AvpColors.Secondary
-                )
-            }
-        }
-
-        Spacer(Modifier.height(4.dp))
-
-        EnhancementOptionRow(
-            title = "Video Sharpening",
-            subtitle = "VLC sharpen filter for crisper 720p/1080p detail",
-            value = settings.sharpeningLevel.label,
-            active = settings.sharpeningLevel != SharpeningLevel.OFF,
-            modifier = Modifier.focusRequester(firstFocus),
-            onClick = onCycleSharpening
-        )
-
-        EnhancementOptionRow(
-            title = "Cinema Audio Clarity",
-            subtitle = "LibVLC equalizer boosting dialogue & warm bass",
-            value = if (settings.debandingEnabled) "ON" else "OFF",
-            active = settings.debandingEnabled,
-            onClick = onToggleDebanding
-        )
-
-        EnhancementOptionRow(
-            title = "Color & Contrast",
-            subtitle = "VLC hardware-friendly tone, gamma & saturation",
-            value = settings.colorPreset.label,
-            active = settings.colorPreset != ColorPreset.STANDARD,
-            onClick = onCycleColorPreset
-        )
-
-        EnhancementOptionRow(
-            title = "Hardware Deinterlacing",
-            subtitle = "Smooths interlaced 1080i / DVD streams",
-            value = settings.deinterlaceMode.label,
-            active = settings.deinterlaceMode == DeinterlaceMode.ON,
-            onClick = onCycleDeinterlace
-        )
-
-        val fpsSubtitle = if (settings.autoFrameRateMatch && matchedRefreshHz != null) {
-            "Matched ${String.format(Locale.US, "%.2f", matchedRefreshHz)}Hz (Video ${String.format(Locale.US, "%.2f", videoFps)}fps)"
-        } else {
-            "Matches TV HDMI Hz to video FPS (zero judder)"
-        }
-        EnhancementOptionRow(
-            title = "Auto Frame-Rate Match",
-            subtitle = fpsSubtitle,
-            value = if (settings.autoFrameRateMatch) "ON" else "OFF",
-            active = settings.autoFrameRateMatch,
-            onClick = onToggleAutoFrameRate
-        )
-
-        Spacer(Modifier.weight(1f))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Surface(
-                onClick = onResetAll,
-                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                colors = ClickableSurfaceDefaults.colors(
-                    containerColor = AvpColors.SurfaceElevated,
-                    focusedContainerColor = AvpColors.Danger,
-                    contentColor = AvpColors.TextPrimary,
-                    focusedContentColor = Color.White
-                ),
-                modifier = Modifier.weight(1f)
-            ) {
-                Row(
-                    modifier = Modifier.padding(vertical = 12.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Reset All", style = MaterialTheme.typography.labelLarge)
-                }
-            }
-
-            Surface(
-                onClick = onClose,
-                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                colors = ClickableSurfaceDefaults.colors(
-                    containerColor = AvpColors.Primary,
-                    focusedContainerColor = AvpColors.PrimaryGlow,
-                    contentColor = Color(0xFF061124),
-                    focusedContentColor = Color.White
-                ),
-                modifier = Modifier.weight(1f)
-            ) {
-                Box(modifier = Modifier.padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-                    Text("Done", style = MaterialTheme.typography.labelLarge)
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun EnhancementOptionRow(
-    title: String,
-    subtitle: String,
-    value: String,
-    active: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (active) AvpColors.SurfaceElevated else AvpColors.Surface.copy(alpha = 0.8f),
-            focusedContainerColor = AvpColors.SurfaceFocused,
-            contentColor = Color.White,
-            focusedContentColor = Color.White
-        ),
-        border = ClickableSurfaceDefaults.border(
-            border = if (active) Border(BorderStroke(1.dp, AvpColors.Secondary.copy(alpha = 0.55f))) else Border.None,
-            focusedBorder = Border(BorderStroke(2.dp, AvpColors.Primary))
-        ),
-        modifier = modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(text = title, style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = AvpColors.TextSecondary,
-                    maxLines = 2
-                )
-            }
-            Spacer(Modifier.width(10.dp))
-            Text(
-                text = value,
-                style = MaterialTheme.typography.labelLarge,
-                color = if (active) AvpColors.Secondary else AvpColors.TextMuted
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun LiveAudioSyncBar(
-    audioDelayMs: Long,
-    onDecrease: () -> Unit,
-    onIncrease: () -> Unit
-) {
-    val barFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        runCatching { barFocus.requestFocus() }
-    }
-
-    val valueText = when {
-        audioDelayMs > 0L -> "+$audioDelayMs ms"
-        else -> "$audioDelayMs ms"
-    }
-    val subtitleText = when {
-        audioDelayMs == 0L -> "Synced  •  Use ◀ (−) / ▶ (+) arrows while watching  •  Press Back when done"
-        audioDelayMs > 0L -> "Audio Delayed  •  Use ◀ (−) / ▶ (+) arrows while watching  •  Press Back when done"
-        else -> "Audio Advanced  •  Use ◀ (−) / ▶ (+) arrows while watching  •  Press Back when done"
-    }
-
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier
-            .width(620.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(AvpColors.Background.copy(alpha = 0.86f))
-            .border(1.5.dp, AvpColors.Primary.copy(alpha = 0.85f), RoundedCornerShape(18.dp))
-            .focusRequester(barFocus)
-            .focusable()
-            .padding(horizontal = 24.dp, vertical = 18.dp)
-    ) {
-        Text(
-            text = "Live Audio Sync",
-            style = MaterialTheme.typography.titleMedium,
-            color = AvpColors.TextSecondary
-        )
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(24.dp)
-        ) {
-            Surface(
-                onClick = onDecrease,
-                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-                colors = ClickableSurfaceDefaults.colors(
-                    containerColor = AvpColors.SurfaceElevated,
-                    focusedContainerColor = AvpColors.Primary,
-                    contentColor = Color.White,
-                    focusedContentColor = Color.White
-                )
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Rounded.ChevronLeft, contentDescription = "Advance audio (-)", modifier = Modifier.size(26.dp))
-                    Text("− 50ms", style = MaterialTheme.typography.titleMedium)
-                }
-            }
-
-            Text(
-                text = valueText,
-                style = MaterialTheme.typography.displaySmall,
-                fontWeight = FontWeight.Bold,
-                color = if (audioDelayMs == 0L) AvpColors.Secondary else AvpColors.FavoriteGold
-            )
-
-            Surface(
-                onClick = onIncrease,
-                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-                colors = ClickableSurfaceDefaults.colors(
-                    containerColor = AvpColors.SurfaceElevated,
-                    focusedContainerColor = AvpColors.Primary,
-                    contentColor = Color.White,
-                    focusedContentColor = Color.White
-                )
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("+ 50ms", style = MaterialTheme.typography.titleMedium)
-                    Icon(Icons.Rounded.ChevronRight, contentDescription = "Delay audio (+)", modifier = Modifier.size(26.dp))
-                }
-            }
-        }
-
-        Text(
-            text = subtitleText,
-            style = MaterialTheme.typography.labelMedium,
-            color = AvpColors.TextSecondary
-        )
-    }
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun AudioSettingsDialog(
-    tracks: List<TrackOption>,
-    selectedId: Int,
-    audioDelayMs: Long,
-    onSelectTrack: (Int) -> Unit,
-    onOpenLiveSync: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .width(460.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(AvpColors.SurfaceElevated)
-                .padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text("Audio", style = MaterialTheme.typography.headlineMedium, color = AvpColors.TextPrimary)
-
-            // Launch live translucent arrow-based Audio Sync overlay
-            Surface(
-                onClick = onOpenLiveSync,
-                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-                colors = ClickableSurfaceDefaults.colors(
-                    containerColor = AvpColors.Surface,
-                    focusedContainerColor = AvpColors.Primary,
-                    contentColor = AvpColors.TextPrimary,
-                    focusedContentColor = Color.White
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text("Audio Sync (Live Adjust)", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            text = "Use ◀ (−) / ▶ (+) arrows while video plays",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = AvpColors.TextSecondary
-                        )
-                    }
-                    val syncText = when {
-                        audioDelayMs > 0L -> "+$audioDelayMs ms"
-                        else -> "$audioDelayMs ms"
-                    }
-                    Text(
-                        text = syncText,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = if (audioDelayMs == 0L) AvpColors.Secondary else AvpColors.FavoriteGold
-                    )
-                }
-            }
-
-            // --- Audio Tracks ---
-            Text("AUDIO TRACKS", style = MaterialTheme.typography.labelMedium, color = AvpColors.TextMuted)
-            if (tracks.isEmpty()) {
-                Text("No audio tracks available", style = MaterialTheme.typography.bodyMedium, color = AvpColors.TextSecondary)
-            } else {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(tracks, key = { it.id }) { track ->
-                        val isSelected = track.id == selectedId
-                        Surface(
-                            onClick = { onSelectTrack(track.id) },
-                            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                            colors = ClickableSurfaceDefaults.colors(
-                                containerColor = if (isSelected) AvpColors.Primary.copy(alpha = 0.25f) else AvpColors.Surface,
-                                focusedContainerColor = AvpColors.Primary,
-                                contentColor = AvpColors.TextPrimary,
-                                focusedContentColor = Color.White
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(track.name, style = MaterialTheme.typography.titleMedium)
-                                if (isSelected) {
-                                    Text("ACTIVE", style = MaterialTheme.typography.labelMedium, color = AvpColors.Secondary)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun TrackPickerDialog(
-    title: String,
-    tracks: List<TrackOption>,
-    selectedId: Int,
-    onSelect: (Int) -> Unit,
-    onDismiss: () -> Unit
-) {
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .width(420.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(AvpColors.SurfaceElevated)
-                .padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(title, style = MaterialTheme.typography.titleLarge, color = AvpColors.TextPrimary)
-            if (tracks.isEmpty()) {
-                Text("No tracks available", style = MaterialTheme.typography.bodyMedium, color = AvpColors.TextSecondary)
-            } else {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(tracks, key = { it.id }) { track ->
-                        val isSelected = track.id == selectedId
-                        Surface(
-                            onClick = { onSelect(track.id) },
-                            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                            colors = ClickableSurfaceDefaults.colors(
-                                containerColor = if (isSelected) AvpColors.Primary.copy(alpha = 0.25f) else AvpColors.Surface,
-                                focusedContainerColor = AvpColors.Primary,
-                                contentColor = AvpColors.TextPrimary,
-                                focusedContentColor = Color.White
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(track.name, style = MaterialTheme.typography.titleMedium)
-                                if (isSelected) {
-                                    Text("ACTIVE", style = MaterialTheme.typography.labelMedium, color = AvpColors.Secondary)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun UpNextCornerCard(
-    nextTitle: String,
-    secondsRemaining: Int,
-    onPlayNow: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .width(340.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(Color(0xEB101524))
-            .border(BorderStroke(1.5.dp, AvpColors.Primary.copy(alpha = 0.7f)), RoundedCornerShape(16.dp))
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Text(
-            text = "UP NEXT IN ${secondsRemaining}s",
-            style = MaterialTheme.typography.labelMedium,
-            color = AvpColors.Secondary,
-            fontWeight = FontWeight.Bold
-        )
-        Text(
-            text = nextTitle,
-            style = MaterialTheme.typography.titleMedium,
-            color = Color.White,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Surface(
-                onClick = onPlayNow,
-                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                colors = ClickableSurfaceDefaults.colors(
-                    containerColor = AvpColors.Primary,
-                    focusedContainerColor = AvpColors.PrimaryGlow,
-                    contentColor = Color.White,
-                    focusedContentColor = Color.White
-                ),
-                modifier = Modifier.weight(1f)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Play Now", style = MaterialTheme.typography.labelLarge)
-                }
-            }
-            Surface(
-                onClick = onDismiss,
-                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                colors = ClickableSurfaceDefaults.colors(
-                    containerColor = AvpColors.SurfaceElevated,
-                    focusedContainerColor = AvpColors.Surface,
-                    contentColor = AvpColors.TextSecondary,
-                    focusedContentColor = Color.White
-                )
-            ) {
-                Text(
-                    text = "Dismiss",
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
-                )
-            }
-        }
     }
 }

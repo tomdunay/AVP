@@ -110,6 +110,7 @@ dependencies {
     implementation(libs.jcifs.ng)
 
     testImplementation(libs.junit)
+    testImplementation(libs.json)
     testImplementation(libs.kotlinx.coroutines.test)
     debugImplementation(libs.androidx.compose.ui.tooling)
 }
