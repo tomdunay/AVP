@@ -35,18 +35,20 @@ Every push to `main` builds the release APK with GitHub Actions.
 
 To also get an `arm64-v8a` APK, run the workflow manually (**Actions → Build release APK → Run workflow**) and tick **Also build the arm64-v8a APK**.
 
-### Keeping the signing key stable (recommended)
+### Signing CI builds with your release key (recommended)
 
-The release build is signed with the Android debug key. GitHub runners create a new debug key on every run, so by default each CI build has a different signature and Android will refuse to install it over the previous one (you'd have to uninstall first and lose your settings).
+Without signing secrets, CI builds fall back to the Android debug key. GitHub runners create a new debug key on every run, so each of those APKs has a different signature and Android refuses to install it over the previous one (you'd have to uninstall first and lose your settings).
 
-To fix that, store your own debug keystore as a repository secret once:
+Create a release keystore as described in [docs/RELEASE_SIGNING.md](docs/RELEASE_SIGNING.md), then add these under **Settings → Secrets and variables → Actions → New repository secret**:
 
-```bash
-# On your computer (the keystore is created the first time you build in Android Studio)
-base64 -w0 ~/.android/debug.keystore     # macOS: base64 -i ~/.android/debug.keystore
-```
+| Secret | Value |
+|---|---|
+| `AVP_KEYSTORE_BASE64` | Output of `base64 -w0 avp-release.jks` (macOS: `base64 -i avp-release.jks`) |
+| `AVP_KEYSTORE_PASSWORD` | Keystore password |
+| `AVP_KEY_ALIAS` | Key alias, e.g. `avp` |
+| `AVP_KEY_PASSWORD` | Optional; defaults to the keystore password |
 
-Copy the output into **Settings → Secrets and variables → Actions → New repository secret** with the name `DEBUG_KEYSTORE_BASE64`. Every CI build is then signed with the same key as your local builds.
+Every CI build is then signed with the same key as your local release builds. Devices that already have a debug-signed AVP need to uninstall it once before installing the first release-signed build.
 
 ## Build locally
 
@@ -92,7 +94,7 @@ adb devices                          # should list 192.168.1.50:5555  device
 adb install -r AVP-armeabi-v7a-release-<commit>.apk
 ```
 
-`-r` replaces an existing install and keeps your data. If you get `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, the new APK was signed with a different key; either set up the keystore secret above or uninstall first with `adb uninstall com.avp.tv` (this clears AVP's settings).
+`-r` replaces an existing install and keeps your data. If you get `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, the new APK was signed with a different key; either set up the signing secrets above or uninstall first with `adb uninstall com.avp.tv` (this clears AVP's settings).
 
 ### 3. Launch
 
