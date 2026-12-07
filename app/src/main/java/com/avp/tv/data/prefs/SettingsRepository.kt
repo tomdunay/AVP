@@ -51,11 +51,12 @@ data class AppSettings(
     val pinnedIptvCountries: Set<String> = emptySet(),
     val pinnedIptvChannels: Set<String> = emptySet(),
     val hiddenIptvChannels: Set<String> = emptySet(),
-    val customEpgUrls: Set<String> = emptySet(),
     val syncEnabled: Boolean = false,
     val syncServerId: Long = -1L,
     val syncFolderPath: String = "",
-    val lastSyncMs: Long = 0L
+    val lastSyncMs: Long = 0L,
+    val netflixButtonLaunchAvp: Boolean = true,
+    val iptvChannelGridView: Boolean = false
 ) {
     val activeEnhancementCount: Int
         get() {
@@ -99,11 +100,12 @@ class SettingsRepository(private val context: Context) {
         val PINNED_IPTV_COUNTRIES = stringSetPreferencesKey("iptv_pinned_countries")
         val PINNED_IPTV_CHANNELS = stringSetPreferencesKey("iptv_pinned_channels")
         val HIDDEN_IPTV_CHANNELS = stringSetPreferencesKey("iptv_hidden_channels")
-        val CUSTOM_EPG_URLS = stringSetPreferencesKey("iptv_custom_epg_urls")
         val SYNC_ENABLED = booleanPreferencesKey("sync_enabled")
         val SYNC_SERVER_ID = longPreferencesKey("sync_server_id")
         val SYNC_FOLDER_PATH = stringPreferencesKey("sync_folder_path")
         val LAST_SYNC_MS = longPreferencesKey("sync_last_ms")
+        val NETFLIX_BUTTON_LAUNCH_AVP = booleanPreferencesKey("remote_netflix_launch_avp")
+        val IPTV_CHANNEL_GRID_VIEW = booleanPreferencesKey("iptv_channel_grid_view")
     }
 
     val settingsFlow: Flow<AppSettings> = context.avpDataStore.data.map { prefs ->
@@ -135,11 +137,12 @@ class SettingsRepository(private val context: Context) {
             pinnedIptvCountries = prefs[Keys.PINNED_IPTV_COUNTRIES] ?: emptySet(),
             pinnedIptvChannels = prefs[Keys.PINNED_IPTV_CHANNELS] ?: emptySet(),
             hiddenIptvChannels = prefs[Keys.HIDDEN_IPTV_CHANNELS] ?: emptySet(),
-            customEpgUrls = prefs[Keys.CUSTOM_EPG_URLS] ?: emptySet(),
             syncEnabled = prefs[Keys.SYNC_ENABLED] ?: false,
             syncServerId = prefs[Keys.SYNC_SERVER_ID] ?: -1L,
             syncFolderPath = prefs[Keys.SYNC_FOLDER_PATH] ?: "",
-            lastSyncMs = prefs[Keys.LAST_SYNC_MS] ?: 0L
+            lastSyncMs = prefs[Keys.LAST_SYNC_MS] ?: 0L,
+            netflixButtonLaunchAvp = prefs[Keys.NETFLIX_BUTTON_LAUNCH_AVP] ?: true,
+            iptvChannelGridView = prefs[Keys.IPTV_CHANNEL_GRID_VIEW] ?: false
         )
     }
 
@@ -290,17 +293,16 @@ class SettingsRepository(private val context: Context) {
         return nowHidden
     }
 
-    suspend fun unhideAllIptvChannels() {
-        context.avpDataStore.edit { it[Keys.HIDDEN_IPTV_CHANNELS] = emptySet() }
+    suspend fun hideIptvChannels(streamUrls: Collection<String>) {
+        if (streamUrls.isEmpty()) return
+        context.avpDataStore.edit { prefs ->
+            val current = prefs[Keys.HIDDEN_IPTV_CHANNELS] ?: emptySet()
+            prefs[Keys.HIDDEN_IPTV_CHANNELS] = current + streamUrls
+        }
     }
 
-    suspend fun addCustomEpgUrl(url: String) {
-        val clean = url.trim()
-        if (clean.isBlank()) return
-        context.avpDataStore.edit { prefs ->
-            val current = prefs[Keys.CUSTOM_EPG_URLS] ?: emptySet()
-            prefs[Keys.CUSTOM_EPG_URLS] = current + clean
-        }
+    suspend fun unhideAllIptvChannels() {
+        context.avpDataStore.edit { it[Keys.HIDDEN_IPTV_CHANNELS] = emptySet() }
     }
 
     suspend fun setSyncEnabled(enabled: Boolean) {
@@ -330,6 +332,14 @@ class SettingsRepository(private val context: Context) {
             it[Keys.HIDDEN_IPTV_CHANNELS] = hiddenChannels
             it[Keys.CUSTOM_IPTV_URLS] = customIptvUrls
         }
+    }
+
+    suspend fun setNetflixButtonLaunchAvp(enabled: Boolean) {
+        context.avpDataStore.edit { it[Keys.NETFLIX_BUTTON_LAUNCH_AVP] = enabled }
+    }
+
+    suspend fun setIptvChannelGridView(isGrid: Boolean) {
+        context.avpDataStore.edit { it[Keys.IPTV_CHANNEL_GRID_VIEW] = isGrid }
     }
 
     suspend fun resetEnhancements() {

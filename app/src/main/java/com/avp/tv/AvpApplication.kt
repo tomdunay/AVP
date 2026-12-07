@@ -2,7 +2,6 @@ package com.avp.tv
 
 import android.app.Application
 import com.avp.tv.data.db.AvpDatabase
-import com.avp.tv.data.iptv.EpgRepository
 import com.avp.tv.data.iptv.IptvRepository
 import com.avp.tv.data.network.LanDiscoveryManager
 import com.avp.tv.data.network.LibVlcBrowser
@@ -28,9 +27,6 @@ class AvpApplication : Application() {
     lateinit var iptvRepository: IptvRepository
         private set
 
-    lateinit var epgRepository: EpgRepository
-        private set
-
     lateinit var multiTvSyncManager: MultiTvSyncManager
         private set
 
@@ -45,7 +41,6 @@ class AvpApplication : Application() {
         )
         lanDiscoveryManager = LanDiscoveryManager(this)
         iptvRepository = IptvRepository(this)
-        epgRepository = EpgRepository(this)
         multiTvSyncManager = MultiTvSyncManager(
             db = database,
             settingsRepo = settingsRepository,

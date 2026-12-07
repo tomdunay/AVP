@@ -7,7 +7,6 @@ import com.avp.tv.AvpApplication
 import com.avp.tv.data.db.FavoriteEntity
 import com.avp.tv.data.db.ServerEntity
 import com.avp.tv.data.db.WatchHistoryEntity
-import com.avp.tv.data.iptv.ChannelNowNext
 import com.avp.tv.data.iptv.IptvChannel
 import com.avp.tv.data.iptv.IptvCountryGroup
 import com.avp.tv.data.model.ColorPreset
@@ -25,7 +24,14 @@ import com.avp.tv.data.model.ViewMode
 import com.avp.tv.data.prefs.AppSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import java.util.Collections
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -53,10 +59,13 @@ data class IptvUiState(
     val errorMessage: String? = null,
     val searchQuery: String = "",
     val savedChannelIndexByCountry: Map<String, Int> = emptyMap(),
+    val selectedCategoryByCountry: Map<String, String?> = emptyMap(),
     val savedCountryGridIndex: Int = 0,
-    val epgNowNext: Map<String, ChannelNowNext> = emptyMap(),
     val deadChannelUrls: Set<String> = emptySet(),
-    val showHiddenChannels: Boolean = false
+    val showHiddenChannels: Boolean = false,
+    val isCheckingStreams: Boolean = false,
+    val streamCheckCheckedCount: Int = 0,
+    val streamCheckTotalCount: Int = 0
 ) {
     val totalChannels: Int
         get() = countries.sumOf { it.channels.size }
@@ -66,6 +75,9 @@ data class IptvUiState(
 
     val activeSavedChannelIndex: Int
         get() = selectedCountry?.let { savedChannelIndexByCountry[it] } ?: 0
+
+    val activeSelectedCategory: String?
+        get() = selectedCountry?.let { selectedCategoryByCountry[it] }
 }
 
 data class BrowserStackEntry(
@@ -126,7 +138,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val networkRepo = app.networkRepository
     private val lanDiscovery = app.lanDiscoveryManager
     private val iptvRepo = app.iptvRepository
-    private val epgRepo = app.epgRepository
     private val syncManager = app.multiTvSyncManager
 
     val settings: StateFlow<AppSettings> = settingsRepo.settingsFlow.stateIn(
@@ -187,11 +198,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val syncStatusText: StateFlow<String?> = _syncStatusText.asStateFlow()
 
     private val scrollMemory = HashMap<String, Int>()
+    private val deadChannelTimestamps = HashMap<String, Long>()
     private var loadJob: Job? = null
     private var autoSyncJob: Job? = null
+    private var streamCheckJob: Job? = null
     private var hasRunStartupSync = false
 
     init {
+        viewModelScope.launch(Dispatchers.IO) {
+            val persistedDead = iptvRepo.loadPersistedDeadChannels()
+            if (persistedDead.isNotEmpty()) {
+                synchronized(deadChannelTimestamps) {
+                    deadChannelTimestamps.putAll(persistedDead)
+                }
+                _iptvState.update { it.copy(deadChannelUrls = persistedDead.keys) }
+            }
+        }
         viewModelScope.launch {
             settingsRepo.settingsFlow.collect { s ->
                 latestSettings = s
@@ -310,6 +332,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectIptvCountry(country: String?, fromGridIndex: Int? = null) {
+        cancelStreamCheck()
         _iptvState.update {
             it.copy(
                 selectedCountry = country,
@@ -317,37 +340,131 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 savedCountryGridIndex = fromGridIndex ?: it.savedCountryGridIndex
             )
         }
-        if (country != null) {
-            loadEpgForCountryInBackground(country)
+    }
+
+    fun cancelStreamCheck() {
+        streamCheckJob?.cancel()
+        streamCheckJob = null
+        if (_iptvState.value.isCheckingStreams) {
+            _iptvState.update {
+                it.copy(
+                    isCheckingStreams = false,
+                    streamCheckCheckedCount = 0,
+                    streamCheckTotalCount = 0
+                )
+            }
         }
     }
 
-    private fun loadEpgForCountryInBackground(country: String) {
-        viewModelScope.launch {
-            val loaded = epgRepo.loadEpgForCountry(
-                country = country,
-                extraUrls = latestSettings.customEpgUrls
-            )
-            if (loaded) {
-                val channels = _iptvState.value.countries
-                    .firstOrNull { it.country == country }
-                    ?.channels
-                    .orEmpty()
-                if (channels.isNotEmpty()) {
-                    val nowNext = withContext(Dispatchers.Default) {
-                        epgRepo.buildNowNextMap(channels)
-                    }
-                    if (nowNext.isNotEmpty()) {
-                        _iptvState.update { it.copy(epgNowNext = it.epgNowNext + nowNext) }
-                    }
+    fun checkActiveCountryStreams() {
+        if (_iptvState.value.isCheckingStreams) {
+            cancelStreamCheck()
+            showToast("Stream check cancelled")
+            return
+        }
+        val group = _iptvState.value.activeCountryGroup ?: return
+        val hidden = latestSettings.hiddenIptvChannels
+        val targets = group.channels.filter { it.streamUrl !in hidden }
+        if (targets.isEmpty()) {
+            showToast("No visible channels to check")
+            return
+        }
+
+        streamCheckJob?.cancel()
+        streamCheckJob = viewModelScope.launch {
+            val total = targets.size
+            val checkedCounter = AtomicInteger(0)
+            val aliveUrls = Collections.synchronizedSet(HashSet<String>())
+            val deadUrls = Collections.synchronizedSet(HashSet<String>())
+            val semaphore = Semaphore(permits = 10)
+
+            _iptvState.update {
+                it.copy(
+                    isCheckingStreams = true,
+                    streamCheckCheckedCount = 0,
+                    streamCheckTotalCount = total
+                )
+            }
+
+            try {
+                coroutineScope {
+                    targets.map { channel ->
+                        async(Dispatchers.IO) {
+                            semaphore.withPermit {
+                                val alive = iptvRepo.probeStreamAlive(channel.streamUrl)
+                                if (alive) {
+                                    aliveUrls.add(channel.streamUrl)
+                                } else {
+                                    deadUrls.add(channel.streamUrl)
+                                }
+                                val done = checkedCounter.incrementAndGet()
+                                if (done % 5 == 0 || done == total) {
+                                    val deadSnapshot = synchronized(deadUrls) { deadUrls.toSet() }
+                                    val aliveSnapshot = synchronized(aliveUrls) { aliveUrls.toSet() }
+                                    _iptvState.update { st ->
+                                        st.copy(
+                                            streamCheckCheckedCount = done,
+                                            deadChannelUrls = (st.deadChannelUrls - aliveSnapshot) + deadSnapshot
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }.awaitAll()
+                }
+
+                val finalDead = synchronized(deadUrls) { deadUrls.toSet() }
+                val finalAlive = synchronized(aliveUrls) { aliveUrls.toSet() }
+                val now = System.currentTimeMillis()
+                val persistedSnapshot = synchronized(deadChannelTimestamps) {
+                    finalAlive.forEach { deadChannelTimestamps.remove(it) }
+                    finalDead.forEach { deadChannelTimestamps[it] = now }
+                    HashMap(deadChannelTimestamps)
+                }
+                withContext(Dispatchers.IO) {
+                    iptvRepo.savePersistedDeadChannels(persistedSnapshot)
+                }
+                _iptvState.update { st ->
+                    st.copy(
+                        isCheckingStreams = false,
+                        streamCheckCheckedCount = total,
+                        streamCheckTotalCount = total,
+                        deadChannelUrls = persistedSnapshot.keys
+                    )
+                }
+                showToast("Checked $total streams: ${finalAlive.size} alive, ${finalDead.size} offline")
+            } finally {
+                if (_iptvState.value.isCheckingStreams) {
+                    _iptvState.update { it.copy(isCheckingStreams = false) }
                 }
             }
         }
     }
 
+    fun hideOfflineChannelsInActiveCountry() {
+        val group = _iptvState.value.activeCountryGroup ?: return
+        val dead = _iptvState.value.deadChannelUrls
+        val toHide = group.channels
+            .map { it.streamUrl }
+            .filter { it in dead && it !in latestSettings.hiddenIptvChannels }
+        if (toHide.isEmpty()) return
+        viewModelScope.launch {
+            settingsRepo.hideIptvChannels(toHide)
+            showToast("Hid ${toHide.size} offline channel${if (toHide.size == 1) "" else "s"}")
+            scheduleBackgroundSync()
+        }
+    }
+
     fun reportDeadIptvChannel(streamUrl: String) {
         if (streamUrl.isBlank()) return
-        _iptvState.update { it.copy(deadChannelUrls = it.deadChannelUrls + streamUrl) }
+        val snapshot = synchronized(deadChannelTimestamps) {
+            deadChannelTimestamps[streamUrl] = System.currentTimeMillis()
+            HashMap(deadChannelTimestamps)
+        }
+        _iptvState.update { it.copy(deadChannelUrls = snapshot.keys) }
+        viewModelScope.launch(Dispatchers.IO) {
+            iptvRepo.savePersistedDeadChannels(snapshot)
+        }
     }
 
     fun toggleHideIptvChannel(channel: IptvChannel) {
@@ -371,20 +488,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun addCustomEpgUrl(url: String) {
-        val clean = url.trim()
-        if (clean.isBlank()) return
-        viewModelScope.launch {
-            settingsRepo.addCustomEpgUrl(clean)
-            latestSettings = latestSettings.copy(customEpgUrls = latestSettings.customEpgUrls + clean)
-            showToast("Added EPG guide URL")
-            _iptvState.value.selectedCountry?.let { loadEpgForCountryInBackground(it) }
-        }
-    }
-
     fun rememberIptvChannelIndex(country: String, index: Int) {
         _iptvState.update {
             it.copy(savedChannelIndexByCountry = it.savedChannelIndexByCountry + (country to index))
+        }
+    }
+
+    fun selectIptvCategory(category: String?) {
+        val country = _iptvState.value.selectedCountry ?: return
+        _iptvState.update {
+            it.copy(
+                selectedCategoryByCountry = it.selectedCategoryByCountry + (country to category),
+                savedChannelIndexByCountry = it.savedChannelIndexByCountry + (country to 0)
+            )
         }
     }
 
@@ -394,6 +510,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun playIptvChannel(channel: IptvChannel, siblingChannels: List<IptvChannel>, clickedIndex: Int) {
         stopLanDiscovery()
+        cancelStreamCheck()
         rememberIptvChannelIndex(channel.country, clickedIndex)
         val playlist = siblingChannels.ifEmpty { listOf(channel) }.map { ch ->
             NetworkFileItem(
@@ -1330,6 +1447,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setColorPreset(preset: ColorPreset) = viewModelScope.launch { settingsRepo.setColorPreset(preset) }
     fun setDeinterlaceMode(mode: DeinterlaceMode) = viewModelScope.launch { settingsRepo.setDeinterlaceMode(mode) }
     fun setAutoFrameRateMatch(enabled: Boolean) = viewModelScope.launch { settingsRepo.setAutoFrameRateMatch(enabled) }
+    fun setNetflixButtonLaunchAvp(enabled: Boolean) = viewModelScope.launch {
+        latestSettings = latestSettings.copy(netflixButtonLaunchAvp = enabled)
+        settingsRepo.setNetflixButtonLaunchAvp(enabled)
+        showToast(if (enabled) "Netflix button shortcut enabled" else "Netflix button shortcut disabled")
+    }
+    fun setIptvChannelGridView(isGrid: Boolean) = viewModelScope.launch {
+        latestSettings = latestSettings.copy(iptvChannelGridView = isGrid)
+        settingsRepo.setIptvChannelGridView(isGrid)
+    }
     fun setPasswordProtectEnabled(enabled: Boolean) = viewModelScope.launch {
         val now = System.currentTimeMillis()
         latestSettings = latestSettings.copy(passwordProtectEnabled = enabled, passwordUpdatedAtMs = now)

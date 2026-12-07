@@ -1,5 +1,7 @@
 package com.avp.tv.ui.settings
 
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -36,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,6 +59,7 @@ import com.avp.tv.data.model.ResumeMode
 import com.avp.tv.data.model.SortOrder
 import com.avp.tv.data.model.ViewMode
 import com.avp.tv.data.prefs.AppSettings
+import com.avp.tv.service.AvpRemoteButtonService
 import com.avp.tv.ui.theme.AvpColors
 
 private val CACHE_OPTIONS = listOf(500, 1000, 1500, 2500, 4000, 6000)
@@ -88,14 +92,15 @@ fun SettingsScreen(
     onSetSyncEnabled: (Boolean) -> Unit,
     onSetSyncTarget: (Long, String) -> Unit,
     onSyncNow: () -> Unit,
-    onAddCustomEpgUrl: (String) -> Unit,
+    onSetNetflixButtonLaunchAvp: (Boolean) -> Unit,
     onClearCache: () -> Unit,
     onClearHistory: () -> Unit
 ) {
+    val context = LocalContext.current
+    val accessibilityActive = remember { AvpRemoteButtonService.isServiceEnabled(context) }
     var showPasswordDialog by remember { mutableStateOf(false) }
     var enableAfterPasswordSet by remember { mutableStateOf(false) }
     var showSyncFolderDialog by remember { mutableStateOf(false) }
-    var showEpgDialog by remember { mutableStateOf(false) }
     val smbServers = remember(servers, discoveredDevices) {
         val saved = servers.filter { it.protocol == NetworkProtocol.SMB }
         val savedHosts = saved.map { it.host.lowercase() }.toSet()
@@ -328,14 +333,39 @@ fun SettingsScreen(
             )
         }
 
+        // --- Remote Shortcut ---
+        item { SectionHeader("REMOTE SHORTCUT") }
+
         item {
-            SettingCycleRow(
-                title = "Custom IPTV EPG Guide URL",
-                subtitle = "Optional XMLTV (.xml or .xml.gz) program guide URL (${settings.customEpgUrls.size} added)",
-                value = "Add URL",
-                accent = AvpColors.Secondary,
-                onClick = { showEpgDialog = true }
+            val shortcutSub = if (accessibilityActive) {
+                "Service active — pressing Netflix on your remote launches AVP"
+            } else {
+                "Enable 'AVP Remote Shortcut' in TV Accessibility Settings to activate"
+            }
+            SettingToggleRow(
+                title = "Netflix Button Opens AVP",
+                subtitle = shortcutSub,
+                checked = settings.netflixButtonLaunchAvp,
+                onClick = { onSetNetflixButtonLaunchAvp(!settings.netflixButtonLaunchAvp) }
             )
+        }
+
+        if (!accessibilityActive) {
+            item {
+                SettingCycleRow(
+                    title = "Enable TV Accessibility Service",
+                    subtitle = "Opens system Accessibility settings to turn on AVP Remote Shortcut",
+                    value = "Open",
+                    accent = AvpColors.Primary,
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    }
+                )
+            }
         }
 
         // --- Security ---
@@ -419,20 +449,6 @@ fun SettingsScreen(
             onSelect = { server, path ->
                 onSelectSyncFolder(server, path)
                 showSyncFolderDialog = false
-            }
-        )
-    }
-
-    if (showEpgDialog) {
-        SimpleTextInputDialog(
-            title = "Add Custom XMLTV EPG URL",
-            subtitle = "Paste an .xml or .xml.gz TV guide URL to show Now & Next programs on IPTV channels.",
-            label = "https://.../epg.xml.gz",
-            initialValue = "",
-            onDismiss = { showEpgDialog = false },
-            onSave = { url ->
-                if (url.isNotBlank()) onAddCustomEpgUrl(url)
-                showEpgDialog = false
             }
         )
     }

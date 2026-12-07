@@ -34,8 +34,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -47,7 +45,6 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -95,7 +92,6 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
-import com.avp.tv.data.iptv.ChannelNowNext
 import com.avp.tv.data.model.ColorPreset
 import com.avp.tv.data.model.DeinterlaceMode
 import com.avp.tv.data.model.FileFormatUtils
@@ -117,11 +113,9 @@ import kotlin.math.roundToInt
 fun PlayerScreen(
     session: PlaybackSession,
     settings: AppSettings,
-    epgNowNext: Map<String, ChannelNowNext> = emptyMap(),
     onSaveProgress: (positionMs: Long, durationMs: Long) -> Unit,
     onPlayNext: () -> Boolean,
     onPlayPrevious: () -> Boolean,
-    onSwitchToPlaylistIndex: (Int) -> Boolean = { false },
     onJumpToLastChannel: () -> Boolean = { false },
     onReportDeadIptvChannel: (String) -> Unit = {},
     onSetSharpening: (SharpeningLevel) -> Unit,
@@ -141,7 +135,6 @@ fun PlayerScreen(
     val controller = remember { VlcPlayerController(context, settings) }
     val uiState by controller.uiState.collectAsState()
     var matchedRefreshHz by remember { mutableStateOf<Float?>(null) }
-    var showMiniGuide by remember { mutableStateOf(false) }
     var upNextDismissed by remember(session.currentItem.fullUri) { mutableStateOf(false) }
 
     // Auto-flag dead IPTV streams when LibVLC reports a playback error
@@ -436,10 +429,6 @@ fun PlayerScreen(
 
     BackHandler {
         when {
-            showMiniGuide -> {
-                showMiniGuide = false
-                showControls = false
-            }
             showAudioSyncOverlay -> {
                 showAudioSyncOverlay = false
                 showControls = false
@@ -500,12 +489,9 @@ fun PlayerScreen(
                 // Handle single-press BACK directly in preview so HUD/overlays ALWAYS dismiss in 1 click!
                 if (code == KeyEvent.KEYCODE_BACK && !showAudioDialog && !showSubtitleDialog) {
                     if (native.action == KeyEvent.ACTION_DOWN) {
-                        if (native.repeatCount == 0 && (showMiniGuide || showAudioSyncOverlay || showEnhancePanel || isScrubbing || showControls)) {
+                        if (native.repeatCount == 0 && (showAudioSyncOverlay || showEnhancePanel || isScrubbing || showControls)) {
                             consumedBackDown = true
-                            if (showMiniGuide) {
-                                showMiniGuide = false
-                                showControls = false
-                            } else if (showAudioSyncOverlay) {
+                            if (showAudioSyncOverlay) {
                                 showAudioSyncOverlay = false
                                 showControls = false
                             } else if (showEnhancePanel) {
@@ -523,20 +509,6 @@ fun PlayerScreen(
                         consumedBackDown = false
                         return@onPreviewKeyEvent true
                     }
-                    return@onPreviewKeyEvent false
-                }
-
-                // Quick Menu/Guide button opens IPTV Mini-Guide directly
-                if (session.isIptv && session.playlist.size > 1 &&
-                    (code == KeyEvent.KEYCODE_MENU || code == KeyEvent.KEYCODE_GUIDE) &&
-                    native.action == KeyEvent.ACTION_DOWN && native.repeatCount == 0
-                ) {
-                    showControls = false
-                    showMiniGuide = !showMiniGuide
-                    return@onPreviewKeyEvent true
-                }
-
-                if (showMiniGuide) {
                     return@onPreviewKeyEvent false
                 }
 
@@ -814,23 +786,6 @@ fun PlayerScreen(
                                 color = AvpColors.TextSecondary
                             )
                         }
-                        if (session.isIptv) {
-                            val epg = epgNowNext[session.currentItem.fullUri]
-                            if (epg?.now != null || epg?.next != null) {
-                                val epgLine = buildString {
-                                    epg.now?.let { append("Now: ${it.title}") }
-                                    if (epg.now != null && epg.next != null) append("  •  ")
-                                    epg.next?.let { append("Next: ${it.title}") }
-                                }
-                                Text(
-                                    text = epgLine,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = AvpColors.Secondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
                     }
 
                     Text(
@@ -939,17 +894,6 @@ fun PlayerScreen(
                         }
 
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            if (session.isIptv && session.playlist.size > 1) {
-                                HudPillButton(
-                                    icon = Icons.Rounded.LiveTv,
-                                    label = "Guide",
-                                    highlighted = showMiniGuide,
-                                    onClick = {
-                                        showControls = false
-                                        showMiniGuide = true
-                                    }
-                                )
-                            }
                             if (session.isIptv && session.previousChannelItem != null) {
                                 HudPillButton(
                                     icon = Icons.Rounded.History,
@@ -1033,29 +977,6 @@ fun PlayerScreen(
                 onIncrease = {
                     controller.play()
                     controller.adjustAudioDelay(+50L)
-                }
-            )
-        }
-
-        // Translucent Left IPTV Mini-Guide Drawer (surf channels without exiting playback)
-        AnimatedVisibility(
-            visible = showMiniGuide && session.isIptv && session.playlist.size > 1,
-            enter = slideInHorizontally(initialOffsetX = { -it }) + fadeIn(),
-            exit = slideOutHorizontally(targetOffsetX = { -it }) + fadeOut(),
-            modifier = Modifier.align(Alignment.CenterStart)
-        ) {
-            IptvMiniGuideDrawer(
-                countryTitle = session.parentPath.ifBlank { "Live Channels" },
-                playlist = session.playlist,
-                currentIndex = session.currentIndex,
-                epgNowNext = epgNowNext,
-                onSelectChannel = { idx ->
-                    showMiniGuide = false
-                    onSwitchToPlaylistIndex(idx)
-                },
-                onClose = {
-                    showMiniGuide = false
-                    showControls = false
                 }
             )
         }
@@ -1870,133 +1791,6 @@ private fun TrackPickerDialog(
                                     Text("ACTIVE", style = MaterialTheme.typography.labelMedium, color = AvpColors.Secondary)
                                 }
                             }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun IptvMiniGuideDrawer(
-    countryTitle: String,
-    playlist: List<com.avp.tv.data.model.NetworkFileItem>,
-    currentIndex: Int,
-    epgNowNext: Map<String, ChannelNowNext>,
-    onSelectChannel: (Int) -> Unit,
-    onClose: () -> Unit
-) {
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = (currentIndex - 2).coerceAtLeast(0))
-    val activeFocusRequester = remember { FocusRequester() }
-
-    LaunchedEffect(Unit) {
-        delay(50)
-        runCatching { activeFocusRequester.requestFocus() }
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxHeight()
-            .width(360.dp)
-            .background(Color(0xE60B0F1A))
-            .border(BorderStroke(1.dp, AvpColors.Divider.copy(alpha = 0.6f)))
-            .padding(horizontal = 18.dp, vertical = 22.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = countryTitle,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "${playlist.size} channels  •  Back to close",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = AvpColors.TextSecondary
-                )
-            }
-            Surface(
-                onClick = onClose,
-                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
-                colors = ClickableSurfaceDefaults.colors(
-                    containerColor = AvpColors.SurfaceElevated,
-                    focusedContainerColor = AvpColors.Primary,
-                    contentColor = AvpColors.TextPrimary,
-                    focusedContentColor = Color.White
-                )
-            ) {
-                Text("Close", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
-            }
-        }
-
-        Spacer(Modifier.height(14.dp))
-
-        LazyColumn(
-            state = listState,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.weight(1f)
-        ) {
-            itemsIndexed(playlist, key = { idx, item -> "${idx}_${item.fullUri}" }) { idx, item ->
-                val isCurrent = idx == currentIndex
-                val nowTitle = epgNowNext[item.fullUri]?.now?.title
-                Surface(
-                    onClick = { onSelectChannel(idx) },
-                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                    colors = ClickableSurfaceDefaults.colors(
-                        containerColor = if (isCurrent) AvpColors.Primary.copy(alpha = 0.28f) else AvpColors.Surface.copy(alpha = 0.72f),
-                        focusedContainerColor = AvpColors.Primary,
-                        contentColor = Color.White,
-                        focusedContentColor = Color.White
-                    ),
-                    border = ClickableSurfaceDefaults.border(
-                        focusedBorder = Border(BorderStroke(2.dp, Color.White), shape = RoundedCornerShape(10.dp))
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(if (isCurrent) Modifier.focusRequester(activeFocusRequester) else Modifier)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = item.name,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (isCurrent) {
-                                Text(
-                                    text = "LIVE",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = AvpColors.Secondary,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                        if (!nowTitle.isNullOrBlank()) {
-                            Text(
-                                text = "Now: $nowTitle",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = AvpColors.TextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
                         }
                     }
                 }

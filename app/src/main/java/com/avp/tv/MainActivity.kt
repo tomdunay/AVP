@@ -137,11 +137,9 @@ private fun AvpRootApp(viewModel: MainViewModel) {
             PlayerScreen(
                 session = playbackSession!!,
                 settings = settings,
-                epgNowNext = iptvState.epgNowNext,
                 onSaveProgress = viewModel::saveWatchProgress,
                 onPlayNext = viewModel::playNextInPlaylist,
                 onPlayPrevious = viewModel::playPreviousInPlaylist,
-                onSwitchToPlaylistIndex = viewModel::switchToPlaylistIndex,
                 onJumpToLastChannel = viewModel::jumpToLastChannel,
                 onReportDeadIptvChannel = viewModel::reportDeadIptvChannel,
                 onSetSharpening = viewModel::setSharpeningLevel,
@@ -231,6 +229,8 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                                     pinnedCountries = settings.pinnedIptvCountries,
                                     pinnedChannels = settings.pinnedIptvChannels,
                                     hiddenChannels = settings.hiddenIptvChannels,
+                                    channelGridView = settings.iptvChannelGridView,
+                                    onToggleChannelGridView = { viewModel.setIptvChannelGridView(!settings.iptvChannelGridView) },
                                     onSelectCountry = viewModel::selectIptvCountry,
                                     onPlayChannel = viewModel::playIptvChannel,
                                     onToggleFavoriteChannel = viewModel::toggleFavoriteIptvChannel,
@@ -240,6 +240,9 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                                     onToggleHideChannel = viewModel::toggleHideIptvChannel,
                                     onToggleShowHiddenChannels = viewModel::toggleShowHiddenIptvChannels,
                                     onUnhideAllChannels = viewModel::unhideAllIptvChannels,
+                                    onCheckCountryStreams = viewModel::checkActiveCountryStreams,
+                                    onHideOfflineChannels = viewModel::hideOfflineChannelsInActiveCountry,
+                                    onSelectCategory = viewModel::selectIptvCategory,
                                     onUpdateSearch = viewModel::updateIptvSearch,
                                     onRefresh = { viewModel.loadIptv(forceRefresh = true) },
                                     onAddCustomM3uUrl = viewModel::addCustomIptvUrl
@@ -269,7 +272,7 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                                     onSetSyncEnabled = viewModel::setSyncEnabled,
                                     onSetSyncTarget = viewModel::setSyncTarget,
                                     onSyncNow = { viewModel.syncNow(silent = false) },
-                                    onAddCustomEpgUrl = viewModel::addCustomEpgUrl,
+                                    onSetNetflixButtonLaunchAvp = viewModel::setNetflixButtonLaunchAvp,
                                     onClearCache = viewModel::clearDirectoryCache,
                                     onClearHistory = viewModel::clearWatchHistory
                                 )

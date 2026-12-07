@@ -1,11 +1,13 @@
 package com.avp.tv.data.iptv
 
 import android.content.Context
+import android.os.Process
 import android.util.Log
 import androidx.compose.runtime.Immutable
 import com.avp.tv.data.model.FileFormatUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -49,6 +51,41 @@ class IptvRepository(private val context: Context) {
 
     private val cacheDir: File by lazy {
         File(context.cacheDir, "iptv_playlists").apply { mkdirs() }
+    }
+
+    private val deadCacheFile: File by lazy {
+        File(context.filesDir, "iptv_dead_streams.json")
+    }
+
+    fun loadPersistedDeadChannels(maxAgeMs: Long = 24L * 60L * 60L * 1000L): Map<String, Long> {
+        if (!deadCacheFile.exists()) return emptyMap()
+        return runCatching {
+            val now = System.currentTimeMillis()
+            val root = JSONObject(deadCacheFile.readText())
+            val map = HashMap<String, Long>(root.length())
+            val keys = root.keys()
+            while (keys.hasNext()) {
+                val url = keys.next()
+                val ts = root.optLong(url, 0L)
+                if (ts > 0L && (now - ts) < maxAgeMs) {
+                    map[url] = ts
+                }
+            }
+            map
+        }.getOrDefault(emptyMap())
+    }
+
+    fun savePersistedDeadChannels(deadMap: Map<String, Long>, maxAgeMs: Long = 24L * 60L * 60L * 1000L) {
+        runCatching {
+            val now = System.currentTimeMillis()
+            val root = JSONObject()
+            for ((url, ts) in deadMap) {
+                if (ts > 0L && (now - ts) < maxAgeMs) {
+                    root.put(url, ts)
+                }
+            }
+            deadCacheFile.writeText(root.toString())
+        }
     }
 
     @Volatile
@@ -122,6 +159,59 @@ class IptvRepository(private val context: Context) {
 
     fun clearMemoryCache() {
         memoryCache = null
+    }
+
+    /**
+     * Lightweight stream liveness probe (2.5s timeout, reads at most ~512 bytes).
+     * Verifies HTTP 2xx and, for HLS playlists, confirms #EXTM3U header (rejecting HTML error/geo-block pages).
+     */
+    suspend fun probeStreamAlive(streamUrl: String): Boolean = withContext(Dispatchers.IO) {
+        if (!streamUrl.startsWith("http://", ignoreCase = true) &&
+            !streamUrl.startsWith("https://", ignoreCase = true)
+        ) {
+            // Non-HTTP protocols (rtsp/rtmp) cannot be probed with HttpURLConnection — assume alive
+            return@withContext true
+        }
+        val prevPriority = Process.getThreadPriority(Process.myTid())
+        runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
+        try {
+            runCatching {
+                val conn = (URL(streamUrl).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 2_500
+                    readTimeout = 2_500
+                    instanceFollowRedirects = true
+                    setRequestProperty("User-Agent", "AVP-TV/1.0")
+                    setRequestProperty("Accept", "*/*")
+                }
+                try {
+                    val code = conn.responseCode
+                    if (code !in 200..299) return@runCatching false
+
+                    val contentType = conn.contentType?.lowercase().orEmpty()
+                    val isPlaylist = streamUrl.contains(".m3u", ignoreCase = true) ||
+                        contentType.contains("mpegurl") ||
+                        contentType.contains("text/")
+
+                    conn.inputStream.use { inp ->
+                        if (isPlaylist) {
+                            val buf = ByteArray(512)
+                            val n = inp.read(buf)
+                            if (n <= 0) return@runCatching false
+                            val head = String(buf, 0, n, Charsets.UTF_8)
+                            head.contains("#EXTM3U", ignoreCase = true) || head.contains("#EXT", ignoreCase = true)
+                        } else {
+                            // Raw TS / media stream: verify at least 1 byte arrives
+                            inp.read() >= 0
+                        }
+                    }
+                } finally {
+                    conn.disconnect()
+                }
+            }.getOrDefault(false)
+        } finally {
+            runCatching { Process.setThreadPriority(prevPriority) }
+        }
     }
 
     private fun fetchOrReadCache(cacheName: String, urlString: String, forceRefresh: Boolean): String? {
@@ -208,7 +298,7 @@ class IptvRepository(private val context: Context) {
                             else -> defaultCountry
                         }
                     )
-                    pendingCategory = secondaryGroup
+                    pendingCategory = secondaryGroup.ifBlank { inferCategoryFromName(pendingName.orEmpty()) }
                 } else if (!line.startsWith("#") && pendingName != null) {
                     val url = line
                     if (url.startsWith("http://", ignoreCase = true) ||
@@ -258,6 +348,37 @@ class IptvRepository(private val context: Context) {
                         else -> FileFormatUtils.naturalCompare(a.country, b.country)
                     }
                 }
+        }
+
+        private fun inferCategoryFromName(name: String): String {
+            val lower = name.lowercase()
+            return when {
+                lower.contains("news") || lower.contains("cnn") || lower.contains("bbc") ||
+                    lower.contains("cnbc") || lower.contains("msnbc") || lower.contains("bloomberg") ||
+                    lower.contains("al jazeera") || lower.contains("euronews") || lower.contains("sky news") ||
+                    lower.contains("fox news") || lower.contains("weather") || lower.contains("24/7") ||
+                    lower.contains("noticias") || lower.contains("info") -> "News"
+                lower.contains("sport") || lower.contains("espn") || lower.contains("football") ||
+                    lower.contains("soccer") || lower.contains("nba") || lower.contains("nfl") ||
+                    lower.contains("mlb") || lower.contains("nhl") || lower.contains("racing") ||
+                    lower.contains("golf") || lower.contains("tennis") || lower.contains("fight") ||
+                    lower.contains("boxing") || lower.contains("wrestling") || lower.contains("cricket") -> "Sports"
+                lower.contains("movie") || lower.contains("cinema") || lower.contains("film") ||
+                    lower.contains("cine") || lower.contains("thriller") || lower.contains("horror") ||
+                    lower.contains("action") || lower.contains("western") || lower.contains("classic") -> "Movies"
+                lower.contains("music") || lower.contains("mtv") || lower.contains("vh1") ||
+                    lower.contains("hits") || lower.contains("rock") || lower.contains("jazz") ||
+                    lower.contains("radio") || lower.contains("pop") || lower.contains("country") -> "Music"
+                lower.contains("kids") || lower.contains("cartoon") || lower.contains("nick") ||
+                    lower.contains("disney") || lower.contains("junior") || lower.contains("baby") ||
+                    lower.contains("anime") || lower.contains("toon") -> "Kids"
+                lower.contains("doc") || lower.contains("history") || lower.contains("nature") ||
+                    lower.contains("science") || lower.contains("discovery") || lower.contains("nat geo") ||
+                    lower.contains("travel") || lower.contains("food") || lower.contains("cooking") -> "Documentary"
+                lower.contains("comedy") || lower.contains("drama") || lower.contains("series") ||
+                    lower.contains("show") || lower.contains("tv") || lower.contains("entertainment") -> "Entertainment"
+                else -> ""
+            }
         }
 
         private fun normalizeCountryName(raw: String): String {
