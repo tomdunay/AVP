@@ -44,7 +44,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Audiotrack
-import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.FastForward
@@ -54,7 +53,6 @@ import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
@@ -98,10 +96,7 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
-import com.avp.tv.data.model.ColorPreset
-import com.avp.tv.data.model.DeinterlaceMode
 import com.avp.tv.data.model.FileFormatUtils
-import com.avp.tv.data.model.SharpeningLevel
 import com.avp.tv.data.prefs.AppSettings
 import com.avp.tv.ui.PlaybackSession
 import com.avp.tv.ui.theme.AvpColors
@@ -127,12 +122,6 @@ fun PlayerScreen(
     onPlayPrevious: () -> Boolean,
     onJumpToLastChannel: () -> Boolean = { false },
     onReportDeadIptvChannel: (String) -> Unit = {},
-    onSetSharpening: (SharpeningLevel) -> Unit,
-    onSetDebanding: (Boolean) -> Unit,
-    onSetColorPreset: (ColorPreset) -> Unit,
-    onSetDeinterlace: (DeinterlaceMode) -> Unit,
-    onSetAutoFrameRate: (Boolean) -> Unit,
-    onResetEnhancements: () -> Unit,
     onExit: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -144,7 +133,6 @@ fun PlayerScreen(
     // so toggling enhancements NEVER destroys the player or detaches VLCVideoLayout!
     val controller = remember { VlcPlayerController(context, settings) }
     val uiState by controller.uiState.collectAsState()
-    var matchedRefreshHz by remember { mutableStateOf<Float?>(null) }
     var upNextDismissed by remember(session.currentItem.fullUri) { mutableStateOf(false) }
 
     // Auto-flag dead IPTV streams when LibVLC reports a playback error
@@ -167,10 +155,9 @@ fun PlayerScreen(
     // Auto Frame-Rate Matching (HDMI Display.Mode switching)
     LaunchedEffect(settings.autoFrameRateMatch, uiState.videoFps) {
         if (settings.autoFrameRateMatch && uiState.videoFps > 10f) {
-            matchedRefreshHz = FrameRateMatcher.applyForVideoFps(activity, uiState.videoFps)
+            FrameRateMatcher.applyForVideoFps(activity, uiState.videoFps)
         } else {
             FrameRateMatcher.resetToDefault(activity)
-            matchedRefreshHz = null
         }
     }
 
@@ -189,7 +176,6 @@ fun PlayerScreen(
     var showAudioDialog by remember { mutableStateOf(false) }
     var showAudioSyncOverlay by remember { mutableStateOf(false) }
     var showSubtitleDialog by remember { mutableStateOf(false) }
-    var showEnhancePanel by remember { mutableStateOf(false) }
     var isProgressBarFocused by remember { mutableStateOf(false) }
     var consumedBackDown by remember { mutableStateOf(false) }
     var consumedCenterDown by remember { mutableStateOf(false) }
@@ -384,12 +370,11 @@ fun PlayerScreen(
         isScrubbing,
         showAudioDialog,
         showAudioSyncOverlay,
-        showSubtitleDialog,
-        showEnhancePanel
+        showSubtitleDialog
     ) {
-        if (showControls && uiState.isPlaying && !isScrubbing && !showAudioDialog && !showAudioSyncOverlay && !showSubtitleDialog && !showEnhancePanel) {
+        if (showControls && uiState.isPlaying && !isScrubbing && !showAudioDialog && !showAudioSyncOverlay && !showSubtitleDialog) {
             delay(5000)
-            if (System.currentTimeMillis() - lastInteractionMs >= 4900 && !isScrubbing && !showEnhancePanel && !showAudioSyncOverlay) {
+            if (System.currentTimeMillis() - lastInteractionMs >= 4900 && !isScrubbing && !showAudioSyncOverlay) {
                 showControls = false
             }
         }
@@ -444,7 +429,6 @@ fun PlayerScreen(
     LaunchedEffect(isPipMode) {
         if (isPipMode) {
             showControls = false
-            showEnhancePanel = false
             showAudioSyncOverlay = false
             showAudioDialog = false
             showSubtitleDialog = false
@@ -459,10 +443,6 @@ fun PlayerScreen(
         when {
             showAudioSyncOverlay -> {
                 showAudioSyncOverlay = false
-                showControls = false
-            }
-            showEnhancePanel -> {
-                showEnhancePanel = false
                 showControls = false
             }
             showAudioDialog || showSubtitleDialog -> {
@@ -578,13 +558,10 @@ fun PlayerScreen(
                 // Handle single-press BACK directly in preview so HUD/overlays ALWAYS dismiss in 1 click!
                 if (code == KeyEvent.KEYCODE_BACK && !showAudioDialog && !showSubtitleDialog) {
                     if (native.action == KeyEvent.ACTION_DOWN) {
-                        if (native.repeatCount == 0 && (showAudioSyncOverlay || showEnhancePanel || isScrubbing || showControls)) {
+                        if (native.repeatCount == 0 && (showAudioSyncOverlay || isScrubbing || showControls)) {
                             consumedBackDown = true
                             if (showAudioSyncOverlay) {
                                 showAudioSyncOverlay = false
-                                showControls = false
-                            } else if (showEnhancePanel) {
-                                showEnhancePanel = false
                                 showControls = false
                             } else if (isScrubbing) {
                                 cancelScrub()
@@ -622,7 +599,7 @@ fun PlayerScreen(
                     return@onPreviewKeyEvent false
                 }
 
-                if (showEnhancePanel || showAudioDialog || showSubtitleDialog) {
+                if (showAudioDialog || showSubtitleDialog) {
                     return@onPreviewKeyEvent false
                 }
 
@@ -1032,17 +1009,6 @@ fun PlayerScreen(
                                     onEnterPip()
                                 }
                             )
-                            val activeEnhCount = settings.activeEnhancementCount
-                            HudPillButton(
-                                icon = Icons.Rounded.AutoFixHigh,
-                                label = if (activeEnhCount > 0) "Enhance ($activeEnhCount)" else "Enhance",
-                                highlighted = activeEnhCount > 0,
-                                onClick = {
-                                    pingControls(false)
-                                    showControls = false
-                                    showEnhancePanel = true
-                                }
-                            )
                             val audioLabel = if (uiState.audioDelayMs != 0L) {
                                 val sign = if (uiState.audioDelayMs > 0L) "+" else ""
                                 "Audio (${sign}${uiState.audioDelayMs}ms)"
@@ -1122,7 +1088,6 @@ fun PlayerScreen(
             !upNextDismissed &&
             !showControls &&
             !isScrubbing &&
-            !showEnhancePanel &&
             !showAudioSyncOverlay
 
         androidx.compose.animation.AnimatedVisibility(
@@ -1141,39 +1106,6 @@ fun PlayerScreen(
                     onDismiss = { upNextDismissed = true }
                 )
             }
-        }
-
-        // Live Translucent Video Enhancements Side Panel (lets you watch video while toggling!)
-        androidx.compose.animation.AnimatedVisibility(
-            visible = !isPipMode && showEnhancePanel,
-            enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
-            exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
-            modifier = Modifier.align(Alignment.CenterEnd)
-        ) {
-            VideoEnhancementsPanel(
-                settings = settings,
-                videoFps = uiState.videoFps,
-                matchedRefreshHz = matchedRefreshHz,
-                onCycleSharpening = {
-                    val next = SharpeningLevel.entries[(settings.sharpeningLevel.ordinal + 1) % SharpeningLevel.entries.size]
-                    onSetSharpening(next)
-                },
-                onToggleDebanding = { onSetDebanding(!settings.debandingEnabled) },
-                onCycleColorPreset = {
-                    val next = ColorPreset.entries[(settings.colorPreset.ordinal + 1) % ColorPreset.entries.size]
-                    onSetColorPreset(next)
-                },
-                onCycleDeinterlace = {
-                    val next = DeinterlaceMode.entries[(settings.deinterlaceMode.ordinal + 1) % DeinterlaceMode.entries.size]
-                    onSetDeinterlace(next)
-                },
-                onToggleAutoFrameRate = { onSetAutoFrameRate(!settings.autoFrameRateMatch) },
-                onResetAll = onResetEnhancements,
-                onClose = {
-                    showEnhancePanel = false
-                    pingControls(true)
-                }
-            )
         }
         }
     }
@@ -1491,198 +1423,6 @@ private fun HudPillButton(
                 style = MaterialTheme.typography.labelLarge,
                 maxLines = 1,
                 softWrap = false
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun VideoEnhancementsPanel(
-    settings: AppSettings,
-    videoFps: Float,
-    matchedRefreshHz: Float?,
-    onCycleSharpening: () -> Unit,
-    onToggleDebanding: () -> Unit,
-    onCycleColorPreset: () -> Unit,
-    onCycleDeinterlace: () -> Unit,
-    onToggleAutoFrameRate: () -> Unit,
-    onResetAll: () -> Unit,
-    onClose: () -> Unit
-) {
-    val firstFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        runCatching { firstFocus.requestFocus() }
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxHeight()
-            .width(370.dp)
-            .background(AvpColors.Background.copy(alpha = 0.88f))
-            .border(1.dp, AvpColors.Divider)
-            .padding(horizontal = 22.dp, vertical = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column {
-                Text(
-                    text = "Video Enhancements",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = Color.White
-                )
-                Text(
-                    text = "GPU-accelerated • Toggle one or multiple",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = AvpColors.Secondary
-                )
-            }
-        }
-
-        Spacer(Modifier.height(4.dp))
-
-        EnhancementOptionRow(
-            title = "Video Sharpening",
-            subtitle = "VLC sharpen filter for crisper 720p/1080p detail",
-            value = settings.sharpeningLevel.label,
-            active = settings.sharpeningLevel != SharpeningLevel.OFF,
-            modifier = Modifier.focusRequester(firstFocus),
-            onClick = onCycleSharpening
-        )
-
-        EnhancementOptionRow(
-            title = "Cinema Audio Clarity",
-            subtitle = "LibVLC equalizer boosting dialogue & warm bass",
-            value = if (settings.debandingEnabled) "ON" else "OFF",
-            active = settings.debandingEnabled,
-            onClick = onToggleDebanding
-        )
-
-        EnhancementOptionRow(
-            title = "Color & Contrast",
-            subtitle = "VLC hardware-friendly tone, gamma & saturation",
-            value = settings.colorPreset.label,
-            active = settings.colorPreset != ColorPreset.STANDARD,
-            onClick = onCycleColorPreset
-        )
-
-        EnhancementOptionRow(
-            title = "Hardware Deinterlacing",
-            subtitle = "Smooths interlaced 1080i / DVD streams",
-            value = settings.deinterlaceMode.label,
-            active = settings.deinterlaceMode == DeinterlaceMode.ON,
-            onClick = onCycleDeinterlace
-        )
-
-        val fpsSubtitle = if (settings.autoFrameRateMatch && matchedRefreshHz != null) {
-            "Matched ${String.format(Locale.US, "%.2f", matchedRefreshHz)}Hz (Video ${String.format(Locale.US, "%.2f", videoFps)}fps)"
-        } else {
-            "Matches TV HDMI Hz to video FPS (zero judder)"
-        }
-        EnhancementOptionRow(
-            title = "Auto Frame-Rate Match",
-            subtitle = fpsSubtitle,
-            value = if (settings.autoFrameRateMatch) "ON" else "OFF",
-            active = settings.autoFrameRateMatch,
-            onClick = onToggleAutoFrameRate
-        )
-
-        Spacer(Modifier.weight(1f))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Surface(
-                onClick = onResetAll,
-                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                colors = ClickableSurfaceDefaults.colors(
-                    containerColor = AvpColors.SurfaceElevated,
-                    focusedContainerColor = AvpColors.Danger,
-                    contentColor = AvpColors.TextPrimary,
-                    focusedContentColor = Color.White
-                ),
-                modifier = Modifier.weight(1f)
-            ) {
-                Row(
-                    modifier = Modifier.padding(vertical = 12.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Reset All", style = MaterialTheme.typography.labelLarge)
-                }
-            }
-
-            Surface(
-                onClick = onClose,
-                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                colors = ClickableSurfaceDefaults.colors(
-                    containerColor = AvpColors.Primary,
-                    focusedContainerColor = AvpColors.PrimaryGlow,
-                    contentColor = Color(0xFF061124),
-                    focusedContentColor = Color.White
-                ),
-                modifier = Modifier.weight(1f)
-            ) {
-                Box(modifier = Modifier.padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-                    Text("Done", style = MaterialTheme.typography.labelLarge)
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun EnhancementOptionRow(
-    title: String,
-    subtitle: String,
-    value: String,
-    active: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (active) AvpColors.SurfaceElevated else AvpColors.Surface.copy(alpha = 0.8f),
-            focusedContainerColor = AvpColors.SurfaceFocused,
-            contentColor = Color.White,
-            focusedContentColor = Color.White
-        ),
-        border = ClickableSurfaceDefaults.border(
-            border = if (active) Border(BorderStroke(1.dp, AvpColors.Secondary.copy(alpha = 0.55f))) else Border.None,
-            focusedBorder = Border(BorderStroke(2.dp, AvpColors.Primary))
-        ),
-        modifier = modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(text = title, style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = AvpColors.TextSecondary,
-                    maxLines = 2
-                )
-            }
-            Spacer(Modifier.width(10.dp))
-            Text(
-                text = value,
-                style = MaterialTheme.typography.labelLarge,
-                color = if (active) AvpColors.Secondary else AvpColors.TextMuted
             )
         }
     }

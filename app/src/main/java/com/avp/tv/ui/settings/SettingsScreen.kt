@@ -50,12 +50,15 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
+import com.avp.tv.data.model.ColorPreset
+import com.avp.tv.data.model.DeinterlaceMode
 import com.avp.tv.data.model.DiscoveredDevice
 import com.avp.tv.data.model.HwDecodingMode
 import com.avp.tv.data.model.NetworkFileItem
 import com.avp.tv.data.model.NetworkProtocol
 import com.avp.tv.data.model.NetworkServer
 import com.avp.tv.data.model.ResumeMode
+import com.avp.tv.data.model.SharpeningLevel
 import com.avp.tv.data.model.SortOrder
 import com.avp.tv.data.model.ViewMode
 import com.avp.tv.data.prefs.AppSettings
@@ -96,6 +99,12 @@ fun SettingsScreen(
     onSetNetflixButtonLaunchAvp: (Boolean) -> Unit,
     onSetCustomStartScreenEnabled: (Boolean) -> Unit,
     onSetCustomStartScreen: (String) -> Unit,
+    onSetSharpening: (SharpeningLevel) -> Unit,
+    onSetDebanding: (Boolean) -> Unit,
+    onSetColorPreset: (ColorPreset) -> Unit,
+    onSetDeinterlace: (DeinterlaceMode) -> Unit,
+    onSetAutoFrameRate: (Boolean) -> Unit,
+    onResetEnhancements: () -> Unit,
     onClearCache: () -> Unit,
     onClearHistory: () -> Unit
 ) {
@@ -254,6 +263,77 @@ fun SettingsScreen(
                 checked = settings.autoPlayNext,
                 onClick = { onSetAutoPlayNext(!settings.autoPlayNext) }
             )
+        }
+
+        // --- Video Enhancements ---
+        item { SectionHeader("VIDEO ENHANCEMENTS") }
+
+        item {
+            SettingCycleRow(
+                title = "Sharpening",
+                subtitle = "Edge detail enhancement for soft or lower-resolution video",
+                value = settings.sharpeningLevel.label,
+                accent = if (settings.sharpeningLevel != SharpeningLevel.OFF) AvpColors.Secondary else AvpColors.Primary,
+                onClick = {
+                    val next = SharpeningLevel.entries[(settings.sharpeningLevel.ordinal + 1) % SharpeningLevel.entries.size]
+                    onSetSharpening(next)
+                }
+            )
+        }
+
+        item {
+            SettingToggleRow(
+                title = "Cinema Audio Clarity",
+                subtitle = "LibVLC equalizer boosting dialogue and warm bass",
+                checked = settings.debandingEnabled,
+                onClick = { onSetDebanding(!settings.debandingEnabled) }
+            )
+        }
+
+        item {
+            SettingCycleRow(
+                title = "Color Preset",
+                subtitle = "Adjust contrast and saturation profile",
+                value = settings.colorPreset.label,
+                accent = if (settings.colorPreset != ColorPreset.STANDARD) AvpColors.Secondary else AvpColors.Primary,
+                onClick = {
+                    val next = ColorPreset.entries[(settings.colorPreset.ordinal + 1) % ColorPreset.entries.size]
+                    onSetColorPreset(next)
+                }
+            )
+        }
+
+        item {
+            SettingCycleRow(
+                title = "Deinterlace Mode",
+                subtitle = "Smooths interlaced 1080i / 480i broadcast and IPTV feeds",
+                value = settings.deinterlaceMode.label,
+                onClick = {
+                    val next = DeinterlaceMode.entries[(settings.deinterlaceMode.ordinal + 1) % DeinterlaceMode.entries.size]
+                    onSetDeinterlace(next)
+                }
+            )
+        }
+
+        item {
+            SettingToggleRow(
+                title = "Auto Frame-Rate Match",
+                subtitle = "Matches TV HDMI refresh rate to video FPS for zero judder",
+                checked = settings.autoFrameRateMatch,
+                onClick = { onSetAutoFrameRate(!settings.autoFrameRateMatch) }
+            )
+        }
+
+        if (settings.activeEnhancementCount > 0) {
+            item {
+                SettingCycleRow(
+                    title = "Reset Video Enhancements",
+                    subtitle = "Restore all picture enhancements back to defaults",
+                    value = "Reset",
+                    accent = AvpColors.Danger,
+                    onClick = onResetEnhancements
+                )
+            }
         }
 
         // --- Navigation & UI ---

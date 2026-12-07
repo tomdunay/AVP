@@ -17,6 +17,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,12 +55,14 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
@@ -109,7 +112,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalTvMaterial3Api::class)
+@OptIn(ExperimentalTvMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
 private fun AvpRootApp(viewModel: MainViewModel) {
     val selectedSection by viewModel.selectedSection.collectAsState()
@@ -362,6 +365,12 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                                         onSetNetflixButtonLaunchAvp = viewModel::setNetflixButtonLaunchAvp,
                                         onSetCustomStartScreenEnabled = viewModel::setCustomStartScreenEnabled,
                                         onSetCustomStartScreen = viewModel::setCustomStartScreen,
+                                        onSetSharpening = viewModel::setSharpeningLevel,
+                                        onSetDebanding = viewModel::setDebandingEnabled,
+                                        onSetColorPreset = viewModel::setColorPreset,
+                                        onSetDeinterlace = viewModel::setDeinterlaceMode,
+                                        onSetAutoFrameRate = viewModel::setAutoFrameRateMatch,
+                                        onResetEnhancements = viewModel::resetEnhancements,
                                         onClearCache = viewModel::clearDirectoryCache,
                                         onClearHistory = viewModel::clearWatchHistory
                                     )
@@ -378,17 +387,13 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                         exit = slideOutHorizontally(targetOffsetX = { -it }) + fadeOut(tween(140)),
                         modifier = Modifier.align(Alignment.CenterStart)
                     ) {
-                        var peekRailHadFocus by remember { mutableStateOf(false) }
                         Row(
                             modifier = Modifier
                                 .fillMaxHeight()
-                                .onFocusChanged { state ->
-                                    if (state.hasFocus) {
-                                        peekRailHadFocus = true
-                                    } else if (peekRailHadFocus) {
-                                        // If focus moves off the overlaid rail for any reason, hide it immediately
-                                        dismissPeekRail()
-                                    }
+                                .focusGroup()
+                                .focusProperties {
+                                    @Suppress("DEPRECATION")
+                                    exit = { FocusRequester.Cancel }
                                 }
                         ) {
                             AvpNavRail(
@@ -434,12 +439,6 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                     onPlayPrevious = viewModel::playPreviousInPlaylist,
                     onJumpToLastChannel = viewModel::jumpToLastChannel,
                     onReportDeadIptvChannel = viewModel::reportDeadIptvChannel,
-                    onSetSharpening = viewModel::setSharpeningLevel,
-                    onSetDebanding = viewModel::setDebandingEnabled,
-                    onSetColorPreset = viewModel::setColorPreset,
-                    onSetDeinterlace = viewModel::setDeinterlaceMode,
-                    onSetAutoFrameRate = viewModel::setAutoFrameRateMatch,
-                    onResetEnhancements = viewModel::resetEnhancements,
                     onExit = viewModel::closePlayer,
                     modifier = if (isPipMode) {
                         Modifier
