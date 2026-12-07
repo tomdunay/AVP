@@ -44,6 +44,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Audiotrack
@@ -766,7 +767,8 @@ fun PlayerScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Touch layer over native VLC surface: tap toggles HUD (or expands PiP), double-tap toggles play/pause
+        // Touch layer over native VLC surface: tap toggles HUD (or expands PiP), double-tap toggles play/pause,
+        // and swiping down with one finger while maximized enters Picture-in-Picture mode
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -792,6 +794,34 @@ fun PlayerScreen(
                             }
                         }
                     )
+                }
+                .pointerInput(isPipMode) {
+                    if (!isPipMode) {
+                        val thresholdPx = 72.dp.toPx()
+                        val topEdgeGuardPx = 36.dp.toPx()
+                        var totalDragY = 0f
+                        var ignoreGesture = false
+                        var triggered = false
+                        detectVerticalDragGestures(
+                            onDragStart = { startOffset ->
+                                totalDragY = 0f
+                                triggered = false
+                                // Ignore drags starting at the very top bezel (Android notification shade)
+                                ignoreGesture = startOffset.y < topEdgeGuardPx ||
+                                    showAudioDialog || showSubtitleDialog || showAudioSyncOverlay
+                            },
+                            onVerticalDrag = { _, dragAmount ->
+                                if (ignoreGesture || triggered) return@detectVerticalDragGestures
+                                totalDragY += dragAmount
+                                if (totalDragY >= thresholdPx) {
+                                    triggered = true
+                                    if (isScrubbing) cancelScrub()
+                                    showControls = false
+                                    onEnterPip()
+                                }
+                            }
+                        )
+                    }
                 }
         )
 
