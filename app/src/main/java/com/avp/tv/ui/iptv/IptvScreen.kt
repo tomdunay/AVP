@@ -832,11 +832,11 @@ private fun CountryChannelList(
         Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
         if (isGridView) {
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 220.dp),
+                columns = GridCells.Fixed(4),
                 state = gridState,
                 contentPadding = PaddingValues(top = 4.dp, bottom = 36.dp, end = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.weight(1f).fillMaxHeight()
             ) {
                 gridItemsIndexed(
@@ -865,13 +865,13 @@ private fun CountryChannelList(
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(112.dp)
+                            .height(102.dp)
                             .then(if (index == restoreIdx) Modifier.focusRequester(restoreFocusRequester) else Modifier)
                     ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalArrangement = Arrangement.SpaceBetween
                         ) {
                             Row(
@@ -882,7 +882,7 @@ private fun CountryChannelList(
                                 ChannelLogoBadge(
                                     logoUrl = channel.logoUrl,
                                     isDead = isDead,
-                                    size = 38.dp
+                                    size = 32.dp
                                 )
                                 Row(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),

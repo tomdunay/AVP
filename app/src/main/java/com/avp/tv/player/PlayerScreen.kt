@@ -3,6 +3,9 @@ package com.avp.tv.player
 import android.app.Activity
 import android.util.LruCache
 import android.view.KeyEvent
+import android.view.SurfaceView
+import android.view.View
+import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
@@ -18,6 +21,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -47,6 +52,7 @@ import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.SkipNext
@@ -113,6 +119,9 @@ import kotlin.math.roundToInt
 fun PlayerScreen(
     session: PlaybackSession,
     settings: AppSettings,
+    isPipMode: Boolean = false,
+    onEnterPip: () -> Unit = {},
+    onExitPip: () -> Unit = {},
     onSaveProgress: (positionMs: Long, durationMs: Long) -> Unit,
     onPlayNext: () -> Boolean,
     onPlayPrevious: () -> Boolean,
@@ -124,7 +133,8 @@ fun PlayerScreen(
     onSetDeinterlace: (DeinterlaceMode) -> Unit,
     onSetAutoFrameRate: (Boolean) -> Unit,
     onResetEnhancements: () -> Unit,
-    onExit: () -> Unit
+    onExit: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
@@ -361,7 +371,9 @@ fun PlayerScreen(
             sidecarSubtitles = session.sidecarSubtitles,
             startPositionMs = session.startPositionMs
         )
-        pingControls(true)
+        if (!isPipMode) {
+            pingControls(true)
+        }
     }
 
     // Auto-hide HUD after 5s of inactivity while playing & not scrubbing
@@ -383,14 +395,16 @@ fun PlayerScreen(
         }
     }
 
-    // Focus management when toggling HUD
-    LaunchedEffect(showControls) {
-        if (showControls) {
-            runCatching { playPauseFocusRequester.requestFocus() }
-        } else {
-            isProgressBarFocused = false
-            runCatching { rootFocusRequester.requestFocus() }
-        }
+    // Focus management when toggling HUD:
+    // Keep focus on root container so NO button is highlighted/selected by default;
+    // pressing Left/Right/Down immediately enters the HUD button row on the very first try!
+    var isRootFocused by remember { mutableStateOf(false) }
+
+    LaunchedEffect(showControls, isPipMode) {
+        if (isPipMode) return@LaunchedEffect
+        isProgressBarFocused = false
+        delay(30)
+        runCatching { rootFocusRequester.requestFocus() }
     }
 
     // Periodically save resume position
@@ -427,7 +441,21 @@ fun PlayerScreen(
         }
     }
 
-    BackHandler {
+    LaunchedEffect(isPipMode) {
+        if (isPipMode) {
+            showControls = false
+            showEnhancePanel = false
+            showAudioSyncOverlay = false
+            showAudioDialog = false
+            showSubtitleDialog = false
+            isScrubbing = false
+        } else {
+            delay(50)
+            runCatching { rootFocusRequester.requestFocus() }
+        }
+    }
+
+    BackHandler(enabled = !isPipMode) {
         when {
             showAudioSyncOverlay -> {
                 showAudioSyncOverlay = false
@@ -476,13 +504,74 @@ fun PlayerScreen(
         (scrubOriginMs.toFloat() / uiState.durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black)
-            .focusRequester(rootFocusRequester)
-            .focusable()
-            .onPreviewKeyEvent { keyEvent ->
+    Column(
+        modifier = modifier
+            .then(
+                if (isPipMode) {
+                    Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF0B0F1A))
+                        .border(BorderStroke(2.dp, AvpColors.Primary), RoundedCornerShape(14.dp))
+                } else {
+                    Modifier
+                        .fillMaxSize()
+                        .background(Color.Black)
+                }
+            )
+    ) {
+        if (isPipMode) {
+            Surface(
+                onClick = onExitPip,
+                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)),
+                colors = ClickableSurfaceDefaults.colors(
+                    containerColor = Color(0xFF131A2C),
+                    focusedContainerColor = AvpColors.Primary,
+                    contentColor = Color.White,
+                    focusedContentColor = Color.White
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PictureInPictureAlt,
+                        contentDescription = "Expand",
+                        tint = AvpColors.Secondary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = session.currentItem.name,
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "Menu ⛶",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = AvpColors.TextSecondary
+                    )
+                }
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .background(Color.Black)
+                .then(
+                    if (!isPipMode) {
+                        Modifier
+                            .focusRequester(rootFocusRequester)
+                            .onFocusChanged { isRootFocused = it.isFocused }
+                            .focusable()
+                            .onPreviewKeyEvent { keyEvent ->
                 val native = keyEvent.nativeKeyEvent
                 val code = native.keyCode
 
@@ -591,6 +680,10 @@ fun PlayerScreen(
                         if (!showControls || isProgressBarFocused || isScrubbing) {
                             if (native.repeatCount == 0) startScrubHold(-1)
                             true
+                        } else if (isRootFocused) {
+                            lastInteractionMs = System.currentTimeMillis()
+                            runCatching { playPauseFocusRequester.requestFocus() }
+                            true
                         } else {
                             lastInteractionMs = System.currentTimeMillis()
                             false
@@ -600,6 +693,38 @@ fun PlayerScreen(
                     KeyEvent.KEYCODE_DPAD_RIGHT -> {
                         if (!showControls || isProgressBarFocused || isScrubbing) {
                             if (native.repeatCount == 0) startScrubHold(+1)
+                            true
+                        } else if (isRootFocused) {
+                            lastInteractionMs = System.currentTimeMillis()
+                            runCatching { playPauseFocusRequester.requestFocus() }
+                            true
+                        } else {
+                            lastInteractionMs = System.currentTimeMillis()
+                            false
+                        }
+                    }
+
+                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        if (!showControls) {
+                            pingControls(true)
+                            true
+                        } else if (isRootFocused) {
+                            lastInteractionMs = System.currentTimeMillis()
+                            runCatching { playPauseFocusRequester.requestFocus() }
+                            true
+                        } else {
+                            lastInteractionMs = System.currentTimeMillis()
+                            false
+                        }
+                    }
+
+                    KeyEvent.KEYCODE_DPAD_UP -> {
+                        if (!showControls) {
+                            pingControls(true)
+                            true
+                        } else if (isRootFocused) {
+                            lastInteractionMs = System.currentTimeMillis()
+                            runCatching { progressBarFocusRequester.requestFocus() }
                             true
                         } else {
                             lastInteractionMs = System.currentTimeMillis()
@@ -624,7 +749,7 @@ fun PlayerScreen(
                                 pingControls(true)
                             }
                             true
-                        } else if (isProgressBarFocused) {
+                        } else if (isProgressBarFocused || isRootFocused) {
                             if (native.repeatCount == 0) {
                                 consumedCenterDown = true
                                 controller.togglePlayPause()
@@ -637,30 +762,14 @@ fun PlayerScreen(
                         }
                     }
 
-                    KeyEvent.KEYCODE_DPAD_UP -> {
-                        if (!showControls) {
-                            pingControls(true)
-                            true
-                        } else {
-                            lastInteractionMs = System.currentTimeMillis()
-                            false
-                        }
-                    }
-
-                    KeyEvent.KEYCODE_DPAD_DOWN -> {
-                        if (!showControls) {
-                            pingControls(true)
-                            true
-                        } else {
-                            lastInteractionMs = System.currentTimeMillis()
-                            false
-                        }
-                    }
-
                     else -> false
                 }
             }
-    ) {
+                    } else {
+                        Modifier
+                    }
+                )
+        ) {
         // Native Hardware-Accelerated LibVLC Video Surface (VLCVideoLayout)
         AndroidView(
             factory = { ctx ->
@@ -668,6 +777,9 @@ fun PlayerScreen(
                     keepScreenOn = true
                     controller.attachView(this)
                 }
+            },
+            update = { layout ->
+                applySurfaceOverlayMode(layout, isPipMode)
             },
             onRelease = { controller.detachView() },
             modifier = Modifier.fillMaxSize()
@@ -712,8 +824,8 @@ fun PlayerScreen(
         }
 
         // --- Compact Scrub-Only Overlay (when HUD is hidden & user presses Left/Right) ---
-        AnimatedVisibility(
-            visible = !showControls && isScrubbing,
+        androidx.compose.animation.AnimatedVisibility(
+            visible = !isPipMode && !showControls && isScrubbing,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter)
@@ -745,8 +857,8 @@ fun PlayerScreen(
         }
 
         // --- Full TV On-Screen Display (HUD) ---
-        AnimatedVisibility(
-            visible = showControls,
+        androidx.compose.animation.AnimatedVisibility(
+            visible = !isPipMode && showControls,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize()
@@ -893,7 +1005,15 @@ fun PlayerScreen(
                             }
                         }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Spacer(Modifier.width(12.dp))
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .weight(1f)
+                                .horizontalScroll(rememberScrollState())
+                        ) {
                             if (session.isIptv && session.previousChannelItem != null) {
                                 HudPillButton(
                                     icon = Icons.Rounded.History,
@@ -904,6 +1024,14 @@ fun PlayerScreen(
                                     }
                                 )
                             }
+                            HudPillButton(
+                                icon = Icons.Rounded.PictureInPictureAlt,
+                                label = "PiP",
+                                onClick = {
+                                    showControls = false
+                                    onEnterPip()
+                                }
+                            )
                             val activeEnhCount = settings.activeEnhancementCount
                             HudPillButton(
                                 icon = Icons.Rounded.AutoFixHigh,
@@ -960,8 +1088,8 @@ fun PlayerScreen(
             }
         }
         // Live Translucent Audio Sync Overlay (Left = negative ms, Right = positive ms, Back to close)
-        AnimatedVisibility(
-            visible = showAudioSyncOverlay,
+        androidx.compose.animation.AnimatedVisibility(
+            visible = !isPipMode && showAudioSyncOverlay,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
@@ -988,7 +1116,8 @@ fun PlayerScreen(
         val remainingMs = if (uiState.durationMs > 60_000L && uiState.positionMs > 0L) {
             (uiState.durationMs - uiState.positionMs).coerceAtLeast(0L)
         } else -1L
-        val showUpNextCard = nextVideo != null &&
+        val showUpNextCard = !isPipMode &&
+            nextVideo != null &&
             remainingMs in 1_000L..30_000L &&
             !upNextDismissed &&
             !showControls &&
@@ -996,7 +1125,7 @@ fun PlayerScreen(
             !showEnhancePanel &&
             !showAudioSyncOverlay
 
-        AnimatedVisibility(
+        androidx.compose.animation.AnimatedVisibility(
             visible = showUpNextCard,
             enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
             exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
@@ -1015,8 +1144,8 @@ fun PlayerScreen(
         }
 
         // Live Translucent Video Enhancements Side Panel (lets you watch video while toggling!)
-        AnimatedVisibility(
-            visible = showEnhancePanel,
+        androidx.compose.animation.AnimatedVisibility(
+            visible = !isPipMode && showEnhancePanel,
             enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
             exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
             modifier = Modifier.align(Alignment.CenterEnd)
@@ -1046,9 +1175,10 @@ fun PlayerScreen(
                 }
             )
         }
+        }
     }
 
-    if (showAudioDialog) {
+    if (!isPipMode && showAudioDialog) {
         AudioSettingsDialog(
             tracks = uiState.audioTracks,
             selectedId = uiState.selectedAudioTrackId,
@@ -1068,7 +1198,7 @@ fun PlayerScreen(
         )
     }
 
-    if (showSubtitleDialog) {
+    if (!isPipMode && showSubtitleDialog) {
         TrackPickerDialog(
             title = "Subtitles",
             tracks = uiState.subtitleTracks,
@@ -1347,15 +1477,21 @@ private fun HudPillButton(
         ),
         border = ClickableSurfaceDefaults.border(
             focusedBorder = Border(BorderStroke(1.5.dp, Color.White.copy(alpha = 0.7f)))
-        )
+        ),
+        modifier = Modifier.height(40.dp)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
-            Text(label, style = MaterialTheme.typography.labelLarge)
+            Icon(icon, contentDescription = null, modifier = Modifier.size(17.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                softWrap = false
+            )
         }
     }
 }
@@ -1870,6 +2006,17 @@ private fun UpNextCornerCard(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
                 )
             }
+        }
+    }
+}
+
+private fun applySurfaceOverlayMode(view: View, mediaOverlay: Boolean) {
+    if (view is SurfaceView) {
+        view.setZOrderMediaOverlay(mediaOverlay)
+        view.setZOrderOnTop(false)
+    } else if (view is ViewGroup) {
+        for (i in 0 until view.childCount) {
+            applySurfaceOverlayMode(view.getChildAt(i), mediaOverlay)
         }
     }
 }

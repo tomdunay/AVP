@@ -182,6 +182,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _playbackSession = MutableStateFlow<PlaybackSession?>(null)
     val playbackSession: StateFlow<PlaybackSession?> = _playbackSession.asStateFlow()
 
+    private val _isPipMode = MutableStateFlow(false)
+    val isPipMode: StateFlow<Boolean> = _isPipMode.asStateFlow()
+
     private val _settingsLoaded = MutableStateFlow(false)
     val settingsLoaded: StateFlow<Boolean> = _settingsLoaded.asStateFlow()
 
@@ -1336,7 +1339,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun enterPipMode() {
+        if (_playbackSession.value != null) {
+            _isPipMode.value = true
+        }
+    }
+
+    fun exitPipMode() {
+        _isPipMode.value = false
+    }
+
     fun closePlayer() {
+        _isPipMode.value = false
         _playbackSession.value = null
         scheduleBackgroundSync()
     }

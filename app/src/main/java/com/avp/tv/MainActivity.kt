@@ -1,6 +1,7 @@
 package com.avp.tv
 
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
@@ -28,10 +29,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Lan
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.PlayCircleFilled
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
@@ -51,6 +54,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -111,6 +115,7 @@ private fun AvpRootApp(viewModel: MainViewModel) {
     val browserState by viewModel.browserState.collectAsState()
     val iptvState by viewModel.iptvState.collectAsState()
     val playbackSession by viewModel.playbackSession.collectAsState()
+    val isPipMode by viewModel.isPipMode.collectAsState()
     val toastMessage by viewModel.toastMessage.collectAsState()
     val isSyncing by viewModel.isSyncing.collectAsState()
     val syncStatusText by viewModel.syncStatusText.collectAsState()
@@ -126,6 +131,19 @@ private fun AvpRootApp(viewModel: MainViewModel) {
         modifier = Modifier
             .fillMaxSize()
             .background(AvpColors.AmbientBackdrop)
+            .onPreviewKeyEvent { keyEvent ->
+                val native = keyEvent.nativeKeyEvent
+                if (isPipMode && playbackSession != null &&
+                    native.action == KeyEvent.ACTION_DOWN &&
+                    native.repeatCount == 0 &&
+                    native.keyCode == KeyEvent.KEYCODE_MENU
+                ) {
+                    viewModel.exitPipMode()
+                    true
+                } else {
+                    false
+                }
+            }
     ) {
         if (!settingsLoaded) {
             // Brief blank obsidian backdrop while DataStore loads lock state (<15ms)
@@ -133,153 +151,176 @@ private fun AvpRootApp(viewModel: MainViewModel) {
             PasswordLockScreen(
                 onUnlockAttempt = viewModel::tryUnlockApp
             )
-        } else if (playbackSession != null) {
-            PlayerScreen(
-                session = playbackSession!!,
-                settings = settings,
-                onSaveProgress = viewModel::saveWatchProgress,
-                onPlayNext = viewModel::playNextInPlaylist,
-                onPlayPrevious = viewModel::playPreviousInPlaylist,
-                onJumpToLastChannel = viewModel::jumpToLastChannel,
-                onReportDeadIptvChannel = viewModel::reportDeadIptvChannel,
-                onSetSharpening = viewModel::setSharpeningLevel,
-                onSetDebanding = viewModel::setDebandingEnabled,
-                onSetColorPreset = viewModel::setColorPreset,
-                onSetDeinterlace = viewModel::setDeinterlaceMode,
-                onSetAutoFrameRate = viewModel::setAutoFrameRateMatch,
-                onResetEnhancements = viewModel::resetEnhancements,
-                onExit = viewModel::closePlayer
-            )
         } else {
-            Row(modifier = Modifier.fillMaxSize()) {
-                // Sleek Left Navigation Rail
-                AvpNavRail(
-                    selected = selectedSection,
-                    onSelect = viewModel::selectSection
-                )
+            val activeSession = playbackSession
+            val showMainApp = activeSession == null || isPipMode
 
-                // Vertical hairline divider
-                Box(
-                    modifier = Modifier
-                        .width(1.dp)
-                        .fillMaxHeight()
-                        .background(AvpColors.Divider)
-                )
+            if (showMainApp) {
+                Row(modifier = Modifier.fillMaxSize()) {
+                    // Sleek Left Navigation Rail (with Now Playing PiP controls when active)
+                    AvpNavRail(
+                        selected = selectedSection,
+                        pipTitle = if (isPipMode && activeSession != null) activeSession.currentItem.name else null,
+                        onExpandPip = viewModel::exitPipMode,
+                        onClosePip = viewModel::closePlayer,
+                        onSelect = viewModel::selectSection
+                    )
 
-                // Active Content Pane with snappy 120ms crossfade
-                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    val activePaneKey = if (browserState.server != null) "BROWSER" else selectedSection.name
-                    Crossfade(
-                        targetState = activePaneKey,
-                        animationSpec = tween(durationMillis = 120),
-                        label = "paneTransition"
-                    ) { pane ->
-                        if (pane == "BROWSER" && browserState.server != null) {
-                            FileBrowserScreen(
-                                state = browserState,
-                                favoriteUris = favoriteUris,
-                                watchHistoryMap = watchHistoryMap,
-                                showAlphabetOverlay = settings.showAlphabetOverlay,
-                                onNavigateUp = { viewModel.navigateUp() },
-                                onNavigateToBreadcrumb = viewModel::navigateToBreadcrumb,
-                                onOpenDirectory = viewModel::openDirectory,
-                                onPlayVideo = viewModel::playVideoFromBrowser,
-                                onTogglePinCurrentFolder = viewModel::togglePinCurrentFolder,
-                                onToggleFavoriteItem = viewModel::toggleFavoriteItem,
-                                onMarkWatched = viewModel::markItemWatched,
-                                onDeleteItem = viewModel::deleteNetworkItem,
-                                onCycleSortOrder = viewModel::cycleSortOrder,
-                                onToggleViewMode = viewModel::toggleViewMode,
-                                onRefresh = viewModel::refreshCurrentDirectory,
-                                onSearchQueryChange = viewModel::updateSearchQuery
-                            )
-                        } else {
-                            when (selectedSection) {
-                                NavSection.FAVORITES -> FavoritesScreen(
-                                    favorites = favorites,
-                                    onOpenFavorite = viewModel::openFavorite,
-                                    onRenameFavorite = viewModel::renameFavorite,
-                                    onRemoveFavorite = viewModel::removeFavorite
-                                )
+                    // Vertical hairline divider
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .fillMaxHeight()
+                            .background(AvpColors.Divider)
+                    )
 
-                                NavSection.NETWORK -> NetworkScreen(
-                                    servers = servers,
-                                    discoveredDevices = discoveredDevices,
-                                    isScanning = isScanningLan,
-                                    onOpenServer = { viewModel.openServer(it) },
-                                    onOpenDiscoveredDevice = viewModel::openDiscoveredDevice,
-                                    onSaveServer = { viewModel.saveServer(it) },
-                                    onDeleteServer = viewModel::deleteServer,
-                                    onTestConnection = viewModel::testServerConnection,
-                                    onStartScan = viewModel::startLanDiscovery,
-                                    onPlayDirectUrl = viewModel::playDirectUrl
-                                )
-
-                                NavSection.RECENT -> ContinueWatchingScreen(
-                                    history = watchHistory,
-                                    onResume = viewModel::playFromHistory,
-                                    onOpenFolder = viewModel::openFolderFromHistory,
-                                    onDeleteItem = viewModel::deleteFromHistory,
-                                    onClearHistory = viewModel::clearWatchHistory
-                                )
-
-                                NavSection.IPTV -> IptvScreen(
-                                    state = iptvState,
+                    // Active Content Pane with snappy 120ms crossfade
+                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        val activePaneKey = if (browserState.server != null) "BROWSER" else selectedSection.name
+                        Crossfade(
+                            targetState = activePaneKey,
+                            animationSpec = tween(durationMillis = 120),
+                            label = "paneTransition"
+                        ) { pane ->
+                            if (pane == "BROWSER" && browserState.server != null) {
+                                FileBrowserScreen(
+                                    state = browserState,
                                     favoriteUris = favoriteUris,
-                                    pinnedCountries = settings.pinnedIptvCountries,
-                                    pinnedChannels = settings.pinnedIptvChannels,
-                                    hiddenChannels = settings.hiddenIptvChannels,
-                                    channelGridView = settings.iptvChannelGridView,
-                                    onToggleChannelGridView = { viewModel.setIptvChannelGridView(!settings.iptvChannelGridView) },
-                                    onSelectCountry = viewModel::selectIptvCountry,
-                                    onPlayChannel = viewModel::playIptvChannel,
-                                    onToggleFavoriteChannel = viewModel::toggleFavoriteIptvChannel,
-                                    onToggleFavoriteCountry = viewModel::toggleFavoriteIptvCountry,
-                                    onTogglePinCountryToTop = viewModel::togglePinIptvCountryToTop,
-                                    onTogglePinChannelToTop = viewModel::togglePinIptvChannelToTop,
-                                    onToggleHideChannel = viewModel::toggleHideIptvChannel,
-                                    onToggleShowHiddenChannels = viewModel::toggleShowHiddenIptvChannels,
-                                    onUnhideAllChannels = viewModel::unhideAllIptvChannels,
-                                    onCheckCountryStreams = viewModel::checkActiveCountryStreams,
-                                    onHideOfflineChannels = viewModel::hideOfflineChannelsInActiveCountry,
-                                    onSelectCategory = viewModel::selectIptvCategory,
-                                    onUpdateSearch = viewModel::updateIptvSearch,
-                                    onRefresh = { viewModel.loadIptv(forceRefresh = true) },
-                                    onAddCustomM3uUrl = viewModel::addCustomIptvUrl
+                                    watchHistoryMap = watchHistoryMap,
+                                    showAlphabetOverlay = settings.showAlphabetOverlay,
+                                    onNavigateUp = { viewModel.navigateUp() },
+                                    onNavigateToBreadcrumb = viewModel::navigateToBreadcrumb,
+                                    onOpenDirectory = viewModel::openDirectory,
+                                    onPlayVideo = viewModel::playVideoFromBrowser,
+                                    onTogglePinCurrentFolder = viewModel::togglePinCurrentFolder,
+                                    onToggleFavoriteItem = viewModel::toggleFavoriteItem,
+                                    onMarkWatched = viewModel::markItemWatched,
+                                    onDeleteItem = viewModel::deleteNetworkItem,
+                                    onCycleSortOrder = viewModel::cycleSortOrder,
+                                    onToggleViewMode = viewModel::toggleViewMode,
+                                    onRefresh = viewModel::refreshCurrentDirectory,
+                                    onSearchQueryChange = viewModel::updateSearchQuery
                                 )
+                            } else {
+                                when (selectedSection) {
+                                    NavSection.FAVORITES -> FavoritesScreen(
+                                        favorites = favorites,
+                                        onOpenFavorite = viewModel::openFavorite,
+                                        onRenameFavorite = viewModel::renameFavorite,
+                                        onRemoveFavorite = viewModel::removeFavorite
+                                    )
 
-                                NavSection.SETTINGS -> SettingsScreen(
-                                    settings = settings,
-                                    servers = servers,
-                                    discoveredDevices = discoveredDevices,
-                                    isSyncing = isSyncing,
-                                    syncStatusText = syncStatusText,
-                                    onBrowseSyncFolders = viewModel::browseSyncSubfolders,
-                                    onSelectSyncFolder = viewModel::selectSyncFolder,
-                                    onSetHwDecoding = viewModel::setHwDecodingMode,
-                                    onSetNetworkCache = viewModel::setNetworkCacheMs,
-                                    onSetIptvBuffer = viewModel::setIptvBufferMs,
-                                    onSetAudioPassthrough = viewModel::setAudioPassthrough,
-                                    onSetSkipInterval = viewModel::setSkipIntervalSeconds,
-                                    onSetResumeMode = viewModel::setResumeMode,
-                                    onSetAutoPlayNext = viewModel::setAutoPlayNext,
-                                    onSetDefaultViewMode = viewModel::setDefaultViewMode,
-                                    onSetDefaultSortOrder = viewModel::setDefaultSortOrder,
-                                    onSetShowHiddenFiles = viewModel::setShowHiddenFiles,
-                                    onSetShowAlphabetOverlay = viewModel::setShowAlphabetOverlay,
-                                    onSetPasswordProtectEnabled = viewModel::setPasswordProtectEnabled,
-                                    onSetAppPassword = viewModel::setAppPassword,
-                                    onSetSyncEnabled = viewModel::setSyncEnabled,
-                                    onSetSyncTarget = viewModel::setSyncTarget,
-                                    onSyncNow = { viewModel.syncNow(silent = false) },
-                                    onSetNetflixButtonLaunchAvp = viewModel::setNetflixButtonLaunchAvp,
-                                    onClearCache = viewModel::clearDirectoryCache,
-                                    onClearHistory = viewModel::clearWatchHistory
-                                )
+                                    NavSection.NETWORK -> NetworkScreen(
+                                        servers = servers,
+                                        discoveredDevices = discoveredDevices,
+                                        isScanning = isScanningLan,
+                                        onOpenServer = { viewModel.openServer(it) },
+                                        onOpenDiscoveredDevice = viewModel::openDiscoveredDevice,
+                                        onSaveServer = { viewModel.saveServer(it) },
+                                        onDeleteServer = viewModel::deleteServer,
+                                        onTestConnection = viewModel::testServerConnection,
+                                        onStartScan = viewModel::startLanDiscovery,
+                                        onPlayDirectUrl = viewModel::playDirectUrl
+                                    )
+
+                                    NavSection.RECENT -> ContinueWatchingScreen(
+                                        history = watchHistory,
+                                        onResume = viewModel::playFromHistory,
+                                        onOpenFolder = viewModel::openFolderFromHistory,
+                                        onDeleteItem = viewModel::deleteFromHistory,
+                                        onClearHistory = viewModel::clearWatchHistory
+                                    )
+
+                                    NavSection.IPTV -> IptvScreen(
+                                        state = iptvState,
+                                        favoriteUris = favoriteUris,
+                                        pinnedCountries = settings.pinnedIptvCountries,
+                                        pinnedChannels = settings.pinnedIptvChannels,
+                                        hiddenChannels = settings.hiddenIptvChannels,
+                                        channelGridView = settings.iptvChannelGridView,
+                                        onToggleChannelGridView = { viewModel.setIptvChannelGridView(!settings.iptvChannelGridView) },
+                                        onSelectCountry = viewModel::selectIptvCountry,
+                                        onPlayChannel = viewModel::playIptvChannel,
+                                        onToggleFavoriteChannel = viewModel::toggleFavoriteIptvChannel,
+                                        onToggleFavoriteCountry = viewModel::toggleFavoriteIptvCountry,
+                                        onTogglePinCountryToTop = viewModel::togglePinIptvCountryToTop,
+                                        onTogglePinChannelToTop = viewModel::togglePinIptvChannelToTop,
+                                        onToggleHideChannel = viewModel::toggleHideIptvChannel,
+                                        onToggleShowHiddenChannels = viewModel::toggleShowHiddenIptvChannels,
+                                        onUnhideAllChannels = viewModel::unhideAllIptvChannels,
+                                        onCheckCountryStreams = viewModel::checkActiveCountryStreams,
+                                        onHideOfflineChannels = viewModel::hideOfflineChannelsInActiveCountry,
+                                        onSelectCategory = viewModel::selectIptvCategory,
+                                        onUpdateSearch = viewModel::updateIptvSearch,
+                                        onRefresh = { viewModel.loadIptv(forceRefresh = true) },
+                                        onAddCustomM3uUrl = viewModel::addCustomIptvUrl
+                                    )
+
+                                    NavSection.SETTINGS -> SettingsScreen(
+                                        settings = settings,
+                                        servers = servers,
+                                        discoveredDevices = discoveredDevices,
+                                        isSyncing = isSyncing,
+                                        syncStatusText = syncStatusText,
+                                        onBrowseSyncFolders = viewModel::browseSyncSubfolders,
+                                        onSelectSyncFolder = viewModel::selectSyncFolder,
+                                        onSetHwDecoding = viewModel::setHwDecodingMode,
+                                        onSetNetworkCache = viewModel::setNetworkCacheMs,
+                                        onSetIptvBuffer = viewModel::setIptvBufferMs,
+                                        onSetAudioPassthrough = viewModel::setAudioPassthrough,
+                                        onSetSkipInterval = viewModel::setSkipIntervalSeconds,
+                                        onSetResumeMode = viewModel::setResumeMode,
+                                        onSetAutoPlayNext = viewModel::setAutoPlayNext,
+                                        onSetDefaultViewMode = viewModel::setDefaultViewMode,
+                                        onSetDefaultSortOrder = viewModel::setDefaultSortOrder,
+                                        onSetShowHiddenFiles = viewModel::setShowHiddenFiles,
+                                        onSetShowAlphabetOverlay = viewModel::setShowAlphabetOverlay,
+                                        onSetPasswordProtectEnabled = viewModel::setPasswordProtectEnabled,
+                                        onSetAppPassword = viewModel::setAppPassword,
+                                        onSetSyncEnabled = viewModel::setSyncEnabled,
+                                        onSetSyncTarget = viewModel::setSyncTarget,
+                                        onSyncNow = { viewModel.syncNow(silent = false) },
+                                        onSetNetflixButtonLaunchAvp = viewModel::setNetflixButtonLaunchAvp,
+                                        onClearCache = viewModel::clearDirectoryCache,
+                                        onClearHistory = viewModel::clearWatchHistory
+                                    )
+                                }
                             }
                         }
                     }
                 }
+            }
+
+            // Always kept in the same composition slot so shrinking/expanding PiP NEVER restarts VLC!
+            if (activeSession != null) {
+                PlayerScreen(
+                    session = activeSession,
+                    settings = settings,
+                    isPipMode = isPipMode,
+                    onEnterPip = viewModel::enterPipMode,
+                    onExitPip = viewModel::exitPipMode,
+                    onSaveProgress = viewModel::saveWatchProgress,
+                    onPlayNext = viewModel::playNextInPlaylist,
+                    onPlayPrevious = viewModel::playPreviousInPlaylist,
+                    onJumpToLastChannel = viewModel::jumpToLastChannel,
+                    onReportDeadIptvChannel = viewModel::reportDeadIptvChannel,
+                    onSetSharpening = viewModel::setSharpeningLevel,
+                    onSetDebanding = viewModel::setDebandingEnabled,
+                    onSetColorPreset = viewModel::setColorPreset,
+                    onSetDeinterlace = viewModel::setDeinterlaceMode,
+                    onSetAutoFrameRate = viewModel::setAutoFrameRateMatch,
+                    onResetEnhancements = viewModel::resetEnhancements,
+                    onExit = viewModel::closePlayer,
+                    modifier = if (isPipMode) {
+                        Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 24.dp, bottom = 24.dp)
+                            .width(320.dp)
+                            .height(206.dp)
+                    } else {
+                        Modifier.fillMaxSize()
+                    }
+                )
             }
         }
 
@@ -416,6 +457,9 @@ private fun PasswordLockScreen(
 @Composable
 private fun AvpNavRail(
     selected: NavSection,
+    pipTitle: String?,
+    onExpandPip: () -> Unit,
+    onClosePip: () -> Unit,
     onSelect: (NavSection) -> Unit
 ) {
     var railHasFocus by remember { mutableStateOf(false) }
@@ -495,6 +539,75 @@ private fun AvpNavRail(
         )
 
         Spacer(Modifier.weight(1f))
+
+        if (pipTitle != null) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(AvpColors.Primary.copy(alpha = 0.16f))
+                    .border(1.dp, AvpColors.Primary.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "NOW PLAYING",
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = AvpColors.Secondary,
+                    letterSpacing = 0.8.sp
+                )
+                Text(
+                    text = pipTitle,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Surface(
+                        onClick = onExpandPip,
+                        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
+                        colors = ClickableSurfaceDefaults.colors(
+                            containerColor = AvpColors.Primary,
+                            focusedContainerColor = AvpColors.PrimaryGlow,
+                            contentColor = Color.White,
+                            focusedContentColor = Color.White
+                        ),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.OpenInFull, contentDescription = "Expand", modifier = Modifier.size(13.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Full", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Surface(
+                        onClick = onClosePip,
+                        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
+                        colors = ClickableSurfaceDefaults.colors(
+                            containerColor = AvpColors.SurfaceElevated,
+                            focusedContainerColor = AvpColors.Danger,
+                            contentColor = AvpColors.TextSecondary,
+                            focusedContentColor = Color.White
+                        )
+                    ) {
+                        Box(modifier = Modifier.padding(6.dp), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Close PiP", modifier = Modifier.size(14.dp))
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+        }
 
         NavRailItem(
             icon = Icons.Rounded.Settings,
