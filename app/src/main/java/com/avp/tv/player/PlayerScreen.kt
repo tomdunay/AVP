@@ -42,6 +42,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.ChevronLeft
@@ -80,6 +83,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -94,7 +98,7 @@ import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Surface
+import com.avp.tv.ui.theme.Surface
 import androidx.tv.material3.Text
 import com.avp.tv.data.model.FileFormatUtils
 import com.avp.tv.data.prefs.AppSettings
@@ -762,6 +766,35 @@ fun PlayerScreen(
             modifier = Modifier.fillMaxSize()
         )
 
+        // Touch layer over native VLC surface: tap toggles HUD (or expands PiP), double-tap toggles play/pause
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(isPipMode) {
+                    detectTapGestures(
+                        onTap = {
+                            if (isPipMode) {
+                                onExitPip()
+                            } else if (showAudioSyncOverlay) {
+                                showAudioSyncOverlay = false
+                            } else if (isScrubbing) {
+                                confirmScrubAndPlay()
+                            } else if (showControls) {
+                                showControls = false
+                            } else {
+                                pingControls(true)
+                            }
+                        },
+                        onDoubleTap = {
+                            if (!isPipMode && !showAudioSyncOverlay) {
+                                controller.togglePlayPause()
+                                pingControls(true)
+                            }
+                        }
+                    )
+                }
+        )
+
         // Buffering / Reconnecting indicator (hidden while scrubbing so paused frames stay crystal clear)
         if (uiState.isBuffering && uiState.errorMessage == null && !isScrubbing) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -856,9 +889,28 @@ fun PlayerScreen(
                             )
                         )
                         .padding(horizontal = 36.dp, vertical = 24.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    // Touch-friendly Back button (non-focusable so TV D-pad navigation stays unchanged)
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.14f))
+                            .pointerInput(Unit) {
+                                detectTapGestures { onExit() }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back",
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = session.currentItem.name,
@@ -912,6 +964,13 @@ fun PlayerScreen(
                         speedTier = scrubSpeedTier,
                         thumbnail = previewThumb,
                         focusable = true,
+                        onSeekToFraction = { fraction ->
+                            if (uiState.durationMs > 0L) {
+                                val targetMs = (fraction.coerceIn(0f, 1f) * uiState.durationMs).toLong()
+                                controller.seekTo(targetMs)
+                                lastInteractionMs = System.currentTimeMillis()
+                            }
+                        },
                         modifier = Modifier
                             .focusRequester(progressBarFocusRequester)
                             .onFocusChanged { isProgressBarFocused = it.isFocused }
@@ -1159,6 +1218,7 @@ private fun InteractiveScrubBar(
     speedTier: Int,
     thumbnail: ImageBitmap?,
     focusable: Boolean,
+    onSeekToFraction: ((Float) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val barHeight by animateDpAsState(
@@ -1305,11 +1365,33 @@ private fun InteractiveScrubBar(
 
         Spacer(Modifier.height(8.dp))
 
-        // Smooth scrub track with origin marker + glowing thumb
+        // Smooth scrub track with origin marker + glowing thumb (tap or drag to seek on tablets)
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(24.dp),
+                .height(28.dp)
+                .then(
+                    if (onSeekToFraction != null && durationMs > 0L) {
+                        Modifier
+                            .pointerInput(durationMs, onSeekToFraction) {
+                                detectTapGestures { offset ->
+                                    if (size.width > 0) {
+                                        onSeekToFraction((offset.x / size.width.toFloat()).coerceIn(0f, 1f))
+                                    }
+                                }
+                            }
+                            .pointerInput(durationMs, onSeekToFraction) {
+                                detectHorizontalDragGestures { change, _ ->
+                                    change.consume()
+                                    if (size.width > 0) {
+                                        onSeekToFraction((change.position.x / size.width.toFloat()).coerceIn(0f, 1f))
+                                    }
+                                }
+                            }
+                    } else {
+                        Modifier
+                    }
+                ),
             contentAlignment = Alignment.CenterStart
         ) {
             val trackWidthPx = constraints.maxWidth.toFloat()

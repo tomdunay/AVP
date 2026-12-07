@@ -42,6 +42,8 @@ import androidx.compose.material.icons.rounded.Lan
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.PlayCircleFilled
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
@@ -69,6 +71,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -78,7 +81,7 @@ import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Surface
+import com.avp.tv.ui.theme.Surface
 import androidx.tv.material3.Text
 import com.avp.tv.player.PlayerScreen
 import com.avp.tv.ui.MainViewModel
@@ -378,6 +381,47 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                             }
                         }
                     }
+                    }
+
+                    // Subtle touch-only menu button when left nav rail is hidden (non-focusable so TV D-pad is unaffected)
+                    if (isNavRailHidden && !isNavRailPeeking) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(start = 10.dp, top = 10.dp)
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(AvpColors.SurfaceElevated.copy(alpha = 0.82f))
+                                .border(1.dp, AvpColors.Divider, RoundedCornerShape(10.dp))
+                                .pointerInput(Unit) {
+                                    detectTapGestures { isNavRailPeeking = true }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Menu,
+                                contentDescription = "Open Menu",
+                                tint = AvpColors.TextPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+
+                    // Tap-outside scrim to dismiss the overlaid menu on tablets (non-focusable so TV D-pad is unaffected)
+                    AnimatedVisibility(
+                        visible = isNavRailHidden && isNavRailPeeking,
+                        enter = fadeIn(tween(140)),
+                        exit = fadeOut(tween(140)),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.42f))
+                                .pointerInput(Unit) {
+                                    detectTapGestures { dismissPeekRail() }
+                                }
+                        )
                     }
 
                     // Sliding overlay Left Navigation Rail when hidden and user pressed Left to peek

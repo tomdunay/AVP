@@ -42,7 +42,7 @@ import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Surface
+import com.avp.tv.ui.theme.Surface
 import androidx.tv.material3.Text
 import com.avp.tv.data.db.FavoriteEntity
 import com.avp.tv.ui.theme.AvpColors
