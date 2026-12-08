@@ -95,6 +95,8 @@ import com.avp.tv.ui.settings.SettingsScreen
 import com.avp.tv.ui.theme.AvpColors
 import com.avp.tv.ui.theme.AvpTheme
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 class MainActivity : ComponentActivity() {
 
@@ -120,23 +122,14 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun AvpRootApp(viewModel: MainViewModel) {
     val selectedSection by viewModel.selectedSection.collectAsState()
-    val servers by viewModel.servers.collectAsState()
-    val favorites by viewModel.favorites.collectAsState()
-    val favoriteUris by viewModel.favoriteUris.collectAsState()
-    val watchHistory by viewModel.watchHistory.collectAsState()
-    val watchHistoryMap by viewModel.watchHistoryMap.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val settingsLoaded by viewModel.settingsLoaded.collectAsState()
     val isAppUnlocked by viewModel.isAppUnlocked.collectAsState()
-    val discoveredDevices by viewModel.discoveredDevices.collectAsState()
-    val isScanningLan by viewModel.isScanningLan.collectAsState()
-    val browserState by viewModel.browserState.collectAsState()
-    val iptvState by viewModel.iptvState.collectAsState()
     val playbackSession by viewModel.playbackSession.collectAsState()
     val isPipMode by viewModel.isPipMode.collectAsState()
-    val toastMessage by viewModel.toastMessage.collectAsState()
-    val isSyncing by viewModel.isSyncing.collectAsState()
-    val syncStatusText by viewModel.syncStatusText.collectAsState()
+    val isBrowserOpen by remember(viewModel) {
+        viewModel.browserState.map { it.server != null }.distinctUntilChanged()
+    }.collectAsState(initial = false)
 
     val isNavRailHidden = settings.navRailHidden
     var isNavRailPeeking by remember { mutableStateOf(false) }
@@ -148,13 +141,6 @@ private fun AvpRootApp(viewModel: MainViewModel) {
         if (isNavRailPeeking) {
             lastPeekDismissMs = System.currentTimeMillis()
             isNavRailPeeking = false
-        }
-    }
-
-    LaunchedEffect(toastMessage) {
-        if (toastMessage != null) {
-            delay(2600)
-            viewModel.clearToast()
         }
     }
 
@@ -262,13 +248,16 @@ private fun AvpRootApp(viewModel: MainViewModel) {
 
                         // Active Content Pane (maximizes to 100% width when menu bar is hidden!)
                         Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                        val activePaneKey = if (browserState.server != null) "BROWSER" else selectedSection.name
+                        val activePaneKey = if (isBrowserOpen) "BROWSER" else selectedSection.name
                         Crossfade(
                             targetState = activePaneKey,
                             animationSpec = tween(durationMillis = 120),
                             label = "paneTransition"
                         ) { pane ->
-                            if (pane == "BROWSER" && browserState.server != null) {
+                            if (pane == "BROWSER" && isBrowserOpen) {
+                                val browserState by viewModel.browserState.collectAsState()
+                                val favoriteUris by viewModel.favoriteUris.collectAsState()
+                                val watchHistoryMap by viewModel.watchHistoryMap.collectAsState()
                                 FileBrowserScreen(
                                     state = browserState,
                                     favoriteUris = favoriteUris,
@@ -290,95 +279,116 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                             } else {
                                 val targetSection = NavSection.entries.firstOrNull { it.name == pane } ?: selectedSection
                                 when (targetSection) {
-                                    NavSection.FAVORITES -> FavoritesScreen(
-                                        favorites = favorites,
-                                        onOpenFavorite = viewModel::openFavorite,
-                                        onRenameFavorite = viewModel::renameFavorite,
-                                        onRemoveFavorite = viewModel::removeFavorite
-                                    )
+                                    NavSection.FAVORITES -> {
+                                        val favorites by viewModel.favorites.collectAsState()
+                                        FavoritesScreen(
+                                            favorites = favorites,
+                                            onOpenFavorite = viewModel::openFavorite,
+                                            onRenameFavorite = viewModel::renameFavorite,
+                                            onRemoveFavorite = viewModel::removeFavorite
+                                        )
+                                    }
 
-                                    NavSection.NETWORK -> NetworkScreen(
-                                        servers = servers,
-                                        discoveredDevices = discoveredDevices,
-                                        isScanning = isScanningLan,
-                                        onOpenServer = { viewModel.openServer(it) },
-                                        onOpenDiscoveredDevice = viewModel::openDiscoveredDevice,
-                                        onSaveServer = { viewModel.saveServer(it) },
-                                        onDeleteServer = viewModel::deleteServer,
-                                        onTestConnection = viewModel::testServerConnection,
-                                        onStartScan = viewModel::startLanDiscovery,
-                                        onPlayDirectUrl = viewModel::playDirectUrl
-                                    )
+                                    NavSection.NETWORK -> {
+                                        val servers by viewModel.servers.collectAsState()
+                                        val discoveredDevices by viewModel.discoveredDevices.collectAsState()
+                                        val isScanningLan by viewModel.isScanningLan.collectAsState()
+                                        NetworkScreen(
+                                            servers = servers,
+                                            discoveredDevices = discoveredDevices,
+                                            isScanning = isScanningLan,
+                                            onOpenServer = { viewModel.openServer(it) },
+                                            onOpenDiscoveredDevice = viewModel::openDiscoveredDevice,
+                                            onSaveServer = { viewModel.saveServer(it) },
+                                            onDeleteServer = viewModel::deleteServer,
+                                            onTestConnection = viewModel::testServerConnection,
+                                            onStartScan = viewModel::startLanDiscovery,
+                                            onPlayDirectUrl = viewModel::playDirectUrl
+                                        )
+                                    }
 
-                                    NavSection.RECENT -> ContinueWatchingScreen(
-                                        history = watchHistory,
-                                        onResume = viewModel::playFromHistory,
-                                        onOpenFolder = viewModel::openFolderFromHistory,
-                                        onDeleteItem = viewModel::deleteFromHistory,
-                                        onClearHistory = viewModel::clearWatchHistory
-                                    )
+                                    NavSection.RECENT -> {
+                                        val watchHistory by viewModel.watchHistory.collectAsState()
+                                        ContinueWatchingScreen(
+                                            history = watchHistory,
+                                            onResume = viewModel::playFromHistory,
+                                            onOpenFolder = viewModel::openFolderFromHistory,
+                                            onDeleteItem = viewModel::deleteFromHistory,
+                                            onClearHistory = viewModel::clearWatchHistory
+                                        )
+                                    }
 
-                                    NavSection.IPTV -> IptvScreen(
-                                        state = iptvState,
-                                        favoriteUris = favoriteUris,
-                                        pinnedCountries = settings.pinnedIptvCountries,
-                                        pinnedChannels = settings.pinnedIptvChannels,
-                                        hiddenChannels = settings.hiddenIptvChannels,
-                                        channelGridView = settings.iptvChannelGridView,
-                                        onToggleChannelGridView = { viewModel.setIptvChannelGridView(!settings.iptvChannelGridView) },
-                                        onSelectCountry = viewModel::selectIptvCountry,
-                                        onPlayChannel = viewModel::playIptvChannel,
-                                        onToggleFavoriteChannel = viewModel::toggleFavoriteIptvChannel,
-                                        onToggleFavoriteCountry = viewModel::toggleFavoriteIptvCountry,
-                                        onTogglePinCountryToTop = viewModel::togglePinIptvCountryToTop,
-                                        onTogglePinChannelToTop = viewModel::togglePinIptvChannelToTop,
-                                        onToggleHideChannel = viewModel::toggleHideIptvChannel,
-                                        onToggleShowHiddenChannels = viewModel::toggleShowHiddenIptvChannels,
-                                        onUnhideAllChannels = viewModel::unhideAllIptvChannels,
-                                        onCheckCountryStreams = viewModel::checkActiveCountryStreams,
-                                        onHideOfflineChannels = viewModel::hideOfflineChannelsInActiveCountry,
-                                        onSelectCategory = viewModel::selectIptvCategory,
-                                        onUpdateSearch = viewModel::updateIptvSearch,
-                                        onRefresh = { viewModel.loadIptv(forceRefresh = true) },
-                                        onAddCustomM3uUrl = viewModel::addCustomIptvUrl
-                                    )
+                                    NavSection.IPTV -> {
+                                        val iptvState by viewModel.iptvState.collectAsState()
+                                        val favoriteUris by viewModel.favoriteUris.collectAsState()
+                                        IptvScreen(
+                                            state = iptvState,
+                                            favoriteUris = favoriteUris,
+                                            pinnedCountries = settings.pinnedIptvCountries,
+                                            pinnedChannels = settings.pinnedIptvChannels,
+                                            hiddenChannels = settings.hiddenIptvChannels,
+                                            channelGridView = settings.iptvChannelGridView,
+                                            onToggleChannelGridView = { viewModel.setIptvChannelGridView(!settings.iptvChannelGridView) },
+                                            onSelectCountry = viewModel::selectIptvCountry,
+                                            onPlayChannel = viewModel::playIptvChannel,
+                                            onToggleFavoriteChannel = viewModel::toggleFavoriteIptvChannel,
+                                            onToggleFavoriteCountry = viewModel::toggleFavoriteIptvCountry,
+                                            onTogglePinCountryToTop = viewModel::togglePinIptvCountryToTop,
+                                            onTogglePinChannelToTop = viewModel::togglePinIptvChannelToTop,
+                                            onToggleHideChannel = viewModel::toggleHideIptvChannel,
+                                            onToggleShowHiddenChannels = viewModel::toggleShowHiddenIptvChannels,
+                                            onUnhideAllChannels = viewModel::unhideAllIptvChannels,
+                                            onCheckCountryStreams = viewModel::checkActiveCountryStreams,
+                                            onHideOfflineChannels = viewModel::hideOfflineChannelsInActiveCountry,
+                                            onSelectCategory = viewModel::selectIptvCategory,
+                                            onUpdateSearch = viewModel::updateIptvSearch,
+                                            onRefresh = { viewModel.loadIptv(forceRefresh = true) },
+                                            onAddCustomM3uUrl = viewModel::addCustomIptvUrl
+                                        )
+                                    }
 
-                                    NavSection.SETTINGS -> SettingsScreen(
-                                        settings = settings,
-                                        servers = servers,
-                                        discoveredDevices = discoveredDevices,
-                                        isSyncing = isSyncing,
-                                        syncStatusText = syncStatusText,
-                                        onBrowseSyncFolders = viewModel::browseSyncSubfolders,
-                                        onSelectSyncFolder = viewModel::selectSyncFolder,
-                                        onSetHwDecoding = viewModel::setHwDecodingMode,
-                                        onSetNetworkCache = viewModel::setNetworkCacheMs,
-                                        onSetIptvBuffer = viewModel::setIptvBufferMs,
-                                        onSetAudioPassthrough = viewModel::setAudioPassthrough,
-                                        onSetSkipInterval = viewModel::setSkipIntervalSeconds,
-                                        onSetResumeMode = viewModel::setResumeMode,
-                                        onSetAutoPlayNext = viewModel::setAutoPlayNext,
-                                        onSetDefaultViewMode = viewModel::setDefaultViewMode,
-                                        onSetDefaultSortOrder = viewModel::setDefaultSortOrder,
-                                        onSetShowHiddenFiles = viewModel::setShowHiddenFiles,
-                                        onSetShowAlphabetOverlay = viewModel::setShowAlphabetOverlay,
-                                        onSetPasswordProtectEnabled = viewModel::setPasswordProtectEnabled,
-                                        onSetAppPassword = viewModel::setAppPassword,
-                                        onSetSyncEnabled = viewModel::setSyncEnabled,
-                                        onSetSyncTarget = viewModel::setSyncTarget,
-                                        onSyncNow = { viewModel.syncNow(silent = false) },
-                                        onSetNetflixButtonLaunchAvp = viewModel::setNetflixButtonLaunchAvp,
-                                        onSetCustomStartScreenEnabled = viewModel::setCustomStartScreenEnabled,
-                                        onSetCustomStartScreen = viewModel::setCustomStartScreen,
-                                        onSetSharpening = viewModel::setSharpeningLevel,
-                                        onSetDebanding = viewModel::setDebandingEnabled,
-                                        onSetColorPreset = viewModel::setColorPreset,
-                                        onSetDeinterlace = viewModel::setDeinterlaceMode,
-                                        onSetAutoFrameRate = viewModel::setAutoFrameRateMatch,
-                                        onResetEnhancements = viewModel::resetEnhancements,
-                                        onClearCache = viewModel::clearDirectoryCache,
-                                        onClearHistory = viewModel::clearWatchHistory
-                                    )
+                                    NavSection.SETTINGS -> {
+                                        val servers by viewModel.servers.collectAsState()
+                                        val discoveredDevices by viewModel.discoveredDevices.collectAsState()
+                                        val isSyncing by viewModel.isSyncing.collectAsState()
+                                        val syncStatusText by viewModel.syncStatusText.collectAsState()
+                                        SettingsScreen(
+                                            settings = settings,
+                                            servers = servers,
+                                            discoveredDevices = discoveredDevices,
+                                            isSyncing = isSyncing,
+                                            syncStatusText = syncStatusText,
+                                            onBrowseSyncFolders = viewModel::browseSyncSubfolders,
+                                            onSelectSyncFolder = viewModel::selectSyncFolder,
+                                            onSetHwDecoding = viewModel::setHwDecodingMode,
+                                            onSetNetworkCache = viewModel::setNetworkCacheMs,
+                                            onSetIptvBuffer = viewModel::setIptvBufferMs,
+                                            onSetAudioPassthrough = viewModel::setAudioPassthrough,
+                                            onSetSkipInterval = viewModel::setSkipIntervalSeconds,
+                                            onSetResumeMode = viewModel::setResumeMode,
+                                            onSetAutoPlayNext = viewModel::setAutoPlayNext,
+                                            onSetDefaultViewMode = viewModel::setDefaultViewMode,
+                                            onSetDefaultSortOrder = viewModel::setDefaultSortOrder,
+                                            onSetShowHiddenFiles = viewModel::setShowHiddenFiles,
+                                            onSetShowAlphabetOverlay = viewModel::setShowAlphabetOverlay,
+                                            onSetPasswordProtectEnabled = viewModel::setPasswordProtectEnabled,
+                                            onSetAppPassword = viewModel::setAppPassword,
+                                            onSetSyncEnabled = viewModel::setSyncEnabled,
+                                            onSetSyncTarget = viewModel::setSyncTarget,
+                                            onSyncNow = { viewModel.syncNow(silent = false) },
+                                            onSetNetflixButtonLaunchAvp = viewModel::setNetflixButtonLaunchAvp,
+                                            onSetCustomStartScreenEnabled = viewModel::setCustomStartScreenEnabled,
+                                            onSetCustomStartScreen = viewModel::setCustomStartScreen,
+                                            onSetSharpening = viewModel::setSharpeningLevel,
+                                            onSetDebanding = viewModel::setDebandingEnabled,
+                                            onSetColorPreset = viewModel::setColorPreset,
+                                            onSetDeinterlace = viewModel::setDeinterlaceMode,
+                                            onSetAutoFrameRate = viewModel::setAutoFrameRateMatch,
+                                            onResetEnhancements = viewModel::resetEnhancements,
+                                            onClearCache = viewModel::clearDirectoryCache,
+                                            onClearHistory = viewModel::clearWatchHistory
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -499,27 +509,45 @@ private fun AvpRootApp(viewModel: MainViewModel) {
             }
         }
 
-        // Sleek floating toast notification
-        AnimatedVisibility(
-            visible = toastMessage != null,
-            enter = fadeIn(),
-            exit = fadeOut(),
+        // Sleek floating toast notification (isolated so toast updates never recompose the app root)
+        AvpToastOverlay(
+            viewModel = viewModel,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(28.dp)
+        )
+    }
+}
+
+@Composable
+private fun AvpToastOverlay(
+    viewModel: MainViewModel,
+    modifier: Modifier = Modifier
+) {
+    val toastMessage by viewModel.toastMessage.collectAsState()
+    LaunchedEffect(toastMessage) {
+        if (toastMessage != null) {
+            delay(2600)
+            viewModel.clearToast()
+        }
+    }
+    AnimatedVisibility(
+        visible = toastMessage != null,
+        enter = fadeIn(),
+        exit = fadeOut(),
+        modifier = modifier
+    ) {
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(12.dp))
+                .background(AvpColors.SurfaceElevated)
+                .padding(horizontal = 20.dp, vertical = 12.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(AvpColors.SurfaceElevated)
-                    .padding(horizontal = 20.dp, vertical = 12.dp)
-            ) {
-                Text(
-                    text = toastMessage ?: "",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = AvpColors.TextPrimary
-                )
-            }
+            Text(
+                text = toastMessage ?: "",
+                style = MaterialTheme.typography.titleMedium,
+                color = AvpColors.TextPrimary
+            )
         }
     }
 }

@@ -108,6 +108,7 @@ import com.avp.tv.ui.PlaybackSession
 import com.avp.tv.ui.theme.AvpColors
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.videolan.libvlc.util.VLCVideoLayout
@@ -267,7 +268,7 @@ fun PlayerScreen(
             startedScrubWithHudHidden = !showControls
             wasPlayingBeforeScrub = uiState.isPlaying
             controller.pause()
-            val start = uiState.positionMs
+            val start = controller.currentPositionMs()
             scrubOriginMs = start
             scrubTargetMs = start
             lastDecodedSeekMs = start
@@ -472,20 +473,6 @@ fun PlayerScreen(
             }
         }
     }
-
-    val displayedPosMs = if (isScrubbing) scrubTargetMs else uiState.positionMs
-    val rawProgress = if (uiState.durationMs > 0L) {
-        (displayedPosMs.toFloat() / uiState.durationMs.toFloat()).coerceIn(0f, 1f)
-    } else 0f
-
-    val animatedProgress by animateFloatAsState(
-        targetValue = rawProgress,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = if (isScrubbing) Spring.StiffnessMediumLow else Spring.StiffnessHigh
-        ),
-        label = "scrubProgress"
-    )
 
     val originProgress = if (uiState.durationMs > 0L) {
         (scrubOriginMs.toFloat() / uiState.durationMs.toFloat()).coerceIn(0f, 1f)
@@ -884,9 +871,9 @@ fun PlayerScreen(
                     .padding(horizontal = 42.dp, vertical = 28.dp)
             ) {
                 InteractiveScrubBar(
-                    animatedProgress = animatedProgress,
+                    positionFlow = controller.positionMs,
+                    scrubTargetMs = scrubTargetMs,
                     originProgress = originProgress,
-                    displayedPosMs = displayedPosMs,
                     durationMs = uiState.durationMs,
                     deltaMs = scrubTargetMs - scrubOriginMs,
                     isScrubbing = true,
@@ -991,9 +978,9 @@ fun PlayerScreen(
                         .padding(horizontal = 36.dp, vertical = 24.dp)
                 ) {
                     InteractiveScrubBar(
-                        animatedProgress = animatedProgress,
+                        positionFlow = controller.positionMs,
+                        scrubTargetMs = scrubTargetMs,
                         originProgress = originProgress,
-                        displayedPosMs = displayedPosMs,
                         durationMs = uiState.durationMs,
                         deltaMs = if (isScrubbing) scrubTargetMs - scrubOriginMs else 0L,
                         isScrubbing = isScrubbing,
@@ -1173,36 +1160,21 @@ fun PlayerScreen(
         }
 
         // Sleek "Up Next" Corner Card during the final 30 seconds of a non-IPTV playlist video
+        // Isolated in its own composable so positionMs ticks NEVER recompose PlayerScreen!
         val nextVideo = if (!session.isIptv && session.currentIndex + 1 < session.playlist.size) {
             session.playlist[session.currentIndex + 1]
         } else null
-        val remainingMs = if (uiState.durationMs > 60_000L && uiState.positionMs > 0L) {
-            (uiState.durationMs - uiState.positionMs).coerceAtLeast(0L)
-        } else -1L
-        val showUpNextCard = !isPipMode &&
-            nextVideo != null &&
-            remainingMs in 1_000L..30_000L &&
-            !upNextDismissed &&
-            !showControls &&
-            !isScrubbing &&
-            !showAudioSyncOverlay
-
-        androidx.compose.animation.AnimatedVisibility(
-            visible = showUpNextCard,
-            enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
-            exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 36.dp, bottom = 36.dp)
-        ) {
-            if (nextVideo != null) {
-                UpNextCornerCard(
-                    nextTitle = nextVideo.name,
-                    secondsRemaining = ((remainingMs + 999L) / 1000L).toInt().coerceAtLeast(1),
-                    onPlayNow = { onPlayNext() },
-                    onDismiss = { upNextDismissed = true }
-                )
-            }
+        if (!isPipMode && nextVideo != null && uiState.durationMs > 60_000L && !upNextDismissed && !showControls && !isScrubbing && !showAudioSyncOverlay) {
+            UpNextOverlaySlot(
+                positionFlow = controller.positionMs,
+                durationMs = uiState.durationMs,
+                nextTitle = nextVideo.name,
+                onPlayNow = { onPlayNext() },
+                onDismiss = { upNextDismissed = true },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 36.dp, bottom = 36.dp)
+            )
         }
         }
     }
@@ -1242,12 +1214,39 @@ fun PlayerScreen(
     }
 }
 
+@Composable
+private fun UpNextOverlaySlot(
+    positionFlow: StateFlow<Long>,
+    durationMs: Long,
+    nextTitle: String,
+    onPlayNow: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val positionMs by positionFlow.collectAsState()
+    val remainingMs = if (positionMs > 0L) (durationMs - positionMs).coerceAtLeast(0L) else -1L
+    val show = remainingMs in 1_000L..30_000L
+    androidx.compose.animation.AnimatedVisibility(
+        visible = show,
+        enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
+        exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
+        modifier = modifier
+    ) {
+        UpNextCornerCard(
+            nextTitle = nextTitle,
+            secondsRemaining = ((remainingMs + 999L) / 1000L).toInt().coerceAtLeast(1),
+            onPlayNow = onPlayNow,
+            onDismiss = onDismiss
+        )
+    }
+}
+
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun InteractiveScrubBar(
-    animatedProgress: Float,
+    positionFlow: StateFlow<Long>,
+    scrubTargetMs: Long,
     originProgress: Float,
-    displayedPosMs: Long,
     durationMs: Long,
     deltaMs: Long,
     isScrubbing: Boolean,
@@ -1259,6 +1258,19 @@ private fun InteractiveScrubBar(
     onSeekToFraction: ((Float) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val livePositionMs by positionFlow.collectAsState()
+    val displayedPosMs = if (isScrubbing) scrubTargetMs else livePositionMs
+    val rawProgress = if (durationMs > 0L) {
+        (displayedPosMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+    val animatedProgress by animateFloatAsState(
+        targetValue = rawProgress,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = if (isScrubbing) Spring.StiffnessMediumLow else Spring.StiffnessHigh
+        ),
+        label = "scrubProgress"
+    )
     val barHeight by animateDpAsState(
         targetValue = if (isFocused || isScrubbing) 10.dp else 6.dp,
         label = "barHeight"

@@ -9,6 +9,7 @@ import android.view.PixelCopy
 import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.avp.tv.data.model.ColorPreset
@@ -30,6 +31,7 @@ import org.videolan.libvlc.util.VLCVideoLayout
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 
+@Immutable
 data class TrackOption(
     val id: Int,
     val name: String
@@ -44,12 +46,12 @@ enum class AspectScaleMode(val label: String, val vlcScale: MediaPlayer.ScaleTyp
     ORIGINAL("Original", MediaPlayer.ScaleType.SURFACE_ORIGINAL)
 }
 
+@Immutable
 data class PlayerUiState(
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = true,
     val isReconnecting: Boolean = false,
     val bufferingPercent: Float = 0f,
-    val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val playbackRate: Float = 1.0f,
     val scaleMode: AspectScaleMode = AspectScaleMode.BEST_FIT,
@@ -76,6 +78,10 @@ class VlcPlayerController(
 
     private val _uiState = MutableStateFlow(PlayerUiState(playbackRate = initialSettings.defaultPlaybackSpeed))
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
+
+    // Separate high-frequency (4Hz) position stream so PlayerScreen doesn't recompose 4x/sec during playback or PiP
+    private val _positionMs = MutableStateFlow(0L)
+    val positionMs: StateFlow<Long> = _positionMs.asStateFlow()
 
     @Volatile
     private var pendingSeekMs: Long = 0L
@@ -201,9 +207,7 @@ class VlcPlayerController(
                 }
 
                 MediaPlayer.Event.TimeChanged -> {
-                    _uiState.update {
-                        it.copy(positionMs = event.timeChanged.coerceAtLeast(0L))
-                    }
+                    _positionMs.value = event.timeChanged.coerceAtLeast(0L)
                 }
 
                 MediaPlayer.Event.LengthChanged -> {
@@ -372,12 +376,12 @@ class VlcPlayerController(
             uriString.startsWith("rtmp://", ignoreCase = true)
         pendingSeekMs = startPositionMs.coerceAtLeast(0L)
 
+        _positionMs.value = startPositionMs.coerceAtLeast(0L)
         _uiState.update {
             it.copy(
                 isBuffering = true,
                 isReconnecting = isRetry,
                 bufferingPercent = 0f,
-                positionMs = startPositionMs,
                 durationMs = 0L,
                 audioTracks = emptyList(),
                 subtitleTracks = emptyList(),
@@ -553,10 +557,9 @@ class VlcPlayerController(
 
     fun seekBy(deltaMs: Long) {
         if (released) return
-        val cur = _uiState.value
-        val duration = cur.durationMs.coerceAtLeast(0L)
-        val target = (cur.positionMs + deltaMs).coerceIn(0L, if (duration > 0L) duration else Long.MAX_VALUE)
-        _uiState.update { it.copy(positionMs = target) }
+        val duration = _uiState.value.durationMs.coerceAtLeast(0L)
+        val target = (_positionMs.value + deltaMs).coerceIn(0L, if (duration > 0L) duration else Long.MAX_VALUE)
+        _positionMs.value = target
         runVlc {
             val nativeDur = mediaPlayer.length.coerceAtLeast(duration)
             val clamped = target.coerceIn(0L, if (nativeDur > 0L) nativeDur else Long.MAX_VALUE)
@@ -568,7 +571,7 @@ class VlcPlayerController(
         if (released) return
         val duration = _uiState.value.durationMs.coerceAtLeast(0L)
         val target = positionMs.coerceIn(0L, if (duration > 0L) duration else Long.MAX_VALUE)
-        _uiState.update { it.copy(positionMs = target) }
+        _positionMs.value = target
         runVlc {
             val nativeDur = mediaPlayer.length.coerceAtLeast(duration)
             val clamped = target.coerceIn(0L, if (nativeDur > 0L) nativeDur else Long.MAX_VALUE)
@@ -642,7 +645,7 @@ class VlcPlayerController(
         }
     }
 
-    fun currentPositionMs(): Long = if (released) 0L else _uiState.value.positionMs.coerceAtLeast(0L)
+    fun currentPositionMs(): Long = if (released) 0L else _positionMs.value.coerceAtLeast(0L)
     fun currentDurationMs(): Long = if (released) 0L else _uiState.value.durationMs.coerceAtLeast(0L)
 
     fun release() {

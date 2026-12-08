@@ -1,14 +1,17 @@
 package com.avp.tv.ui.theme
 
+import android.content.pm.PackageManager
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
@@ -45,11 +48,15 @@ fun Surface(
     interactionSource: MutableInteractionSource? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val currentOnClick by rememberUpdatedState(onClick)
-    val currentOnLongClick by rememberUpdatedState(onLongClick)
-    val hasLongClick = onLongClick != null
+    val context = LocalContext.current
+    val hasTouchscreen = remember(context) {
+        context.packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
+    }
 
-    val touchModifier = if (enabled) {
+    val touchModifier = if (enabled && hasTouchscreen) {
+        val currentOnClick by rememberUpdatedState(onClick)
+        val currentOnLongClick by rememberUpdatedState(onLongClick)
+        val hasLongClick = onLongClick != null
         Modifier.pointerInput(enabled, hasLongClick) {
             detectTapGestures(
                 onTap = { currentOnClick() },

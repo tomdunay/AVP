@@ -1,6 +1,7 @@
 package com.avp.tv.ui
 
 import android.app.Application
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.avp.tv.AvpApplication
@@ -50,6 +51,7 @@ enum class NavSection(val label: String) {
     SETTINGS("Settings")
 }
 
+@Immutable
 data class IptvUiState(
     val countries: List<IptvCountryGroup> = emptyList(),
     val selectedCountry: String? = null,
@@ -80,12 +82,14 @@ data class IptvUiState(
         get() = selectedCountry?.let { selectedCategoryByCountry[it] }
 }
 
+@Immutable
 data class BrowserStackEntry(
     val label: String,
     val path: String,
     val directUri: String? = null
 )
 
+@Immutable
 data class BrowserUiState(
     val server: NetworkServer? = null,
     val currentPath: String = "",
@@ -118,6 +122,7 @@ data class BrowserUiState(
             ?: ""
 }
 
+@Immutable
 data class PlaybackSession(
     val currentItem: NetworkFileItem,
     val playlist: List<NetworkFileItem>,

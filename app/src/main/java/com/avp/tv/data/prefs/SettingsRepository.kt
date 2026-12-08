@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.avp.tv.data.model.ColorPreset
+import androidx.compose.runtime.Immutable
 import com.avp.tv.data.model.DeinterlaceMode
 import com.avp.tv.data.model.HwDecodingMode
 import com.avp.tv.data.model.ResumeMode
@@ -23,6 +24,7 @@ import kotlinx.coroutines.flow.map
 
 private val Context.avpDataStore: DataStore<Preferences> by preferencesDataStore(name = "avp_settings")
 
+@Immutable
 data class AppSettings(
     val hwDecodingMode: HwDecodingMode = HwDecodingMode.AUTO,
     val networkCacheMs: Int = 1500,

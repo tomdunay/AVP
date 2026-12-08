@@ -12,6 +12,7 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Update
+import androidx.compose.runtime.Immutable
 import com.avp.tv.data.model.NetworkProtocol
 import com.avp.tv.data.model.NetworkServer
 import kotlinx.coroutines.flow.Flow
@@ -56,6 +57,7 @@ data class ServerEntity(
     }
 }
 
+@Immutable
 @Entity(tableName = "favorites")
 data class FavoriteEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -69,6 +71,7 @@ data class FavoriteEntity(
     val addedAtMs: Long = System.currentTimeMillis()
 )
 
+@Immutable
 @Entity(tableName = "watch_history")
 data class WatchHistoryEntity(
     @PrimaryKey val uri: String,

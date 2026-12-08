@@ -56,7 +56,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -144,11 +143,16 @@ fun FileBrowserScreen(
         }
     }
     var pendingDeleteItem by remember { mutableStateOf<NetworkFileItem?>(null) }
-    var focusedIndex by remember { mutableIntStateOf(0) }
     var showJumpOverlay by remember { mutableStateOf(false) }
     var overlayLetter by remember { mutableStateOf("") }
-    var lastFocusMoveMs by remember { mutableLongStateOf(0L) }
-    var fastMoveStreak by remember { mutableIntStateOf(0) }
+    var overlayHideToken by remember { mutableIntStateOf(0) }
+    val focusTracker = remember {
+        object {
+            var focusedIndex = 0
+            var lastFocusMoveMs = 0L
+            var fastMoveStreak = 0
+        }
+    }
     val restoreFocusRequester = remember { FocusRequester() }
 
     // Restore scroll position & exact item focus cleanly when switching/returning to folders
@@ -176,31 +180,32 @@ fun FileBrowserScreen(
         map
     }
 
-    // Track focused item's letter directly so overlay works all the way from # / A to Z!
+    // Track focused item's letter directly without recomposing the screen on every single D-pad move!
     fun onItemFocused(index: Int, item: NetworkFileItem) {
-        val prevIndex = focusedIndex
-        focusedIndex = index
+        val prevIndex = focusTracker.focusedIndex
+        focusTracker.focusedIndex = index
         if (!showAlphabetOverlay || state.visibleItems.size < 16 || index == prevIndex) return
         val now = System.currentTimeMillis()
-        if (now - lastFocusMoveMs < 420L) {
-            fastMoveStreak++
+        if (now - focusTracker.lastFocusMoveMs < 420L) {
+            focusTracker.fastMoveStreak++
         } else {
-            fastMoveStreak = 1
+            focusTracker.fastMoveStreak = 1
         }
-        lastFocusMoveMs = now
-        if (fastMoveStreak >= 3) {
+        focusTracker.lastFocusMoveMs = now
+        if (focusTracker.fastMoveStreak >= 3) {
             overlayLetter = item.firstLetter.toString()
             showJumpOverlay = true
+            overlayHideToken++
         }
     }
 
     // Auto-hide floating letter overlay smoothly once rapid scrolling stops
-    LaunchedEffect(showJumpOverlay, lastFocusMoveMs) {
+    LaunchedEffect(showJumpOverlay, overlayHideToken) {
         if (showJumpOverlay) {
             delay(650)
-            if (System.currentTimeMillis() - lastFocusMoveMs >= 600L) {
+            if (System.currentTimeMillis() - focusTracker.lastFocusMoveMs >= 600L) {
                 showJumpOverlay = false
-                fastMoveStreak = 0
+                focusTracker.fastMoveStreak = 0
             }
         }
     }
@@ -487,8 +492,9 @@ fun FileBrowserScreen(
                                 letterIndexMap = letterIndexMap,
                                 onJumpToLetter = { letter, targetIdx ->
                                     overlayLetter = letter.toString()
-                                    lastFocusMoveMs = System.currentTimeMillis()
+                                    focusTracker.lastFocusMoveMs = System.currentTimeMillis()
                                     showJumpOverlay = true
+                                    overlayHideToken++
                                     scope.launch {
                                         if (state.viewMode == ViewMode.LIST) {
                                             listState.scrollToItem(targetIdx)
