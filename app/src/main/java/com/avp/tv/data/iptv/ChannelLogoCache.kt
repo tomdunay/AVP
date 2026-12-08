@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -57,9 +58,11 @@ object ChannelLogoCache {
             if (diskFile.exists() && diskFile.length() > 32L &&
                 (System.currentTimeMillis() - diskFile.lastModified()) < DISK_TTL_MS
             ) {
-                decodeDownsampled(diskFile.readBytes())?.let { bmp ->
-                    memoryCache.put(clean, bmp)
-                    return@withContext bmp
+                runCatching { diskFile.readBytes() }.getOrNull()?.let { cachedBytes ->
+                    decodeDownsampled(cachedBytes)?.let { bmp ->
+                        memoryCache.put(clean, bmp)
+                        return@withContext bmp
+                    }
                 }
             }
 
@@ -101,10 +104,20 @@ object ChannelLogoCache {
             try {
                 if (conn.responseCode !in 200..299) return@runCatching null
                 val contentLength = conn.contentLength
-                if (contentLength > 512 * 1024) return@runCatching null // Skip oversized >512KB images
+                val maxBytes = 512 * 1024
+                if (contentLength > maxBytes) return@runCatching null // Skip oversized >512KB images
                 conn.inputStream.use { inp ->
-                    val bytes = inp.readBytes()
-                    if (bytes.size > 512 * 1024) null else bytes
+                    val out = ByteArrayOutputStream()
+                    val buf = ByteArray(8 * 1024)
+                    var total = 0
+                    while (true) {
+                        val read = inp.read(buf)
+                        if (read <= 0) break
+                        total += read
+                        if (total > maxBytes) return@runCatching null
+                        out.write(buf, 0, read)
+                    }
+                    out.toByteArray()
                 }
             } finally {
                 conn.disconnect()

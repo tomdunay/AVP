@@ -10,6 +10,7 @@ import com.avp.tv.data.network.SmbBrowser
 import com.avp.tv.data.prefs.AppSettings
 import com.avp.tv.data.prefs.SettingsRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -95,7 +96,8 @@ class MultiTvSyncManager(
                 val remoteJson = smbBrowser.readTextFile(server, relativeFilePath).getOrThrow()
                 val remote = if (!remoteJson.isNullOrBlank()) parsePayload(remoteJson) else SyncPayload()
 
-                // 2. Read local snapshot
+                // 2. Read fresh local snapshot AFTER slow SMB read so concurrent local edits are never clobbered
+                val freshSettings = settingsRepo.settingsFlow.first()
                 val localWatch = db.watchHistoryDao().getAll()
                 val localFavs = db.favoriteDao().getAll()
                 val localDeleted = synchronized(localDeletedFavorites) { HashMap(localDeletedFavorites) }
@@ -105,13 +107,13 @@ class MultiTvSyncManager(
                     watchHistory = localWatch,
                     favorites = localFavs,
                     deletedFavorites = localDeleted,
-                    pinnedIptvCountries = settings.pinnedIptvCountries,
-                    pinnedIptvChannels = settings.pinnedIptvChannels,
-                    hiddenIptvChannels = settings.hiddenIptvChannels,
-                    customIptvUrls = settings.customIptvUrls,
-                    passwordProtectEnabled = settings.passwordProtectEnabled,
-                    appPassword = settings.appPassword,
-                    passwordUpdatedAtMs = settings.passwordUpdatedAtMs
+                    pinnedIptvCountries = freshSettings.pinnedIptvCountries,
+                    pinnedIptvChannels = freshSettings.pinnedIptvChannels,
+                    hiddenIptvChannels = freshSettings.hiddenIptvChannels,
+                    customIptvUrls = freshSettings.customIptvUrls,
+                    passwordProtectEnabled = freshSettings.passwordProtectEnabled,
+                    appPassword = freshSettings.appPassword,
+                    passwordUpdatedAtMs = freshSettings.passwordUpdatedAtMs
                 )
 
                 // 3. Merge local + remote

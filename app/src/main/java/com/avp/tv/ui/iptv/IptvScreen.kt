@@ -476,7 +476,7 @@ fun IptvScreen(
                     val restoreGridIdx = state.savedCountryGridIndex.coerceIn(0, (filteredCountries.size - 1).coerceAtLeast(0))
 
                     LaunchedEffect(filteredCountries.size, state.savedCountryGridIndex) {
-                        if (filteredCountries.isNotEmpty() && query.isEmpty()) {
+                        if (filteredCountries.isNotEmpty() && query.isEmpty() && !showSearchBar) {
                             gridState.scrollToItem(restoreGridIdx)
                             delay(40)
                             runCatching { restoreCountryFocus.requestFocus() }

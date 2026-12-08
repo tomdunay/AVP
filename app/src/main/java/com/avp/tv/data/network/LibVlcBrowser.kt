@@ -30,6 +30,9 @@ import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.interfaces.IMedia
 import org.videolan.libvlc.util.MediaBrowser
 import java.net.URLDecoder
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.resume
 
 private const val TAG = "AVP_DISCOVERY"
@@ -124,20 +127,25 @@ class LibVlcBrowser(private val context: Context) {
 
             val collected = ArrayList<NetworkFileItem>()
             val seenUris = HashSet<String>()
-            var activeBrowser: MediaBrowser? = null
+            val collectLock = Any()
+            val finished = AtomicBoolean(false)
+            val activeBrowser = AtomicReference<MediaBrowser?>(null)
 
             try {
                 withTimeoutOrNull(9_000L) {
                     suspendCancellableCoroutine<Unit> { cont ->
                         val listener = object : MediaBrowser.EventListener {
                             override fun onMediaAdded(index: Int, media: IMedia) {
+                                if (finished.get()) return
                                 val childUri = media.uri?.toString() ?: return
                                 if (!seenUris.add(childUri)) return
 
                                 val rawTitle = media.getMeta(IMedia.Meta.Title)?.takeIf { it.isNotBlank() }
                                     ?: media.uri?.lastPathSegment
                                     ?: return
-                                val decodedName = runCatching { URLDecoder.decode(rawTitle, "UTF-8") }
+                                val decodedName = runCatching {
+                                    URLDecoder.decode(rawTitle.replace("+", "%2B"), "UTF-8")
+                                }
                                     .getOrDefault(rawTitle)
                                     .trim('/')
                                 if (decodedName.isBlank() || decodedName == "." || decodedName == "..") return
@@ -153,35 +161,44 @@ class LibVlcBrowser(private val context: Context) {
                                     "${relativePath.trimEnd('/')}/$decodedName"
                                 }
 
-                                collected.add(
-                                    NetworkFileItem(
-                                        id = "${server.id}:$childUri",
-                                        name = decodedName,
-                                        path = childPath,
-                                        fullUri = childUri,
-                                        isDirectory = isDir,
-                                        sizeBytes = 0L,
-                                        lastModifiedMs = 0L,
-                                        protocol = server.protocol,
-                                        serverId = server.id
-                                    )
-                                )
+                                synchronized(collectLock) {
+                                    if (!finished.get()) {
+                                        collected.add(
+                                            NetworkFileItem(
+                                                id = "${server.id}:$childUri",
+                                                name = decodedName,
+                                                path = childPath,
+                                                fullUri = childUri,
+                                                isDirectory = isDir,
+                                                sizeBytes = 0L,
+                                                lastModifiedMs = 0L,
+                                                protocol = server.protocol,
+                                                serverId = server.id
+                                            )
+                                        )
+                                    }
+                                }
                             }
 
                             override fun onMediaRemoved(index: Int, media: IMedia) {}
 
                             override fun onBrowseEnd() {
-                                Log.d(TAG, "MediaBrowser.onBrowseEnd: ${collected.size} items in ${System.currentTimeMillis() - startMs}ms")
+                                val count = synchronized(collectLock) { collected.size }
+                                Log.d(TAG, "MediaBrowser.onBrowseEnd: $count items in ${System.currentTimeMillis() - startMs}ms")
                                 if (cont.isActive) cont.resume(Unit)
                             }
                         }
 
                         mainHandler.post {
-                            if (!cont.isActive) return@post
+                            if (finished.get() || !cont.isActive) return@post
                             runCatching {
-                                activeBrowser = MediaBrowser(vlc, listener, mainHandler).apply {
-                                    browse(Uri.parse(normalizedUri), MediaBrowser.Flag.Interact)
+                                val browser = MediaBrowser(vlc, listener, mainHandler)
+                                activeBrowser.set(browser)
+                                if (finished.get()) {
+                                    activeBrowser.getAndSet(null)?.release()
+                                    return@post
                                 }
+                                browser.browse(Uri.parse(normalizedUri), MediaBrowser.Flag.Interact)
                             }.onFailure { err ->
                                 Log.e(TAG, "MediaBrowser.browse failed: ${err.message}", err)
                                 if (cont.isActive) cont.resume(Unit)
@@ -192,8 +209,8 @@ class LibVlcBrowser(private val context: Context) {
             } finally {
                 // Always release MediaBrowser cleanly on mainHandler BEFORE releasing browseMutex
                 // so the next folder browse never races with teardown!
-                val browserToRelease = activeBrowser
-                activeBrowser = null
+                finished.set(true)
+                val browserToRelease = activeBrowser.getAndSet(null)
                 if (browserToRelease != null) {
                     val latch = java.util.concurrent.CountDownLatch(1)
                     mainHandler.post {
@@ -204,8 +221,9 @@ class LibVlcBrowser(private val context: Context) {
                 }
             }
 
-            Log.d(TAG, "LibVlcBrowser returning ${collected.size} items in ${System.currentTimeMillis() - startMs}ms for $normalizedUri")
-            collected
+            val snapshot = synchronized(collectLock) { ArrayList(collected) }
+            Log.d(TAG, "LibVlcBrowser returning ${snapshot.size} items in ${System.currentTimeMillis() - startMs}ms for $normalizedUri")
+            snapshot
         }
     }
 
@@ -241,20 +259,25 @@ class LanDiscoveryManager(private val context: Context) {
     private var nsdManager: NsdManager? = null
     private var nsdListener: NsdManager.DiscoveryListener? = null
     private var vlcInstance: LibVLC? = null
+    @Volatile
     private var mediaBrowser: MediaBrowser? = null
+    private val discoveryGen = AtomicLong(0L)
 
     fun startDiscovery() {
         scope.launch {
-            stopDiscoveryInternal()
-            synchronized(discoveredMap) {
-                discoveredMap.clear()
-                _devices.value = emptyList()
-            }
-            _isScanning.value = true
+            synchronized(this@LanDiscoveryManager) {
+                stopDiscoveryInternal()
+                val gen = discoveryGen.incrementAndGet()
+                synchronized(discoveredMap) {
+                    discoveredMap.clear()
+                    _devices.value = emptyList()
+                }
+                _isScanning.value = true
 
-            acquireMulticastLock()
-            startLibVlcMediaBrowserDiscovery()
-            startNsdDiscovery()
+                acquireMulticastLock()
+                startLibVlcMediaBrowserDiscovery(gen)
+                startNsdDiscovery()
+            }
         }
     }
 
@@ -310,7 +333,7 @@ class LanDiscoveryManager(private val context: Context) {
         }
     }
 
-    private fun startLibVlcMediaBrowserDiscovery() {
+    private fun startLibVlcMediaBrowserDiscovery(gen: Long) {
         runCatching {
             val vlc = LibVLC(context.applicationContext, arrayListOf())
             vlcInstance = vlc
@@ -318,7 +341,9 @@ class LanDiscoveryManager(private val context: Context) {
 
             val listener = object : MediaBrowser.EventListener {
                 override fun onMediaAdded(index: Int, media: IMedia) {
-                    handleDiscoveredMedia(media)
+                    if (discoveryGen.get() == gen) {
+                        handleDiscoveredMedia(media)
+                    }
                 }
 
                 override fun onMediaRemoved(index: Int, media: IMedia) {}
@@ -329,8 +354,13 @@ class LanDiscoveryManager(private val context: Context) {
             }
 
             mainHandler.post {
+                if (discoveryGen.get() != gen) return@post
                 runCatching {
                     val mb = MediaBrowser(vlc, listener, mainHandler)
+                    if (discoveryGen.get() != gen) {
+                        runCatching { mb.release() }
+                        return@post
+                    }
                     mediaBrowser = mb
                     mb.discoverNetworkShares()
                 }.onFailure {
@@ -387,6 +417,7 @@ class LanDiscoveryManager(private val context: Context) {
 
     @Synchronized
     private fun stopDiscoveryInternal() {
+        discoveryGen.incrementAndGet()
         _isScanning.value = false
         nsdListener?.let { listener ->
             runCatching { nsdManager?.stopServiceDiscovery(listener) }
@@ -394,13 +425,15 @@ class LanDiscoveryManager(private val context: Context) {
         nsdListener = null
         val oldMb = mediaBrowser
         mediaBrowser = null
-        if (oldMb != null) {
-            mainHandler.post { runCatching { oldMb.release() } }
-        }
         val oldVlc = vlcInstance
         vlcInstance = null
-        if (oldVlc != null) {
-            mainHandler.postDelayed({ runCatching { oldVlc.release() } }, 250)
+        if (oldMb != null || oldVlc != null) {
+            mainHandler.post {
+                if (oldMb != null) runCatching { oldMb.release() }
+                if (oldVlc != null) {
+                    mainHandler.postDelayed({ runCatching { oldVlc.release() } }, 250)
+                }
+            }
         }
         multicastLock?.let { lock ->
             runCatching { if (lock.isHeld) lock.release() }

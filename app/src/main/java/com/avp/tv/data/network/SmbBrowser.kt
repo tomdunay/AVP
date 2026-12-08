@@ -15,6 +15,7 @@ import com.hierynomus.smbj.auth.AuthenticationContext
 import com.hierynomus.smbj.connection.Connection
 import com.hierynomus.smbj.session.Session
 import com.hierynomus.smbj.share.DiskShare
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.FileNotFoundException
@@ -60,18 +61,20 @@ class SmbBrowser {
         }
     }
 
-    private fun getOrCreateShare(server: NetworkServer, shareName: String): DiskShare {
+    private val sessionLock = Any()
+
+    private fun getOrCreateShare(server: NetworkServer, shareName: String): DiskShare = synchronized(sessionLock) {
         val key = sessionKey(server)
         val existing = sessions[key]
         if (existing != null && existing.connection.isConnected) {
             val cachedShare = existing.shares[shareName]
             if (cachedShare != null && cachedShare.isConnected) {
-                return cachedShare
+                return@synchronized cachedShare
             }
             try {
                 val share = existing.session.connectShare(shareName) as DiskShare
                 existing.shares[shareName] = share
-                return share
+                return@synchronized share
             } catch (_: Exception) {
                 closeSession(key)
             }
@@ -82,12 +85,16 @@ class SmbBrowser {
         val resolvedHost = NetBiosResolver.resolveHost(server.host)
         val port = if (server.port > 0) server.port else 445
         val connection = client.connect(resolvedHost, port)
-        return try {
+        try {
             val session = authenticateWithFallback(connection, server)
             val share = session.connectShare(shareName) as DiskShare
             val pooled = PooledSession(connection, session)
             pooled.shares[shareName] = share
-            sessions[key] = pooled
+            sessions.put(key, pooled)?.let { old ->
+                old.shares.values.forEach { runCatching { it.close() } }
+                runCatching { old.session.close() }
+                runCatching { old.connection.close() }
+            }
             share
         } catch (t: Throwable) {
             runCatching { connection.close() }
@@ -125,15 +132,16 @@ class SmbBrowser {
         val (shareName, dirPath) = resolveShareAndPath(server, relativePath)
         require(shareName.isNotBlank()) { "Share name is required for SMB listing" }
 
-        val share = try {
-            getOrCreateShare(server, shareName)
-        } catch (e: Exception) {
-            closeSession(sessionKey(server))
-            getOrCreateShare(server, shareName)
-        }
-
         val smbPath = dirPath.replace('/', '\\').trim('\\')
-        val entries = share.list(smbPath)
+        val entries = try {
+            val share = getOrCreateShare(server, shareName)
+            share.list(smbPath)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            closeSession(sessionKey(server))
+            val share = getOrCreateShare(server, shareName)
+            share.list(smbPath)
+        }
         val items = ArrayList<NetworkFileItem>(entries.size)
 
         for (info in entries) {
@@ -207,6 +215,7 @@ class SmbBrowser {
                 }
                 runCatching { Log.d("AVP_SMB_DELETE", "Deleted via SMBJ: //$shareName/$targetPath") }
             } catch (smbjError: Throwable) {
+                if (smbjError is CancellationException) throw smbjError
                 closeSession(sessionKey(server))
                 runCatching { Log.w("AVP_SMB_DELETE", "SMBJ delete failed (${smbjError.message}), falling back to jCIFS") }
                 JcifsFallbackClient.deleteItem(
@@ -329,7 +338,8 @@ class SmbBrowser {
                 ).use { file ->
                     file.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                 }
-            } catch (_: Throwable) {
+            } catch (err: Throwable) {
+                if (err is CancellationException) throw err
                 JcifsFallbackClient.readTextFile(server, shareName, filePath)
             }
         }
@@ -367,7 +377,8 @@ class SmbBrowser {
                         out.flush()
                     }
                 }
-            } catch (_: Throwable) {
+            } catch (err: Throwable) {
+                if (err is CancellationException) throw err
                 JcifsFallbackClient.writeTextFile(server, shareName, filePath, content)
             }
         }

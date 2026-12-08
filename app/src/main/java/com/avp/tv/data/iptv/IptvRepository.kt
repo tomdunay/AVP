@@ -74,16 +74,25 @@ class IptvRepository(private val context: Context) {
         }.getOrDefault(emptyMap())
     }
 
+    private val deadFileLock = Any()
+
     fun savePersistedDeadChannels(deadMap: Map<String, Long>, maxAgeMs: Long = 24L * 60L * 60L * 1000L) {
-        runCatching {
-            val now = System.currentTimeMillis()
-            val root = JSONObject()
-            for ((url, ts) in deadMap) {
-                if (ts > 0L && (now - ts) < maxAgeMs) {
-                    root.put(url, ts)
+        synchronized(deadFileLock) {
+            runCatching {
+                val now = System.currentTimeMillis()
+                val root = JSONObject()
+                for ((url, ts) in deadMap) {
+                    if (ts > 0L && (now - ts) < maxAgeMs) {
+                        root.put(url, ts)
+                    }
+                }
+                val tmp = File(deadCacheFile.parentFile, "${deadCacheFile.name}.tmp")
+                tmp.writeText(root.toString())
+                if (!tmp.renameTo(deadCacheFile)) {
+                    deadCacheFile.writeText(root.toString())
+                    tmp.delete()
                 }
             }
-            deadCacheFile.writeText(root.toString())
         }
     }
 
@@ -94,11 +103,11 @@ class IptvRepository(private val context: Context) {
     var lastUpdatedMs: Long = 0L
         private set
 
-    fun isCacheStale(maxAgeMs: Long = 12L * 60L * 60L * 1000L): Boolean {
+    suspend fun isCacheStale(maxAgeMs: Long = 12L * 60L * 60L * 1000L): Boolean = withContext(Dispatchers.IO) {
         val newestFile = cacheDir.listFiles()?.maxOfOrNull { it.lastModified() } ?: 0L
-        if (newestFile == 0L) return true
+        if (newestFile == 0L) return@withContext true
         lastUpdatedMs = newestFile
-        return (System.currentTimeMillis() - newestFile) >= maxAgeMs
+        (System.currentTimeMillis() - newestFile) >= maxAgeMs
     }
 
     suspend fun loadCountryGroups(

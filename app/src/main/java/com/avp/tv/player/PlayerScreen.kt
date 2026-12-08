@@ -72,6 +72,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -140,10 +141,11 @@ fun PlayerScreen(
     val uiState by controller.uiState.collectAsState()
     var upNextDismissed by remember(session.currentItem.fullUri) { mutableStateOf(false) }
 
-    // Auto-flag dead IPTV streams when LibVLC reports a playback error
-    LaunchedEffect(uiState.errorMessage, session.currentItem.fullUri, session.isIptv) {
-        if (session.isIptv && !uiState.errorMessage.isNullOrBlank()) {
-            onReportDeadIptvChannel(session.currentItem.fullUri)
+    // Auto-flag dead IPTV streams when LibVLC reports a playback error for the active URI
+    LaunchedEffect(uiState.errorUri, session.isIptv) {
+        val failedUri = uiState.errorUri
+        if (session.isIptv && !failedUri.isNullOrBlank()) {
+            onReportDeadIptvChannel(failedUri)
         }
     }
 
@@ -614,7 +616,8 @@ fun PlayerScreen(
                         code == KeyEvent.KEYCODE_ENTER ||
                         code == KeyEvent.KEYCODE_NUMPAD_ENTER ||
                         code == KeyEvent.KEYCODE_BUTTON_A ||
-                        code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+                        code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE ||
+                        code == KeyEvent.KEYCODE_SPACE
                     )) {
                         consumedCenterDown = false
                         return@onPreviewKeyEvent true
@@ -929,7 +932,12 @@ fun PlayerScreen(
                             .clip(CircleShape)
                             .background(Color.White.copy(alpha = 0.14f))
                             .pointerInput(Unit) {
-                                detectTapGestures { onExit() }
+                                detectTapGestures {
+                                    val pos = controller.currentPositionMs()
+                                    val dur = controller.currentDurationMs()
+                                    if (dur > 0L) onSaveProgress(pos, dur)
+                                    onExit()
+                                }
                             },
                         contentAlignment = Alignment.Center
                     ) {
@@ -1396,6 +1404,7 @@ private fun InteractiveScrubBar(
         Spacer(Modifier.height(8.dp))
 
         // Smooth scrub track with origin marker + glowing thumb (tap or drag to seek on tablets)
+        val currentOnSeek by rememberUpdatedState(onSeekToFraction)
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1403,18 +1412,18 @@ private fun InteractiveScrubBar(
                 .then(
                     if (onSeekToFraction != null && durationMs > 0L) {
                         Modifier
-                            .pointerInput(durationMs, onSeekToFraction) {
+                            .pointerInput(durationMs) {
                                 detectTapGestures { offset ->
                                     if (size.width > 0) {
-                                        onSeekToFraction((offset.x / size.width.toFloat()).coerceIn(0f, 1f))
+                                        currentOnSeek?.invoke((offset.x / size.width.toFloat()).coerceIn(0f, 1f))
                                     }
                                 }
                             }
-                            .pointerInput(durationMs, onSeekToFraction) {
+                            .pointerInput(durationMs) {
                                 detectHorizontalDragGestures { change, _ ->
                                     change.consume()
                                     if (size.width > 0) {
-                                        onSeekToFraction((change.position.x / size.width.toFloat()).coerceIn(0f, 1f))
+                                        currentOnSeek?.invoke((change.position.x / size.width.toFloat()).coerceIn(0f, 1f))
                                     }
                                 }
                             }

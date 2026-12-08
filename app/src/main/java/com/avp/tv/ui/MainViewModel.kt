@@ -126,6 +126,7 @@ data class PlaybackSession(
     val startPositionMs: Long,
     val server: NetworkServer?,
     val parentPath: String,
+    val parentDirectUri: String? = null,
     val isIptv: Boolean = false,
     val previousChannelItem: NetworkFileItem? = null
 )
@@ -203,8 +204,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val scrollMemory = HashMap<String, Int>()
     private val deadChannelTimestamps = HashMap<String, Long>()
     private var loadJob: Job? = null
+    private var filterJob: Job? = null
     private var autoSyncJob: Job? = null
     private var streamCheckJob: Job? = null
+    private var lastPlaybackSession: PlaybackSession? = null
     private var hasRunStartupSync = false
 
     init {
@@ -269,9 +272,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (section == NavSection.IPTV) {
             if (_iptvState.value.countries.isEmpty() && !_iptvState.value.isLoading) {
                 loadIptv(forceRefresh = false)
-            } else if (iptvRepo.isCacheStale() && !_iptvState.value.isBackgroundUpdating) {
-                // Silent background auto-update when cache is >12 hours old
-                autoRefreshIptvInBackground()
+            } else if (!_iptvState.value.isBackgroundUpdating) {
+                viewModelScope.launch {
+                    if (iptvRepo.isCacheStale() && !_iptvState.value.isBackgroundUpdating) {
+                        // Silent background auto-update when cache is >12 hours old
+                        autoRefreshIptvInBackground()
+                    }
+                }
             }
         }
     }
@@ -833,6 +840,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val savedIndex = scrollMemory[networkRepo.cacheKey(server, path, directUri)] ?: 0
 
         loadJob?.cancel()
+        filterJob?.cancel()
         loadJob = viewModelScope.launch {
             val cachedEntry = networkRepo.getCachedEntry(server, path, directUri)
             val cacheAgeMs = cachedEntry?.let { System.currentTimeMillis() - it.timestampMs } ?: Long.MAX_VALUE
@@ -897,18 +905,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun cycleSortOrder() {
-        val nextIdx = (_browserState.value.sortOrder.ordinal + 1) % SortOrder.entries.size
+        val snapshot = _browserState.value
+        val nextIdx = (snapshot.sortOrder.ordinal + 1) % SortOrder.entries.size
         val next = SortOrder.entries[nextIdx]
-        viewModelScope.launch {
+        _browserState.update { it.copy(sortOrder = next) }
+        filterJob?.cancel()
+        val expectedServerId = snapshot.server?.id
+        val expectedPath = snapshot.currentPath
+        val expectedDirectUri = snapshot.currentDirectUri
+        val items = snapshot.rawItems
+        val query = snapshot.searchQuery
+        val showHidden = settings.value.showHiddenFiles
+        filterJob = viewModelScope.launch {
             val sorted = withContext(Dispatchers.Default) {
-                networkRepo.sortAndFilter(
-                    _browserState.value.rawItems,
-                    next,
-                    settings.value.showHiddenFiles,
-                    _browserState.value.searchQuery
-                )
+                networkRepo.sortAndFilter(items, next, showHidden, query)
             }
-            _browserState.update { it.copy(sortOrder = next, visibleItems = sorted) }
+            _browserState.update { cur ->
+                if (cur.server?.id == expectedServerId &&
+                    cur.currentPath == expectedPath &&
+                    cur.currentDirectUri == expectedDirectUri &&
+                    cur.rawItems === items
+                ) {
+                    cur.copy(visibleItems = sorted)
+                } else {
+                    cur
+                }
+            }
         }
     }
 
@@ -918,16 +940,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateSearchQuery(query: String) {
-        viewModelScope.launch {
+        val snapshot = _browserState.value
+        _browserState.update { it.copy(searchQuery = query) }
+        filterJob?.cancel()
+        val expectedServerId = snapshot.server?.id
+        val expectedPath = snapshot.currentPath
+        val expectedDirectUri = snapshot.currentDirectUri
+        val items = snapshot.rawItems
+        val order = snapshot.sortOrder
+        val showHidden = settings.value.showHiddenFiles
+        filterJob = viewModelScope.launch {
             val sorted = withContext(Dispatchers.Default) {
-                networkRepo.sortAndFilter(
-                    _browserState.value.rawItems,
-                    _browserState.value.sortOrder,
-                    settings.value.showHiddenFiles,
-                    query
-                )
+                networkRepo.sortAndFilter(items, order, showHidden, query)
             }
-            _browserState.update { it.copy(searchQuery = query, visibleItems = sorted) }
+            _browserState.update { cur ->
+                if (cur.server?.id == expectedServerId &&
+                    cur.currentPath == expectedPath &&
+                    cur.currentDirectUri == expectedDirectUri &&
+                    cur.rawItems === items &&
+                    cur.searchQuery == query
+                ) {
+                    cur.copy(visibleItems = sorted)
+                } else {
+                    cur
+                }
+            }
         }
     }
 
@@ -938,6 +975,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val existing = db.favoriteDao().getByUri(item.fullUri)
             if (existing != null) {
                 db.favoriteDao().deleteById(existing.id)
+                syncManager.recordFavoriteDeleted(existing.fullUri)
                 showToast("Removed '${existing.alias}' from Favorites")
             } else {
                 db.favoriteDao().insert(
@@ -950,8 +988,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         isDirectory = item.isDirectory
                     )
                 )
+                syncManager.recordFavoriteAdded(item.fullUri)
                 showToast("Pinned '${item.name}' to Favorites")
             }
+            scheduleBackgroundSync()
         }
     }
 
@@ -964,6 +1004,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val existing = db.favoriteDao().getByUri(uri)
             if (existing != null) {
                 db.favoriteDao().deleteById(existing.id)
+                syncManager.recordFavoriteDeleted(existing.fullUri)
                 showToast("Removed '${existing.alias}' from Favorites")
             } else {
                 db.favoriteDao().insert(
@@ -976,8 +1017,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         isDirectory = true
                     )
                 )
+                syncManager.recordFavoriteAdded(uri)
                 showToast("Pinned '$defaultAlias' to Favorites")
             }
+            scheduleBackgroundSync()
         }
     }
 
@@ -987,13 +1030,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             db.favoriteDao().update(favorite.copy(alias = trimmed))
             showToast("Renamed favorite to '$trimmed'")
+            scheduleBackgroundSync()
         }
     }
 
     fun removeFavorite(id: Long) {
         viewModelScope.launch {
+            val targetUri = favorites.value.firstOrNull { it.id == id }?.fullUri
             db.favoriteDao().deleteById(id)
+            if (targetUri != null) {
+                syncManager.recordFavoriteDeleted(targetUri)
+            }
             showToast("Removed from Favorites")
+            scheduleBackgroundSync()
         }
     }
 
@@ -1026,7 +1075,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val videoPlaylist = state.visibleItems.filter { it.isVideo }
         val index = videoPlaylist.indexOfFirst { it.fullUri == item.fullUri }.coerceAtLeast(0)
         val subtitles = if (server != null) {
-            networkRepo.findSidecarSubtitles(server, state.currentPath, item.name)
+            networkRepo.findSidecarSubtitles(server, state.currentPath, item.name, state.currentDirectUri)
         } else {
             emptyList()
         }
@@ -1042,15 +1091,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     0L
                 }
             }
-            _playbackSession.value = PlaybackSession(
+            val newSession = PlaybackSession(
                 currentItem = item,
                 playlist = if (videoPlaylist.isEmpty()) listOf(item) else videoPlaylist,
                 currentIndex = index,
                 sidecarSubtitles = subtitles,
                 startPositionMs = startPos,
                 server = server,
-                parentPath = state.currentPath
+                parentPath = state.currentPath,
+                parentDirectUri = state.currentDirectUri
             )
+            lastPlaybackSession = newSession
+            _playbackSession.value = newSession
         }
     }
 
@@ -1128,15 +1180,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             rememberIptvChannelIndex(session.parentPath, nextIdx)
         }
         val subtitles = session.server?.let {
-            networkRepo.findSidecarSubtitles(it, session.parentPath, nextItem.name)
+            networkRepo.findSidecarSubtitles(it, session.parentPath, nextItem.name, session.parentDirectUri)
         } ?: emptyList()
-        _playbackSession.value = session.copy(
+        val updated = session.copy(
             currentItem = nextItem,
             currentIndex = nextIdx,
             sidecarSubtitles = subtitles,
             startPositionMs = 0L,
             previousChannelItem = session.currentItem
         )
+        lastPlaybackSession = updated
+        _playbackSession.value = updated
         return true
     }
 
@@ -1149,20 +1203,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             rememberIptvChannelIndex(session.parentPath, prevIdx)
         }
         val subtitles = session.server?.let {
-            networkRepo.findSidecarSubtitles(it, session.parentPath, prevItem.name)
+            networkRepo.findSidecarSubtitles(it, session.parentPath, prevItem.name, session.parentDirectUri)
         } ?: emptyList()
-        _playbackSession.value = session.copy(
+        val updated = session.copy(
             currentItem = prevItem,
             currentIndex = prevIdx,
             sidecarSubtitles = subtitles,
             startPositionMs = 0L,
             previousChannelItem = session.currentItem
         )
+        lastPlaybackSession = updated
+        _playbackSession.value = updated
         return true
     }
 
     fun saveWatchProgress(positionMs: Long, durationMs: Long) {
-        val session = _playbackSession.value ?: return
+        val session = _playbackSession.value ?: lastPlaybackSession ?: return
         if (durationMs <= 0L) return
         val completed = (positionMs.toFloat() / durationMs.toFloat()) >= 0.93f
         viewModelScope.launch {
@@ -1336,8 +1392,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun closePlayer() {
         _isPipMode.value = false
+        _playbackSession.value?.let { lastPlaybackSession = it }
         _playbackSession.value = null
         scheduleBackgroundSync()
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        stopLanDiscovery()
     }
 
     // --- Multi-TV Sync ---

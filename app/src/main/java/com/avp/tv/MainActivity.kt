@@ -111,6 +111,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        viewModel.stopLanDiscovery()
         viewModel.lockAppIfProtected()
     }
 }
@@ -287,7 +288,8 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                                     onSearchQueryChange = viewModel::updateSearchQuery
                                 )
                             } else {
-                                when (selectedSection) {
+                                val targetSection = NavSection.entries.firstOrNull { it.name == pane } ?: selectedSection
+                                when (targetSection) {
                                     NavSection.FAVORITES -> FavoritesScreen(
                                         favorites = favorites,
                                         onOpenFavorite = viewModel::openFavorite,

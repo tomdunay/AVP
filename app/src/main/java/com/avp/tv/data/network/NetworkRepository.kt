@@ -1,6 +1,7 @@
 package com.avp.tv.data.network
 
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import com.avp.tv.data.cache.DirectoryLruCache
 import com.avp.tv.data.model.FileFormatUtils
 import com.avp.tv.data.model.NetworkFileItem
@@ -64,6 +65,7 @@ class NetworkRepository(
                         runCatching {
                             smbBrowser.listDirectory(server, relativePath)
                         }.getOrElse { smbErr ->
+                            if (smbErr is CancellationException) throw smbErr
                             Log.w(REPO_TAG, "SMBJ failed for $hostKey (${smbErr.message}), remembering LibVLC-only")
                             smbjUnavailableHosts.add(hostKey)
                             val fallbackUri = directUri?.takeIf { it.isNotBlank() }

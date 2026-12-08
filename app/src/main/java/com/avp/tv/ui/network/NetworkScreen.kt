@@ -472,7 +472,7 @@ private fun AddEditServerDialog(
         protocol = protocol,
         host = host.trim(),
         port = port.toIntOrNull() ?: protocol.defaultPort,
-        shareName = shareName.trim(),
+        shareName = if (protocol == NetworkProtocol.SMB) shareName.trim() else "",
         username = username.trim(),
         password = password,
         domain = domain.trim()

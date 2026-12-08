@@ -89,12 +89,15 @@ object JcifsFallbackClient {
 
         var lastError: Throwable? = null
         for ((smb1Only, useGuest) in attempts) {
+            var ctx: CIFSContext? = null
             try {
-                val ctx = createContext(server, smb1Only = smb1Only, useGuest = useGuest)
+                ctx = createContext(server, smb1Only = smb1Only, useGuest = useGuest)
                 return block(ctx, resolvedHost)
             } catch (t: Throwable) {
                 lastError = t
                 runCatching { Log.w(JCIFS_TAG, "$actionName attempt (smb1Only=$smb1Only, guest=$useGuest) failed: ${t.message}") }
+            } finally {
+                runCatching { ctx?.close() }
             }
         }
         throw lastError ?: IllegalStateException("$actionName failed via jCIFS")

@@ -152,9 +152,9 @@ fun FileBrowserScreen(
     val restoreFocusRequester = remember { FocusRequester() }
 
     // Restore scroll position & exact item focus cleanly when switching/returning to folders
-    LaunchedEffect(state.server?.id, state.currentPath, state.initialScrollIndex, state.visibleItems.isNotEmpty()) {
-        if (state.visibleItems.isEmpty()) return@LaunchedEffect
-        val target = state.initialScrollIndex.coerceIn(0, (state.visibleItems.size - 1).coerceAtLeast(0))
+    LaunchedEffect(state.server?.id, state.currentPath, state.initialScrollIndex, displayedItems.isNotEmpty()) {
+        if (displayedItems.isEmpty()) return@LaunchedEffect
+        val target = state.initialScrollIndex.coerceIn(0, (displayedItems.size - 1).coerceAtLeast(0))
         if (state.viewMode == ViewMode.LIST) {
             listState.scrollToItem(target)
         } else {
@@ -399,13 +399,13 @@ fun FileBrowserScreen(
                     }
                 }
 
-                state.visibleItems.isEmpty() -> {
+                displayedItems.isEmpty() -> {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
-                            text = if (state.searchQuery.isNotBlank()) {
-                                "No files match \"${state.searchQuery}\""
-                            } else {
-                                "No folders or supported videos here"
+                            text = when {
+                                state.searchQuery.isNotBlank() -> "No files match \"${state.searchQuery}\""
+                                hideWatched && state.visibleItems.isNotEmpty() -> "All videos in this folder are watched"
+                                else -> "No folders or supported videos here"
                             },
                             style = MaterialTheme.typography.titleMedium,
                             color = AvpColors.TextSecondary
@@ -532,7 +532,7 @@ fun FileBrowserScreen(
     contextItem?.let { item ->
         val isFav = item.fullUri in favoriteUris
         val history = watchHistoryMap[item.fullUri]
-        val isWatched = history?.completed == true
+        val isWatched = history != null && (history.completed || history.progressFraction >= 0.90f)
 
         ItemContextDialog(
             item = item,
@@ -634,7 +634,8 @@ private fun FileListRow(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (history != null && !history.completed && history.positionMs > 5_000L && history.durationMs > 0L) {
+                    val isWatched = history != null && (history.completed || history.progressFraction >= 0.90f)
+                    if (history != null && !isWatched && history.positionMs > 5_000L && history.durationMs > 0L) {
                         Spacer(Modifier.height(2.dp))
                         Text(
                             text = "Resume at ${FileFormatUtils.formatDuration(history.positionMs)} / ${FileFormatUtils.formatDuration(history.durationMs)}",
@@ -728,7 +729,8 @@ private fun FileListRow(
                 }
             }
 
-            if (history != null && !history.completed && history.progressFraction > 0.01f) {
+            val isRowWatched = history != null && (history.completed || history.progressFraction >= 0.90f)
+            if (history != null && !isRowWatched && history.progressFraction > 0.01f) {
                 LinearProgressIndicator(
                     progress = { history.progressFraction },
                     modifier = Modifier.fillMaxWidth().height(3.dp),
@@ -803,7 +805,7 @@ private fun FileGridCard(
                             modifier = Modifier.size(16.dp)
                         )
                     }
-                    if (history?.completed == true) {
+                    if (history != null && (history.completed || history.progressFraction >= 0.90f)) {
                         Icon(
                             imageVector = Icons.Rounded.CheckCircle,
                             contentDescription = null,
@@ -829,7 +831,8 @@ private fun FileGridCard(
                         color = AvpColors.TextSecondary
                     )
                 }
-                if (history != null && !history.completed && history.progressFraction > 0.01f) {
+                val isRowWatched = history != null && (history.completed || history.progressFraction >= 0.90f)
+            if (history != null && !isRowWatched && history.progressFraction > 0.01f) {
                     Spacer(Modifier.height(6.dp))
                     LinearProgressIndicator(
                         progress = { history.progressFraction },

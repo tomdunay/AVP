@@ -29,6 +29,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +40,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -109,7 +113,17 @@ fun SettingsScreen(
     onClearHistory: () -> Unit
 ) {
     val context = LocalContext.current
-    val accessibilityActive = remember { AvpRemoteButtonService.isServiceEnabled(context) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var accessibilityActive by remember { mutableStateOf(AvpRemoteButtonService.isServiceEnabled(context)) }
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                accessibilityActive = AvpRemoteButtonService.isServiceEnabled(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     var showPasswordDialog by remember { mutableStateOf(false) }
     var showSyncFolderDialog by remember { mutableStateOf(false) }
     val smbServers = remember(servers, discoveredDevices) {
@@ -404,10 +418,10 @@ fun SettingsScreen(
                 subtitle = "Router or NAS share where avp_sync.json is stored",
                 value = serverLabel,
                 onClick = {
-                    if (smbServers.isNotEmpty()) {
-                        val ids = listOf(-1L) + smbServers.map { it.id }
-                        val curIdx = ids.indexOf(settings.syncServerId).coerceAtLeast(0)
-                        val nextId = ids[(curIdx + 1) % ids.size]
+                    val savedIds = listOf(-1L) + smbServers.mapNotNull { it.id.takeIf { id -> id > 0L } }
+                    if (savedIds.size > 1) {
+                        val curIdx = savedIds.indexOf(settings.syncServerId).coerceAtLeast(0)
+                        val nextId = savedIds[(curIdx + 1) % savedIds.size]
                         onSetSyncTarget(nextId, settings.syncFolderPath)
                     }
                 }
@@ -615,7 +629,7 @@ private fun BrowseSyncFolderDialog(
                         val pathDisplay = buildString {
                             append(srv.name)
                             if (srv.shareName.isNotBlank()) append(" / ${srv.shareName}")
-                            if (currentPath.isNotBlank()) append(" / ${currentPath.replace('/', ' ').replace(" ", " / ")}")
+                            if (currentPath.isNotBlank()) append(" / ${currentPath.replace("/", " / ")}")
                         }
                         Text(
                             text = pathDisplay,
