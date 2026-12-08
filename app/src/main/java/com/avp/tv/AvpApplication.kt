@@ -44,7 +44,8 @@ class AvpApplication : Application() {
         multiTvSyncManager = MultiTvSyncManager(
             db = database,
             settingsRepo = settingsRepository,
-            smbBrowser = smbBrowser
+            smbBrowser = smbBrowser,
+            journalFile = java.io.File(filesDir, "avp_sync_journal.json")
         )
     }
 

@@ -1,6 +1,7 @@
 package com.avp.tv.data.db
 
 import android.content.Context
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Delete
@@ -12,6 +13,8 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Update
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.compose.runtime.Immutable
 import com.avp.tv.data.model.NetworkProtocol
 import com.avp.tv.data.model.NetworkServer
@@ -68,8 +71,13 @@ data class FavoriteEntity(
     val protocol: String,
     val isDirectory: Boolean = true,
     val sortOrder: Int = 0,
-    val addedAtMs: Long = System.currentTimeMillis()
-)
+    val addedAtMs: Long = System.currentTimeMillis(),
+    /** Last rename/reorder time (0 if never edited); lets Multi-TV Sync propagate edits. */
+    @ColumnInfo(defaultValue = "0") val updatedAtMs: Long = 0L
+) {
+    val modifiedAtMs: Long
+        get() = maxOf(addedAtMs, updatedAtMs)
+}
 
 @Immutable
 @Entity(tableName = "watch_history")
@@ -140,6 +148,9 @@ interface WatchHistoryDao {
     @Query("SELECT * FROM watch_history ORDER BY lastPlayedMs DESC LIMIT 200")
     suspend fun getAll(): List<WatchHistoryEntity>
 
+    @Query("SELECT uri FROM watch_history")
+    suspend fun getAllUris(): List<String>
+
     @Query("SELECT * FROM watch_history WHERE uri = :uri LIMIT 1")
     suspend fun getByUri(uri: String): WatchHistoryEntity?
 
@@ -155,7 +166,7 @@ interface WatchHistoryDao {
 
 @Database(
     entities = [ServerEntity::class, FavoriteEntity::class, WatchHistoryEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class AvpDatabase : RoomDatabase() {
@@ -164,6 +175,12 @@ abstract class AvpDatabase : RoomDatabase() {
     abstract fun watchHistoryDao(): WatchHistoryDao
 
     companion object {
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE favorites ADD COLUMN updatedAtMs INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         @Volatile
         private var INSTANCE: AvpDatabase? = null
 
@@ -173,7 +190,7 @@ abstract class AvpDatabase : RoomDatabase() {
                     context.applicationContext,
                     AvpDatabase::class.java,
                     "avp_database.db"
-                ).build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_1_2).build().also { INSTANCE = it }
             }
         }
     }

@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -59,7 +60,9 @@ import com.avp.tv.data.model.SharpeningLevel
 import com.avp.tv.data.model.SortOrder
 import com.avp.tv.data.model.ViewMode
 import com.avp.tv.data.prefs.AppSettings
+import com.avp.tv.data.share.ShareSupport
 import com.avp.tv.ui.NavSection
+import com.avp.tv.ui.share.ShareAvpDialog
 import com.avp.tv.ui.theme.AvpColors
 
 private val CACHE_OPTIONS = listOf(500, 1000, 1500, 2500, 4000, 6000)
@@ -105,6 +108,9 @@ fun SettingsScreen(
 ) {
     var showPasswordDialog by remember { mutableStateOf(false) }
     var showSyncFolderDialog by remember { mutableStateOf(false) }
+    var showShareDialog by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val canShareAvp = remember(context) { ShareSupport.isAvailable(context) }
     val smbServers = remember(servers, discoveredDevices) {
         val saved = servers.filter { it.protocol == NetworkProtocol.SMB }
         val savedHosts = saved.map { it.host.lowercase() }.toSet()
@@ -437,6 +443,21 @@ fun SettingsScreen(
             )
         }
 
+        // --- Share AVP (phones and tablets only) ---
+        if (canShareAvp) {
+            item { SectionHeader("SHARE AVP") }
+
+            item {
+                SettingCycleRow(
+                    title = "Share AVP",
+                    subtitle = "Install AVP on another phone or tablet with a QR code, or push it onto an Android TV / Fire TV",
+                    value = "Open",
+                    accent = AvpColors.Primary,
+                    onClick = { showShareDialog = true }
+                )
+            }
+        }
+
         // --- Security ---
         item { SectionHeader("SECURITY") }
 
@@ -500,6 +521,10 @@ fun SettingsScreen(
                 showPasswordDialog = false
             }
         )
+    }
+
+    if (showShareDialog) {
+        ShareAvpDialog(onDismiss = { showShareDialog = false })
     }
 
     if (showSyncFolderDialog) {

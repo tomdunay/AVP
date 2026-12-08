@@ -14,7 +14,10 @@ coroutines = "1.9.0"
 libvlc = "3.6.0"
 smbj = "0.13.0"
 jcifsNg = "2.1.10"
+zxing = "3.5.3"
+dadb = "1.2.10"
 junit = "4.13.2"
+orgJson = "20240303"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -45,8 +48,11 @@ kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-cor
 libvlc-all = { group = "org.videolan.android", name = "libvlc-all", version.ref = "libvlc" }
 smbj = { group = "com.hierynomus", name = "smbj", version.ref = "smbj" }
 jcifs-ng = { group = "eu.agno3.jcifs", name = "jcifs-ng", version.ref = "jcifsNg" }
+zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
+dadb = { group = "dev.mobile", name = "dadb", version.ref = "dadb" }
 
 junit = { group = "junit", name = "junit", version.ref = "junit" }
+org-json = { group = "org.json", name = "json", version.ref = "orgJson" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

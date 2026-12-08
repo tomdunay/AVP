@@ -364,17 +364,36 @@ class SmbBrowser {
                 }
 
                 val smbPath = filePath.replace('/', '\\').trim('\\')
-                share.openFile(
-                    smbPath,
-                    EnumSet.of(AccessMask.GENERIC_WRITE),
-                    EnumSet.of(FileAttributes.FILE_ATTRIBUTE_NORMAL),
-                    SMB2ShareAccess.ALL,
-                    SMB2CreateDisposition.FILE_OVERWRITE_IF,
-                    null
-                ).use { file ->
-                    file.outputStream.use { out ->
-                        out.write(content.toByteArray(Charsets.UTF_8))
-                        out.flush()
+                val bytes = content.toByteArray(Charsets.UTF_8)
+                try {
+                    // Write a temp file, then rename it over the target, so an interrupted write
+                    // can never leave a truncated sync file behind.
+                    share.openFile(
+                        "$smbPath.tmp",
+                        EnumSet.of(AccessMask.GENERIC_WRITE, AccessMask.DELETE),
+                        EnumSet.of(FileAttributes.FILE_ATTRIBUTE_NORMAL),
+                        SMB2ShareAccess.ALL,
+                        SMB2CreateDisposition.FILE_OVERWRITE_IF,
+                        null
+                    ).use { file ->
+                        file.write(bytes, 0L)
+                        file.flush()
+                        file.rename(smbPath, true)
+                    }
+                } catch (atomicErr: Exception) {
+                    // Some routers/NAS do not support rename-with-replace: fall back to overwriting in place
+                    Log.w("AVP_SMB_WRITE", "Atomic write failed (${atomicErr.message}), overwriting in place")
+                    runCatching { share.rm("$smbPath.tmp") }
+                    share.openFile(
+                        smbPath,
+                        EnumSet.of(AccessMask.GENERIC_WRITE),
+                        EnumSet.of(FileAttributes.FILE_ATTRIBUTE_NORMAL),
+                        SMB2ShareAccess.ALL,
+                        SMB2CreateDisposition.FILE_OVERWRITE_IF,
+                        null
+                    ).use { file ->
+                        file.write(bytes, 0L)
+                        file.flush()
                     }
                 }
             } catch (err: Throwable) {

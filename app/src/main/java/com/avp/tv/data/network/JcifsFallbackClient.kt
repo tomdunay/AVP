@@ -165,10 +165,26 @@ object JcifsFallbackClient {
         executeWithFallback(server, "writeTextFile") { ctx, resolvedHost ->
             val url = buildSmbUrl(resolvedHost, server.port, shareName, filePath, isDir = false)
             runCatching { Log.d(JCIFS_TAG, "Writing via jCIFS: $url") }
-            SmbFile(url, ctx).use { file ->
-                file.openOutputStream().use { out ->
-                    out.write(content.toByteArray(Charsets.UTF_8))
-                    out.flush()
+            val bytes = content.toByteArray(Charsets.UTF_8)
+            SmbFile(url, ctx).use { target ->
+                SmbFile("$url.tmp", ctx).use { tmp ->
+                    // Write a temp file first so the existing sync file stays intact if the write is cut off
+                    tmp.openOutputStream().use { out ->
+                        out.write(bytes)
+                        out.flush()
+                    }
+                    val renamed = runCatching {
+                        if (target.exists()) target.delete()
+                        tmp.renameTo(target)
+                    }.isSuccess
+                    if (!renamed) {
+                        Log.w(JCIFS_TAG, "Rename of temp sync file failed, overwriting in place")
+                        target.openOutputStream().use { out ->
+                            out.write(bytes)
+                            out.flush()
+                        }
+                        runCatching { tmp.delete() }
+                    }
                 }
             }
         }

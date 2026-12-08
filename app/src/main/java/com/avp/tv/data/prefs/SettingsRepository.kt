@@ -302,8 +302,14 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
-    suspend fun unhideAllIptvChannels() {
-        context.avpDataStore.edit { it[Keys.HIDDEN_IPTV_CHANNELS] = emptySet() }
+    /** Clears all hidden channels and returns the ones that were hidden. */
+    suspend fun unhideAllIptvChannels(): Set<String> {
+        var previous: Set<String> = emptySet()
+        context.avpDataStore.edit {
+            previous = it[Keys.HIDDEN_IPTV_CHANNELS] ?: emptySet()
+            it[Keys.HIDDEN_IPTV_CHANNELS] = emptySet()
+        }
+        return previous
     }
 
     suspend fun setSyncEnabled(enabled: Boolean) {

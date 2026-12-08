@@ -17,6 +17,12 @@ android {
         versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // One APK for every device: 32-bit and 64-bit ARM libraries side by side
+        // (Android picks the right one at install time). x86 libraries are left out.
+        ndk {
+            abiFilters += listOf("armeabi-v7a", "arm64-v8a")
+        }
     }
 
     buildTypes {
@@ -29,19 +35,6 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-        }
-    }
-
-    splits {
-        abi {
-            isEnable = true
-            reset()
-            if (project.findProperty("includeArm64") == "true" || project.findProperty("universalApk") == "true") {
-                include("armeabi-v7a", "arm64-v8a")
-            } else {
-                include("armeabi-v7a")
-            }
-            isUniversalApk = project.findProperty("universalApk") == "true"
         }
     }
 
@@ -109,7 +102,13 @@ dependencies {
     implementation(libs.smbj)
     implementation(libs.jcifs.ng)
 
+    // Share AVP (phones/tablets): QR code for the download address, and ADB client to push the app onto TVs
+    implementation(libs.zxing.core)
+    implementation(libs.dadb)
+
     testImplementation(libs.junit)
+    // Real org.json for unit tests (the Android stub throws "not mocked")
+    testImplementation(libs.org.json)
     testImplementation(libs.kotlinx.coroutines.test)
     debugImplementation(libs.androidx.compose.ui.tooling)
 }

@@ -23,3 +23,6 @@
 -keep class * extends androidx.room.RoomDatabase
 -keep @androidx.room.Entity class *
 -dontwarn androidx.room.paging.**
+
+# Share AVP: TvPusher reads dadb's stream internals by reflection to add per-packet flow control
+-keep class dadb.AdbStreamImpl { *; }

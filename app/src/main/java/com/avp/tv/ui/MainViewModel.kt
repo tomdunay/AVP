@@ -23,6 +23,7 @@ import com.avp.tv.data.model.SharpeningLevel
 import com.avp.tv.data.model.SortOrder
 import com.avp.tv.data.model.ViewMode
 import com.avp.tv.data.prefs.AppSettings
+import com.avp.tv.data.sync.SyncedSet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -470,6 +471,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (toHide.isEmpty()) return
         viewModelScope.launch {
             settingsRepo.hideIptvChannels(toHide)
+            syncManager.recordSetChange(SyncedSet.HIDDEN_CHANNELS, toHide, present = true)
             showToast("Hid ${toHide.size} offline channel${if (toHide.size == 1) "" else "s"}")
             scheduleBackgroundSync()
         }
@@ -490,6 +492,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleHideIptvChannel(channel: IptvChannel) {
         viewModelScope.launch {
             val hidden = settingsRepo.toggleHiddenIptvChannel(channel.streamUrl)
+            syncManager.recordSetChange(SyncedSet.HIDDEN_CHANNELS, listOf(channel.streamUrl), present = hidden)
             showToast(if (hidden) "Hidden '${channel.name}'" else "Unhidden '${channel.name}'")
             scheduleBackgroundSync()
         }
@@ -501,7 +504,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun unhideAllIptvChannels() {
         viewModelScope.launch {
-            settingsRepo.unhideAllIptvChannels()
+            val previouslyHidden = settingsRepo.unhideAllIptvChannels()
+            syncManager.recordSetChange(SyncedSet.HIDDEN_CHANNELS, previouslyHidden, present = false)
             _iptvState.update { it.copy(showHiddenChannels = false) }
             showToast("All hidden IPTV channels restored")
             scheduleBackgroundSync()
@@ -605,6 +609,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun togglePinIptvCountryToTop(country: String) {
         viewModelScope.launch {
             val pinned = settingsRepo.togglePinnedIptvCountry(country)
+            syncManager.recordSetChange(SyncedSet.PINNED_COUNTRIES, listOf(country), present = pinned)
             showToast(if (pinned) "Pinned '$country' to top" else "Unpinned '$country' from top")
             scheduleBackgroundSync()
         }
@@ -613,6 +618,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun togglePinIptvChannelToTop(channel: IptvChannel) {
         viewModelScope.launch {
             val pinned = settingsRepo.togglePinnedIptvChannel(channel.streamUrl)
+            syncManager.recordSetChange(SyncedSet.PINNED_CHANNELS, listOf(channel.streamUrl), present = pinned)
             showToast(if (pinned) "Pinned '${channel.name}' to top" else "Unpinned '${channel.name}' from top")
             scheduleBackgroundSync()
         }
@@ -648,6 +654,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (clean.isBlank()) return
         viewModelScope.launch {
             settingsRepo.addCustomIptvUrl(clean)
+            syncManager.recordSetChange(SyncedSet.CUSTOM_URLS, listOf(clean), present = true)
             latestSettings = latestSettings.copy(customIptvUrls = latestSettings.customIptvUrls + clean)
             iptvRepo.clearMemoryCache()
             showToast("Added M3U playlist — refreshing IPTV...")
@@ -1040,7 +1047,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val trimmed = newAlias.trim()
         if (trimmed.isEmpty()) return
         viewModelScope.launch {
-            db.favoriteDao().update(favorite.copy(alias = trimmed))
+            db.favoriteDao().update(favorite.copy(alias = trimmed, updatedAtMs = System.currentTimeMillis()))
             showToast("Renamed favorite to '$trimmed'")
             scheduleBackgroundSync()
         }
@@ -1379,6 +1386,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 db.favoriteDao().deleteByUri(item.fullUri)
                 db.watchHistoryDao().deleteByUri(item.fullUri)
                 syncManager.recordFavoriteDeleted(item.fullUri)
+                syncManager.recordWatchHistoryDeleted(item.fullUri)
                 _browserState.update { state ->
                     val updatedRaw = state.rawItems.filterNot { it.id == item.id || it.fullUri == item.fullUri }
                     val updatedVisible = state.visibleItems.filterNot { it.id == item.id || it.fullUri == item.fullUri }
@@ -1408,8 +1416,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         completed = true
                     )
                 )
+                syncManager.recordWatchHistoryUpdated(item.fullUri)
             } else {
                 db.watchHistoryDao().deleteByUri(item.fullUri)
+                syncManager.recordWatchHistoryDeleted(item.fullUri)
             }
             scheduleBackgroundSync()
         }
@@ -1606,8 +1616,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearWatchHistory() {
         viewModelScope.launch {
-            val existing = db.watchHistoryDao().getAll()
-            existing.forEach { syncManager.recordWatchHistoryDeleted(it.uri) }
+            syncManager.recordWatchHistoryDeleted(db.watchHistoryDao().getAllUris())
             db.watchHistoryDao().clearAll()
             scheduleBackgroundSync()
             showToast("Watch history cleared")
