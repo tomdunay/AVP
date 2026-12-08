@@ -8,7 +8,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -21,6 +23,7 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,6 +31,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -53,6 +57,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -68,6 +73,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -75,8 +81,10 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
@@ -117,6 +125,10 @@ class MainActivity : ComponentActivity() {
         viewModel.stopLanDiscovery()
         viewModel.lockAppIfProtected()
     }
+}
+
+private enum class PipCorner {
+    TOP_START, TOP_END, BOTTOM_START, BOTTOM_END
 }
 
 @OptIn(ExperimentalTvMaterial3Api::class, ExperimentalComposeUiApi::class)
@@ -176,7 +188,12 @@ private fun AvpRootApp(viewModel: MainViewModel) {
         return false
     }
 
-    Box(
+    var pipCorner by remember { mutableStateOf(PipCorner.BOTTOM_END) }
+    var pipDragX by remember { mutableFloatStateOf(0f) }
+    var pipDragY by remember { mutableFloatStateOf(0f) }
+    var isDraggingPip by remember { mutableStateOf(false) }
+
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(AvpColors.AmbientBackdrop)
@@ -536,12 +553,78 @@ private fun AvpRootApp(viewModel: MainViewModel) {
 
             // Always kept in the same composition slot so shrinking/expanding PiP NEVER restarts VLC!
             if (activeSession != null) {
+                val density = LocalDensity.current
+                val rootW = constraints.maxWidth.toFloat()
+                val rootH = constraints.maxHeight.toFloat()
+                val pipW = with(density) { 320.dp.toPx() }
+                val pipH = with(density) { 206.dp.toPx() }
+                val marginPx = with(density) { 24.dp.toPx() }
+                val swipeThrowPx = with(density) { 40.dp.toPx() }
+
+                val leftX = marginPx
+                val rightX = (rootW - pipW - marginPx).coerceAtLeast(marginPx)
+                val topY = marginPx
+                val bottomY = (rootH - pipH - marginPx).coerceAtLeast(marginPx)
+
+                val cornerX = if (pipCorner == PipCorner.TOP_END || pipCorner == PipCorner.BOTTOM_END) rightX else leftX
+                val cornerY = if (pipCorner == PipCorner.BOTTOM_START || pipCorner == PipCorner.BOTTOM_END) bottomY else topY
+
+                val targetX = (cornerX + pipDragX).coerceIn(0f, (rootW - pipW).coerceAtLeast(0f))
+                val targetY = (cornerY + pipDragY).coerceIn(0f, (rootH - pipH).coerceAtLeast(0f))
+
+                val animatedPipX by animateFloatAsState(
+                    targetValue = targetX,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    ),
+                    label = "pipX"
+                )
+                val animatedPipY by animateFloatAsState(
+                    targetValue = targetY,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    ),
+                    label = "pipY"
+                )
+                val displayPipX = if (isDraggingPip) targetX else animatedPipX
+                val displayPipY = if (isDraggingPip) targetY else animatedPipY
+
                 PlayerScreen(
                     session = activeSession,
                     settings = settings,
                     isPipMode = isPipMode,
                     onEnterPip = viewModel::enterPipMode,
                     onExitPip = viewModel::exitPipMode,
+                    onPipDrag = { dx, dy ->
+                        isDraggingPip = true
+                        pipDragX += dx
+                        pipDragY += dy
+                    },
+                    onPipDragEnd = { totalDx, totalDy ->
+                        val dropCenterX = (cornerX + pipDragX) + (pipW / 2f)
+                        val dropCenterY = (cornerY + pipDragY) + (pipH / 2f)
+                        val newRight = when {
+                            totalDx > swipeThrowPx -> true
+                            totalDx < -swipeThrowPx -> false
+                            else -> dropCenterX > (rootW / 2f)
+                        }
+                        val newBottom = when {
+                            totalDy > swipeThrowPx -> true
+                            totalDy < -swipeThrowPx -> false
+                            else -> dropCenterY > (rootH / 2f)
+                        }
+                        pipCorner = when {
+                            !newBottom && !newRight -> PipCorner.TOP_START
+                            !newBottom && newRight -> PipCorner.TOP_END
+                            newBottom && !newRight -> PipCorner.BOTTOM_START
+                            else -> PipCorner.BOTTOM_END
+                        }
+                        pipDragX = 0f
+                        pipDragY = 0f
+                        isDraggingPip = false
+                    },
                     onSaveProgress = viewModel::saveWatchProgress,
                     onPlayNext = viewModel::playNextInPlaylist,
                     onPlayPrevious = viewModel::playPreviousInPlaylist,
@@ -550,8 +633,8 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                     onExit = viewModel::closePlayer,
                     modifier = if (isPipMode) {
                         Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(end = 24.dp, bottom = 24.dp)
+                            .align(Alignment.TopStart)
+                            .offset { IntOffset(displayPipX.roundToInt(), displayPipY.roundToInt()) }
                             .width(320.dp)
                             .height(206.dp)
                     } else {
@@ -612,7 +695,12 @@ private fun PasswordLockScreen(
     var password by remember { mutableStateOf("") }
     var showError by remember { mutableStateOf(false) }
 
-    Box(
+    var pipCorner by remember { mutableStateOf(PipCorner.BOTTOM_END) }
+    var pipDragX by remember { mutableFloatStateOf(0f) }
+    var pipDragY by remember { mutableFloatStateOf(0f) }
+    var isDraggingPip by remember { mutableStateOf(false) }
+
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(AvpColors.AmbientBackdrop),

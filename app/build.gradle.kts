@@ -36,12 +36,12 @@ android {
         abi {
             isEnable = true
             reset()
-            if (project.findProperty("includeArm64") == "true") {
+            if (project.findProperty("includeArm64") == "true" || project.findProperty("universalApk") == "true") {
                 include("armeabi-v7a", "arm64-v8a")
             } else {
                 include("armeabi-v7a")
             }
-            isUniversalApk = false
+            isUniversalApk = project.findProperty("universalApk") == "true"
         }
     }
 

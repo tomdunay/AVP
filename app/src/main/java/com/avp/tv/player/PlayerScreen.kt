@@ -45,6 +45,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -134,6 +135,8 @@ fun PlayerScreen(
     isPipMode: Boolean = false,
     onEnterPip: () -> Unit = {},
     onExitPip: () -> Unit = {},
+    onPipDrag: (dx: Float, dy: Float) -> Unit = { _, _ -> },
+    onPipDragEnd: (totalDx: Float, totalDy: Float) -> Unit = { _, _ -> },
     onSaveProgress: (positionMs: Long, durationMs: Long) -> Unit,
     onPlayNext: () -> Boolean,
     onPlayPrevious: () -> Boolean,
@@ -568,6 +571,35 @@ fun PlayerScreen(
         (scrubOriginMs.toFloat() / uiState.durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
 
+    val currentOnPipDrag by rememberUpdatedState(onPipDrag)
+    val currentOnPipDragEnd by rememberUpdatedState(onPipDragEnd)
+    val pipDragModifier = if (isPipMode && hasTouchscreen) {
+        Modifier.pointerInput(Unit) {
+            var totalDx = 0f
+            var totalDy = 0f
+            detectDragGestures(
+                onDragStart = {
+                    totalDx = 0f
+                    totalDy = 0f
+                },
+                onDragEnd = {
+                    currentOnPipDragEnd(totalDx, totalDy)
+                },
+                onDragCancel = {
+                    currentOnPipDragEnd(totalDx, totalDy)
+                },
+                onDrag = { change, dragAmount ->
+                    change.consume()
+                    totalDx += dragAmount.x
+                    totalDy += dragAmount.y
+                    currentOnPipDrag(dragAmount.x, dragAmount.y)
+                }
+            )
+        }
+    } else {
+        Modifier
+    }
+
     Column(
         modifier = modifier
             .then(
@@ -576,6 +608,7 @@ fun PlayerScreen(
                         .clip(RoundedCornerShape(14.dp))
                         .background(Color(0xFF0B0F1A))
                         .border(BorderStroke(2.dp, AvpColors.Primary), RoundedCornerShape(14.dp))
+                        .then(pipDragModifier)
                 } else {
                     Modifier
                         .fillMaxSize()
@@ -881,7 +914,28 @@ fun PlayerScreen(
                                 )
                             }
                             .pointerInput(isPipMode) {
-                                if (!isPipMode) {
+                                if (isPipMode) {
+                                    var totalDx = 0f
+                                    var totalDy = 0f
+                                    detectDragGestures(
+                                        onDragStart = {
+                                            totalDx = 0f
+                                            totalDy = 0f
+                                        },
+                                        onDragEnd = {
+                                            currentOnPipDragEnd(totalDx, totalDy)
+                                        },
+                                        onDragCancel = {
+                                            currentOnPipDragEnd(totalDx, totalDy)
+                                        },
+                                        onDrag = { change, dragAmount ->
+                                            change.consume()
+                                            totalDx += dragAmount.x
+                                            totalDy += dragAmount.y
+                                            currentOnPipDrag(dragAmount.x, dragAmount.y)
+                                        }
+                                    )
+                                } else {
                                     val pipThresholdPx = 72.dp.toPx()
                                     val topEdgeGuardPx = 36.dp.toPx()
                                     var totalDragY = 0f
