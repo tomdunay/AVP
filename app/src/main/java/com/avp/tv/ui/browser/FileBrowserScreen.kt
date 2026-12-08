@@ -1,6 +1,5 @@
 package com.avp.tv.ui.browser
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -112,8 +111,6 @@ fun FileBrowserScreen(
     onRefresh: () -> Unit,
     onSearchQueryChange: (String) -> Unit
 ) {
-    BackHandler { onNavigateUp() }
-
     val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
@@ -155,16 +152,23 @@ fun FileBrowserScreen(
     }
     val restoreFocusRequester = remember { FocusRequester() }
 
-    // Restore scroll position & exact item focus cleanly when switching/returning to folders
-    LaunchedEffect(state.server?.id, state.currentPath, state.initialScrollIndex, displayedItems.isNotEmpty()) {
-        if (displayedItems.isEmpty()) return@LaunchedEffect
+    // Restore scroll position & exact item focus cleanly whenever a folder finishes loading or changes
+    LaunchedEffect(
+        state.server?.id,
+        state.currentPath,
+        state.currentDirectUri,
+        state.isLoading,
+        state.initialScrollIndex,
+        displayedItems.size
+    ) {
+        if (state.isLoading || displayedItems.isEmpty()) return@LaunchedEffect
         val target = state.initialScrollIndex.coerceIn(0, (displayedItems.size - 1).coerceAtLeast(0))
         if (state.viewMode == ViewMode.LIST) {
             listState.scrollToItem(target)
         } else {
             gridState.scrollToItem(target)
         }
-        delay(40)
+        delay(50)
         runCatching { restoreFocusRequester.requestFocus() }
     }
 

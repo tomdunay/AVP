@@ -3,6 +3,7 @@ package com.avp.tv.player
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.Handler
 import android.os.Looper
 import android.view.PixelCopy
@@ -26,6 +27,8 @@ import org.videolan.libvlc.Dialog
 import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
+import org.videolan.libvlc.RendererDiscoverer
+import org.videolan.libvlc.RendererItem
 import org.videolan.libvlc.interfaces.IMedia
 import org.videolan.libvlc.util.VLCVideoLayout
 import java.util.concurrent.Executors
@@ -35,6 +38,13 @@ import java.util.concurrent.atomic.AtomicLong
 data class TrackOption(
     val id: Int,
     val name: String
+)
+
+@Immutable
+data class CastDeviceOption(
+    val id: String,
+    val name: String,
+    val type: String
 )
 
 enum class AspectScaleMode(val label: String, val vlcScale: MediaPlayer.ScaleType) {
@@ -61,6 +71,7 @@ data class PlayerUiState(
     val subtitleTracks: List<TrackOption> = emptyList(),
     val selectedSubtitleTrackId: Int = -1,
     val videoFps: Float = 0f,
+    val activeCastDeviceName: String? = null,
     val errorMessage: String? = null,
     val errorUri: String? = null,
     val hasEnded: Boolean = false
@@ -70,6 +81,7 @@ class VlcPlayerController(
     context: Context,
     initialSettings: AppSettings
 ) {
+    private val appContext = context.applicationContext
     private val libVlc: LibVLC
     private val mediaPlayer: MediaPlayer
 
@@ -82,6 +94,18 @@ class VlcPlayerController(
     // Separate high-frequency (4Hz) position stream so PlayerScreen doesn't recompose 4x/sec during playback or PiP
     private val _positionMs = MutableStateFlow(0L)
     val positionMs: StateFlow<Long> = _positionMs.asStateFlow()
+
+    // Chromecast / Renderer discovery state
+    private val _castDevices = MutableStateFlow<List<CastDeviceOption>>(emptyList())
+    val castDevices: StateFlow<List<CastDeviceOption>> = _castDevices.asStateFlow()
+    private val _isScanningCast = MutableStateFlow(false)
+    val isScanningCast: StateFlow<Boolean> = _isScanningCast.asStateFlow()
+
+    private val rendererLock = Any()
+    private val rendererItems = LinkedHashMap<String, RendererItem>()
+    private val activeDiscoverers = mutableListOf<RendererDiscoverer>()
+    private var activeRenderer: RendererItem? = null
+    private var castMulticastLock: WifiManager.MulticastLock? = null
 
     @Volatile
     private var pendingSeekMs: Long = 0L
@@ -662,11 +686,159 @@ class VlcPlayerController(
     fun currentPositionMs(): Long = if (released) 0L else _positionMs.value.coerceAtLeast(0L)
     fun currentDurationMs(): Long = if (released) 0L else _uiState.value.durationMs.coerceAtLeast(0L)
 
+    // --- Chromecast / Renderer Discovery & Casting ---
+
+    fun startCastDiscovery() {
+        if (released) return
+        _isScanningCast.value = true
+        runVlc {
+            stopCastDiscoveryBlocking(clearDevices = false)
+            runCatching {
+                val wifi = appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                castMulticastLock = wifi?.createMulticastLock("avp_cast_discovery")?.apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+            }
+            val descriptions = runCatching { RendererDiscoverer.list(libVlc) }.getOrNull() ?: emptyArray()
+            for (desc in descriptions) {
+                runCatching {
+                    val discoverer = RendererDiscoverer(libVlc, desc.name)
+                    discoverer.setEventListener { event ->
+                        if (released) return@setEventListener
+                        val item = event.item ?: return@setEventListener
+                        val key = item.name.ifBlank { item.displayName }
+                        when (event.type) {
+                            RendererDiscoverer.Event.ItemAdded -> {
+                                synchronized(rendererLock) {
+                                    if (!rendererItems.containsKey(key)) {
+                                        item.retain()
+                                        rendererItems[key] = item
+                                    }
+                                    publishCastDevicesLocked()
+                                }
+                            }
+                            RendererDiscoverer.Event.ItemDeleted -> {
+                                synchronized(rendererLock) {
+                                    rendererItems.remove(key)?.let { removed ->
+                                        if (removed !== activeRenderer) {
+                                            runCatching { removed.release() }
+                                        }
+                                    }
+                                    publishCastDevicesLocked()
+                                }
+                            }
+                        }
+                    }
+                    if (discoverer.start()) {
+                        synchronized(rendererLock) { activeDiscoverers.add(discoverer) }
+                    } else {
+                        runCatching { discoverer.release() }
+                    }
+                }
+            }
+        }
+    }
+
+    fun stopCastDiscovery() {
+        _isScanningCast.value = false
+        runVlc { stopCastDiscoveryBlocking(clearDevices = false) }
+    }
+
+    private fun stopCastDiscoveryBlocking(clearDevices: Boolean) {
+        val toStop = synchronized(rendererLock) {
+            val list = activeDiscoverers.toList()
+            activeDiscoverers.clear()
+            list
+        }
+        for (d in toStop) {
+            runCatching { d.setEventListener(null) }
+            runCatching { d.stop() }
+            runCatching { d.release() }
+        }
+        runCatching {
+            castMulticastLock?.let { if (it.isHeld) it.release() }
+            castMulticastLock = null
+        }
+        if (clearDevices) {
+            synchronized(rendererLock) {
+                rendererItems.values.forEach { item ->
+                    if (item !== activeRenderer) {
+                        runCatching { item.release() }
+                    }
+                }
+                rendererItems.clear()
+                _castDevices.value = emptyList()
+            }
+        }
+    }
+
+    private fun publishCastDevicesLocked() {
+        _castDevices.value = rendererItems.entries.map { (id, item) ->
+            CastDeviceOption(
+                id = id,
+                name = item.displayName.ifBlank { id },
+                type = item.type.ifBlank { "chromecast" }
+            )
+        }.sortedBy { it.name.lowercase() }
+    }
+
+    fun selectCastDevice(deviceId: String?) {
+        if (released) return
+        val resumePos = currentPositionMs()
+        val uri = lastUriString
+        val subs = lastSubtitles
+
+        if (deviceId == null) {
+            _uiState.update { it.copy(activeCastDeviceName = null) }
+            runVlc {
+                val prev = synchronized(rendererLock) {
+                    val p = activeRenderer
+                    activeRenderer = null
+                    p
+                }
+                runCatching { mediaPlayer.setRenderer(null) }
+                if (prev != null) {
+                    val stillInMap = synchronized(rendererLock) { rendererItems.values.any { it === prev } }
+                    if (!stillInMap) runCatching { prev.release() }
+                }
+                if (uri != null && attached) {
+                    mainHandler.post { if (!released) playMedia(uri, subs, resumePos) }
+                }
+            }
+            return
+        }
+
+        val targetItem = synchronized(rendererLock) {
+            rendererItems[deviceId]?.also { it.retain() }
+        } ?: return
+
+        val displayName = targetItem.displayName.ifBlank { deviceId }
+        _uiState.update { it.copy(activeCastDeviceName = displayName, isBuffering = true) }
+
+        runVlc {
+            val prev = synchronized(rendererLock) {
+                val p = activeRenderer
+                activeRenderer = targetItem
+                p
+            }
+            runCatching { mediaPlayer.setRenderer(targetItem) }
+            if (prev != null && prev !== targetItem) {
+                val stillInMap = synchronized(rendererLock) { rendererItems.values.any { it === prev } }
+                if (!stillInMap) runCatching { prev.release() }
+            }
+            if (uri != null) {
+                mainHandler.post { if (!released) playMedia(uri, subs, resumePos) }
+            }
+        }
+    }
+
     fun release() {
         if (released) return
         released = true
         playGeneration.incrementAndGet()
         cancelPendingReconnect()
+        _isScanningCast.value = false
         // Clear listener and detach views immediately on main thread (<1ms, no native input lock)
         runCatching { mediaPlayer.setEventListener(null) }
         if (attached) {
@@ -681,6 +853,14 @@ class VlcPlayerController(
         val vlc = libVlc
         runCatching {
             vlcExecutor.execute {
+                stopCastDiscoveryBlocking(clearDevices = true)
+                val active = synchronized(rendererLock) {
+                    val a = activeRenderer
+                    activeRenderer = null
+                    a
+                }
+                runCatching { mp.setRenderer(null) }
+                runCatching { active?.release() }
                 runCatching { mp.stop() }
                 runCatching { mp.release() }
                 runCatching { Dialog.setCallbacks(vlc, null) }

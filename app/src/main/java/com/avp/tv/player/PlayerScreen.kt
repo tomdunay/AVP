@@ -53,6 +53,9 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Audiotrack
+import androidx.compose.material.icons.rounded.Cast
+import androidx.compose.material.icons.rounded.CastConnected
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.FastForward
@@ -66,6 +69,7 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -143,6 +147,11 @@ fun PlayerScreen(
     val scope = rememberCoroutineScope()
     val hasTouchscreen = remember(context) {
         context.packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
+    }
+    val isTabletOrPhone = remember(context) {
+        val pm = context.packageManager
+        pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN) &&
+            !pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
     }
     val audioManager = remember(context) {
         context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
@@ -249,7 +258,17 @@ fun PlayerScreen(
     var showAudioDialog by remember { mutableStateOf(false) }
     var showAudioSyncOverlay by remember { mutableStateOf(false) }
     var showSubtitleDialog by remember { mutableStateOf(false) }
+    var showCastDialog by remember { mutableStateOf(false) }
     var isProgressBarFocused by remember { mutableStateOf(false) }
+
+    // Discover Chromecast devices lazily only while the Cast picker dialog is open
+    LaunchedEffect(showCastDialog) {
+        if (showCastDialog) {
+            controller.startCastDiscovery()
+        } else {
+            controller.stopCastDiscovery()
+        }
+    }
     var consumedBackDown by remember { mutableStateOf(false) }
     var consumedCenterDown by remember { mutableStateOf(false) }
 
@@ -443,9 +462,10 @@ fun PlayerScreen(
         isScrubbing,
         showAudioDialog,
         showAudioSyncOverlay,
-        showSubtitleDialog
+        showSubtitleDialog,
+        showCastDialog
     ) {
-        if (showControls && uiState.isPlaying && !isScrubbing && !showAudioDialog && !showAudioSyncOverlay && !showSubtitleDialog) {
+        if (showControls && uiState.isPlaying && !isScrubbing && !showAudioDialog && !showAudioSyncOverlay && !showSubtitleDialog && !showCastDialog) {
             delay(5000)
             if (System.currentTimeMillis() - lastInteractionMs >= 4900 && !isScrubbing && !showAudioSyncOverlay) {
                 showControls = false
@@ -508,6 +528,7 @@ fun PlayerScreen(
             showAudioSyncOverlay = false
             showAudioDialog = false
             showSubtitleDialog = false
+            showCastDialog = false
             isScrubbing = false
         } else {
             delay(50)
@@ -521,9 +542,10 @@ fun PlayerScreen(
                 showAudioSyncOverlay = false
                 showControls = false
             }
-            showAudioDialog || showSubtitleDialog -> {
+            showAudioDialog || showSubtitleDialog || showCastDialog -> {
                 showAudioDialog = false
                 showSubtitleDialog = false
+                showCastDialog = false
                 showControls = false
             }
             isScrubbing -> {
@@ -618,7 +640,7 @@ fun PlayerScreen(
                 val code = native.keyCode
 
                 // Handle single-press BACK directly in preview so HUD/overlays ALWAYS dismiss in 1 click!
-                if (code == KeyEvent.KEYCODE_BACK && !showAudioDialog && !showSubtitleDialog) {
+                if (code == KeyEvent.KEYCODE_BACK && !showAudioDialog && !showSubtitleDialog && !showCastDialog) {
                     if (native.action == KeyEvent.ACTION_DOWN) {
                         if (native.repeatCount == 0 && (showAudioSyncOverlay || isScrubbing || showControls)) {
                             consumedBackDown = true
@@ -661,7 +683,7 @@ fun PlayerScreen(
                     return@onPreviewKeyEvent false
                 }
 
-                if (showAudioDialog || showSubtitleDialog) {
+                if (showAudioDialog || showSubtitleDialog || showCastDialog) {
                     return@onPreviewKeyEvent false
                 }
 
@@ -874,7 +896,7 @@ fun PlayerScreen(
                                             triggeredPip = false
                                             // Ignore drags starting at the very top bezel (Android notification shade)
                                             ignoreGesture = startOffset.y < topEdgeGuardPx ||
-                                                showAudioDialog || showSubtitleDialog || showAudioSyncOverlay
+                                                showAudioDialog || showSubtitleDialog || showCastDialog || showAudioSyncOverlay
                                             isVolumeGesture = !ignoreGesture &&
                                                 audioManager != null &&
                                                 size.width > 0 &&
@@ -918,6 +940,42 @@ fun PlayerScreen(
                     }
                 )
         )
+
+        // Active Chromecast banner (video renders on the remote Chromecast TV)
+        uiState.activeCastDeviceName?.let { castName ->
+            if (!isPipMode && uiState.errorMessage == null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.65f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CastConnected,
+                            contentDescription = "Casting",
+                            tint = AvpColors.Secondary,
+                            modifier = Modifier.size(48.dp)
+                        )
+                        Text(
+                            text = "Casting to $castName",
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = Color.White
+                        )
+                        Text(
+                            text = session.currentItem.name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = AvpColors.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
 
         // Buffering / Reconnecting indicator (hidden while scrubbing so paused frames stay crystal clear)
         if (uiState.isBuffering && uiState.errorMessage == null && !isScrubbing) {
@@ -1189,6 +1247,17 @@ fun PlayerScreen(
                                     }
                                 )
                             }
+                            if (isTabletOrPhone) {
+                                HudPillButton(
+                                    icon = if (uiState.activeCastDeviceName != null) Icons.Rounded.CastConnected else Icons.Rounded.Cast,
+                                    label = uiState.activeCastDeviceName?.let { "Cast: $it" } ?: "Cast",
+                                    highlighted = uiState.activeCastDeviceName != null,
+                                    onClick = {
+                                        pingControls(true)
+                                        showCastDialog = true
+                                    }
+                                )
+                            }
                             HudPillButton(
                                 icon = Icons.Rounded.PictureInPictureAlt,
                                 label = "PiP",
@@ -1197,37 +1266,45 @@ fun PlayerScreen(
                                     onEnterPip()
                                 }
                             )
-                            val audioLabel = if (uiState.audioDelayMs != 0L) {
-                                val sign = if (uiState.audioDelayMs > 0L) "+" else ""
-                                "Audio (${sign}${uiState.audioDelayMs}ms)"
-                            } else {
-                                "Audio"
+                            val isIptvStream = session.isIptv || (session.server == null && (
+                                session.currentItem.fullUri.startsWith("http://", ignoreCase = true) ||
+                                    session.currentItem.fullUri.startsWith("https://", ignoreCase = true) ||
+                                    session.currentItem.fullUri.startsWith("rtsp://", ignoreCase = true) ||
+                                    session.currentItem.fullUri.startsWith("rtmp://", ignoreCase = true)
+                                ))
+                            if (!isIptvStream) {
+                                val audioLabel = if (uiState.audioDelayMs != 0L) {
+                                    val sign = if (uiState.audioDelayMs > 0L) "+" else ""
+                                    "Audio (${sign}${uiState.audioDelayMs}ms)"
+                                } else {
+                                    "Audio"
+                                }
+                                HudPillButton(
+                                    icon = Icons.Rounded.Audiotrack,
+                                    label = audioLabel,
+                                    highlighted = uiState.audioDelayMs != 0L,
+                                    onClick = {
+                                        pingControls(true)
+                                        showAudioDialog = true
+                                    }
+                                )
+                                HudPillButton(
+                                    icon = Icons.Rounded.Subtitles,
+                                    label = "Subtitles",
+                                    onClick = {
+                                        pingControls(true)
+                                        showSubtitleDialog = true
+                                    }
+                                )
+                                HudPillButton(
+                                    icon = Icons.Rounded.Speed,
+                                    label = String.format(Locale.US, "%.2gx", uiState.playbackRate),
+                                    onClick = {
+                                        pingControls(true)
+                                        controller.cyclePlaybackRate()
+                                    }
+                                )
                             }
-                            HudPillButton(
-                                icon = Icons.Rounded.Audiotrack,
-                                label = audioLabel,
-                                highlighted = uiState.audioDelayMs != 0L,
-                                onClick = {
-                                    pingControls(true)
-                                    showAudioDialog = true
-                                }
-                            )
-                            HudPillButton(
-                                icon = Icons.Rounded.Subtitles,
-                                label = "Subtitles",
-                                onClick = {
-                                    pingControls(true)
-                                    showSubtitleDialog = true
-                                }
-                            )
-                            HudPillButton(
-                                icon = Icons.Rounded.Speed,
-                                label = String.format(Locale.US, "%.2gx", uiState.playbackRate),
-                                onClick = {
-                                    pingControls(true)
-                                    controller.cyclePlaybackRate()
-                                }
-                            )
                             HudPillButton(
                                 icon = Icons.Rounded.AspectRatio,
                                 label = uiState.scaleMode.label,
@@ -1403,6 +1480,174 @@ fun PlayerScreen(
             },
             onDismiss = { showSubtitleDialog = false }
         )
+    }
+
+    if (!isPipMode && showCastDialog) {
+        val castDevices by controller.castDevices.collectAsState()
+        val isScanningCast by controller.isScanningCast.collectAsState()
+        CastPickerDialog(
+            devices = castDevices,
+            activeDeviceName = uiState.activeCastDeviceName,
+            isScanning = isScanningCast,
+            onSelectDevice = { deviceId ->
+                controller.selectCastDevice(deviceId)
+                showCastDialog = false
+                pingControls(true)
+            },
+            onDismiss = { showCastDialog = false }
+        )
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun CastPickerDialog(
+    devices: List<CastDeviceOption>,
+    activeDeviceName: String?,
+    isScanning: Boolean,
+    onSelectDevice: (String?) -> Unit,
+    onDismiss: () -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .width(440.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(AvpColors.SurfaceElevated)
+                .border(1.dp, AvpColors.Divider, RoundedCornerShape(18.dp))
+                .padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Cast,
+                        contentDescription = null,
+                        tint = AvpColors.Secondary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Text(
+                        text = "Cast to Device",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = AvpColors.TextPrimary
+                    )
+                }
+                if (isScanning) {
+                    CircularProgressIndicator(
+                        color = AvpColors.Primary,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            // Local playback option
+            val isLocal = activeDeviceName == null
+            Surface(
+                onClick = { onSelectDevice(null) },
+                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                colors = ClickableSurfaceDefaults.colors(
+                    containerColor = if (isLocal) AvpColors.Primary.copy(alpha = 0.22f) else AvpColors.Surface,
+                    focusedContainerColor = AvpColors.Primary,
+                    contentColor = Color.White
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Tv,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = "This Device (Play Locally)",
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (isLocal) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = "Selected",
+                            tint = AvpColors.Secondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            if (devices.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 18.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (isScanning) "Searching for Chromecast devices on Wi-Fi..." else "No Chromecast devices found on this network.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = AvpColors.TextSecondary
+                    )
+                }
+            } else {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(devices, key = { it.id }) { dev ->
+                        val isSelected = activeDeviceName == dev.name
+                        Surface(
+                            onClick = { onSelectDevice(dev.id) },
+                            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                            colors = ClickableSurfaceDefaults.colors(
+                                containerColor = if (isSelected) AvpColors.Secondary.copy(alpha = 0.25f) else AvpColors.Surface,
+                                focusedContainerColor = AvpColors.Primary,
+                                contentColor = Color.White
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isSelected) Icons.Rounded.CastConnected else Icons.Rounded.Cast,
+                                    contentDescription = null,
+                                    tint = if (isSelected) AvpColors.Secondary else Color.White,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = dev.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = "Connected",
+                                        tint = AvpColors.Secondary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

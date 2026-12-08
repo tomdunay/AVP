@@ -786,6 +786,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val state = _browserState.value
         if (state.server == null) return false
         if (state.navStack.size <= 1) {
+            loadJob?.cancel()
+            filterJob?.cancel()
             _browserState.update {
                 it.copy(
                     server = null,
@@ -794,6 +796,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     navStack = emptyList(),
                     rawItems = emptyList(),
                     visibleItems = emptyList(),
+                    isLoading = false,
+                    isRefreshing = false,
                     errorMessage = null
                 )
             }
@@ -869,10 +873,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
 
+            val needsFullLoad = cachedEntry == null || cachedEntry.items.isEmpty()
             _browserState.update {
                 it.copy(
-                    isLoading = cachedEntry == null || cachedEntry.items.isEmpty(),
-                    isRefreshing = cachedEntry != null && cachedEntry.items.isNotEmpty(),
+                    rawItems = if (needsFullLoad) emptyList() else it.rawItems,
+                    visibleItems = if (needsFullLoad) emptyList() else it.visibleItems,
+                    isLoading = needsFullLoad,
+                    isRefreshing = !needsFullLoad,
                     errorMessage = null,
                     initialScrollIndex = savedIndex
                 )
@@ -1129,6 +1136,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 0L
             }
+            val isLiveIptv = server == null && (
+                entry.uri.startsWith("http://", ignoreCase = true) ||
+                    entry.uri.startsWith("https://", ignoreCase = true) ||
+                    entry.uri.startsWith("rtsp://", ignoreCase = true) ||
+                    entry.uri.startsWith("rtmp://", ignoreCase = true)
+                )
             _playbackSession.value = PlaybackSession(
                 currentItem = item,
                 playlist = listOf(item),
@@ -1136,7 +1149,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 sidecarSubtitles = emptyList(),
                 startPositionMs = startPos,
                 server = server,
-                parentPath = entry.parentPath
+                parentPath = entry.parentPath,
+                isIptv = isLiveIptv
             )
         }
     }
@@ -1164,6 +1178,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val startPos = if (history != null && !history.completed && settings.value.resumeMode != ResumeMode.OFF) {
                 history.positionMs
             } else 0L
+            val isLiveIptv = item.fullUri.startsWith("http://", ignoreCase = true) ||
+                item.fullUri.startsWith("https://", ignoreCase = true) ||
+                item.fullUri.startsWith("rtsp://", ignoreCase = true) ||
+                item.fullUri.startsWith("rtmp://", ignoreCase = true)
             _playbackSession.value = PlaybackSession(
                 currentItem = item,
                 playlist = listOf(item),
@@ -1171,7 +1189,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 sidecarSubtitles = emptyList(),
                 startPositionMs = startPos,
                 server = null,
-                parentPath = ""
+                parentPath = "",
+                isIptv = isLiveIptv
             )
         }
     }

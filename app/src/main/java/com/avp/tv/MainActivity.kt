@@ -53,6 +53,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -130,10 +131,19 @@ private fun AvpRootApp(viewModel: MainViewModel) {
     val isBrowserOpen by remember(viewModel) {
         viewModel.browserState.map { it.server != null }.distinctUntilChanged()
     }.collectAsState(initial = false)
+    val isIptvCountryOpen by remember(viewModel) {
+        viewModel.iptvState.map { it.selectedCountry != null }.distinctUntilChanged()
+    }.collectAsState(initial = false)
 
     val isNavRailHidden = settings.navRailHidden
     var isNavRailPeeking by remember { mutableStateOf(false) }
     var lastPeekDismissMs by remember { mutableLongStateOf(0L) }
+    var bounceFocusToken by remember { mutableIntStateOf(0) }
+    val navKeyTracker = remember {
+        object {
+            var lastLeftArrowMs = 0L
+        }
+    }
     val peekRailFocusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
 
@@ -144,12 +154,40 @@ private fun AvpRootApp(viewModel: MainViewModel) {
         }
     }
 
+    fun canNavigateBackInMainApp(): Boolean {
+        if (isNavRailHidden && isNavRailPeeking) return true
+        if (isBrowserOpen) return true
+        if (selectedSection == NavSection.IPTV && isIptvCountryOpen) return true
+        return false
+    }
+
+    fun performBackInMainApp(): Boolean {
+        if (isNavRailHidden && isNavRailPeeking) {
+            dismissPeekRail()
+            return true
+        }
+        if (viewModel.browserState.value.server != null) {
+            return viewModel.navigateUp()
+        }
+        if (selectedSection == NavSection.IPTV && viewModel.iptvState.value.selectedCountry != null) {
+            viewModel.selectIptvCountry(null, null)
+            return true
+        }
+        return false
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(AvpColors.AmbientBackdrop)
             .onPreviewKeyEvent { keyEvent ->
                 val native = keyEvent.nativeKeyEvent
+                val showingMain = playbackSession == null || isPipMode
+                if (native.action == KeyEvent.ACTION_DOWN) {
+                    if (native.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                        navKeyTracker.lastLeftArrowMs = System.currentTimeMillis()
+                    }
+                }
                 if (native.action == KeyEvent.ACTION_DOWN && native.repeatCount == 0) {
                     if (isPipMode && playbackSession != null && native.keyCode == KeyEvent.KEYCODE_MENU) {
                         viewModel.exitPipMode()
@@ -157,7 +195,6 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                     }
                     // Whenever the hidden left menu is peeking as an overlay, pressing Right
                     // ALWAYS dismisses it cleanly regardless of which screen or button has focus!
-                    val showingMain = playbackSession == null || isPipMode
                     if (showingMain && isNavRailHidden && isNavRailPeeking &&
                         native.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
                     ) {
@@ -196,8 +233,17 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                 }
             }
 
-            BackHandler(enabled = showMainApp && isNavRailHidden && isNavRailPeeking) {
-                dismissPeekRail()
+            LaunchedEffect(bounceFocusToken) {
+                if (bounceFocusToken > 0 && isNavRailHidden && !isNavRailPeeking) {
+                    delay(16)
+                    runCatching { focusManager.moveFocus(FocusDirection.Right) }
+                }
+            }
+
+            // Authoritative root-level BackHandler (for Android gesture back & non-key Back dispatch):
+            // Steps up one level in Network/IPTV or closes peeking menu; only exits the app at top level.
+            BackHandler(enabled = showMainApp && canNavigateBackInMainApp()) {
+                performBackInMainApp()
             }
 
             if (showMainApp) {
@@ -227,18 +273,23 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                                     .background(AvpColors.Divider)
                             )
                         } else if (!isNavRailPeeking) {
-                            // Invisible 2dp left-edge focus catcher: pressing Left from the leftmost item
-                            // smoothly reveals the hidden menu bar (with cooldown so focus recovery never re-opens it).
+                            // Invisible 2dp left-edge focus catcher: ONLY reveals the hidden menu bar when
+                            // the user explicitly pressed Left from the leftmost item (never on folder navigation/loading).
                             Box(
                                 modifier = Modifier
                                     .width(2.dp)
                                     .fillMaxHeight()
                                     .onFocusChanged { focusState ->
                                         if (focusState.isFocused) {
-                                            if (System.currentTimeMillis() - lastPeekDismissMs > 500L) {
+                                            val now = System.currentTimeMillis()
+                                            val pressedLeftJustNow = (now - navKeyTracker.lastLeftArrowMs) < 250L
+                                            if (pressedLeftJustNow && (now - lastPeekDismissMs) > 500L) {
+                                                navKeyTracker.lastLeftArrowMs = 0L
                                                 isNavRailPeeking = true
                                             } else {
-                                                runCatching { focusManager.moveFocus(FocusDirection.Right) }
+                                                // Defer focus bounce to next frame — never call moveFocus() synchronously
+                                                // inside onFocusChanged during AndroidComposeView.onEndApplyChanges()!
+                                                bounceFocusToken++
                                             }
                                         }
                                     }

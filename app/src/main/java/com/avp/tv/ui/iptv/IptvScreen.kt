@@ -1,6 +1,5 @@
 package com.avp.tv.ui.iptv
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -117,11 +116,6 @@ fun IptvScreen(
     var showAddM3uDialog by remember { mutableStateOf(false) }
     var contextChannel by remember { mutableStateOf<IptvChannel?>(null) }
     var contextCountry by remember { mutableStateOf<String?>(null) }
-
-    BackHandler(enabled = activeGroup != null) {
-        onSelectCountry(null, null)
-        showSearchBar = false
-    }
 
     Column(
         modifier = Modifier
