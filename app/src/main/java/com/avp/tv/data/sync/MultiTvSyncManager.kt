@@ -24,6 +24,7 @@ data class SyncPayload(
     val version: Int = 1,
     val updatedAtMs: Long = System.currentTimeMillis(),
     val watchHistory: List<WatchHistoryEntity> = emptyList(),
+    val deletedWatchHistory: Map<String, Long> = emptyMap(),
     val favorites: List<FavoriteEntity> = emptyList(),
     val deletedFavorites: Map<String, Long> = emptyMap(),
     val pinnedIptvCountries: Set<String> = emptySet(),
@@ -55,6 +56,7 @@ class MultiTvSyncManager(
 ) {
     private val syncMutex = Mutex()
     private val localDeletedFavorites = HashMap<String, Long>()
+    private val localDeletedWatchHistory = HashMap<String, Long>()
 
     fun recordFavoriteDeleted(fullUri: String) {
         synchronized(localDeletedFavorites) {
@@ -65,6 +67,18 @@ class MultiTvSyncManager(
     fun recordFavoriteAdded(fullUri: String) {
         synchronized(localDeletedFavorites) {
             localDeletedFavorites.remove(fullUri)
+        }
+    }
+
+    fun recordWatchHistoryDeleted(uri: String) {
+        synchronized(localDeletedWatchHistory) {
+            localDeletedWatchHistory[uri] = System.currentTimeMillis()
+        }
+    }
+
+    fun recordWatchHistoryUpdated(uri: String) {
+        synchronized(localDeletedWatchHistory) {
+            localDeletedWatchHistory.remove(uri)
         }
     }
 
@@ -101,10 +115,12 @@ class MultiTvSyncManager(
                 val localWatch = db.watchHistoryDao().getAll()
                 val localFavs = db.favoriteDao().getAll()
                 val localDeleted = synchronized(localDeletedFavorites) { HashMap(localDeletedFavorites) }
+                val localDeletedWatch = synchronized(localDeletedWatchHistory) { HashMap(localDeletedWatchHistory) }
 
                 val local = SyncPayload(
                     updatedAtMs = System.currentTimeMillis(),
                     watchHistory = localWatch,
+                    deletedWatchHistory = localDeletedWatch,
                     favorites = localFavs,
                     deletedFavorites = localDeleted,
                     pinnedIptvCountries = freshSettings.pinnedIptvCountries,
@@ -124,6 +140,12 @@ class MultiTvSyncManager(
                 smbBrowser.writeTextFile(server, relativeFilePath, serialized).getOrThrow()
 
                 // 5. Apply merged state to local DB & DataStore
+                val mergedWatchUris = merged.watchHistory.map { it.uri }.toSet()
+                for (localEntry in localWatch) {
+                    if (localEntry.uri !in mergedWatchUris) {
+                        db.watchHistoryDao().deleteByUri(localEntry.uri)
+                    }
+                }
                 for (entry in merged.watchHistory) {
                     db.watchHistoryDao().upsert(entry)
                 }
@@ -176,18 +198,36 @@ class MultiTvSyncManager(
     companion object {
         fun mergePayloads(local: SyncPayload, remote: SyncPayload): SyncPayload {
             // Merge watch history: keep newest lastPlayedMs per URI
+            // Merge tombstones for deleted watch history (keep newest deletion timestamp, prune >30 days old)
+            val cutoffMs = System.currentTimeMillis() - 30L * 24L * 60L * 60L * 1000L
+            val deletedWatchMap = HashMap<String, Long>()
+            for ((uri, ts) in remote.deletedWatchHistory) {
+                if (ts >= cutoffMs) deletedWatchMap[uri] = ts
+            }
+            for ((uri, ts) in local.deletedWatchHistory) {
+                val existing = deletedWatchMap[uri] ?: 0L
+                if (ts > existing && ts >= cutoffMs) deletedWatchMap[uri] = ts
+            }
+
+            // Merge watch history by URI, skipping entries deleted more recently than lastPlayedMs
             val watchMap = LinkedHashMap<String, WatchHistoryEntity>()
             for (item in remote.watchHistory) {
-                watchMap[item.uri] = item
+                val deletedAt = deletedWatchMap[item.uri] ?: 0L
+                if (item.lastPlayedMs >= deletedAt) {
+                    watchMap[item.uri] = item
+                }
             }
             for (item in local.watchHistory) {
-                val existing = watchMap[item.uri]
-                if (existing == null ||
-                    item.lastPlayedMs > existing.lastPlayedMs ||
-                    (item.lastPlayedMs == existing.lastPlayedMs &&
-                        (item.completed && !existing.completed || item.positionMs > existing.positionMs))
-                ) {
-                    watchMap[item.uri] = item
+                val deletedAt = deletedWatchMap[item.uri] ?: 0L
+                if (item.lastPlayedMs >= deletedAt) {
+                    val existing = watchMap[item.uri]
+                    if (existing == null ||
+                        item.lastPlayedMs > existing.lastPlayedMs ||
+                        (item.lastPlayedMs == existing.lastPlayedMs &&
+                            (item.completed && !existing.completed || item.positionMs > existing.positionMs))
+                    ) {
+                        watchMap[item.uri] = item
+                    }
                 }
             }
             val mergedWatch = watchMap.values
@@ -195,7 +235,6 @@ class MultiTvSyncManager(
                 .take(200)
 
             // Merge tombstones for deleted favorites (keep newest deletion timestamp, prune >30 days old)
-            val cutoffMs = System.currentTimeMillis() - 30L * 24L * 60L * 60L * 1000L
             val deletedMap = HashMap<String, Long>()
             for ((uri, ts) in remote.deletedFavorites) {
                 if (ts >= cutoffMs) deletedMap[uri] = ts
@@ -238,6 +277,7 @@ class MultiTvSyncManager(
                 version = 1,
                 updatedAtMs = System.currentTimeMillis(),
                 watchHistory = mergedWatch,
+                deletedWatchHistory = deletedWatchMap,
                 favorites = favMap.values.sortedWith(compareBy<FavoriteEntity> { it.sortOrder }.thenByDescending { it.addedAtMs }),
                 deletedFavorites = deletedMap,
                 pinnedIptvCountries = local.pinnedIptvCountries + remote.pinnedIptvCountries,
@@ -288,6 +328,12 @@ class MultiTvSyncManager(
                 )
             }
             root.put("favorites", favArr)
+
+            val delWatchObj = JSONObject()
+            for ((uri, ts) in payload.deletedWatchHistory) {
+                delWatchObj.put(uri, ts)
+            }
+            root.put("deletedWatchHistory", delWatchObj)
 
             val delObj = JSONObject()
             for ((uri, ts) in payload.deletedFavorites) {
@@ -350,6 +396,15 @@ class MultiTvSyncManager(
                 }
             }
 
+            val deletedWatchMap = HashMap<String, Long>()
+            root.optJSONObject("deletedWatchHistory")?.let { obj ->
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    deletedWatchMap[k] = obj.optLong(k, 0L)
+                }
+            }
+
             val deletedMap = HashMap<String, Long>()
             root.optJSONObject("deletedFavorites")?.let { obj ->
                 val keys = obj.keys()
@@ -373,6 +428,7 @@ class MultiTvSyncManager(
                 version = root.optInt("version", 1),
                 updatedAtMs = root.optLong("updatedAtMs", 0L),
                 watchHistory = watchList,
+                deletedWatchHistory = deletedWatchMap,
                 favorites = favList,
                 deletedFavorites = deletedMap,
                 pinnedIptvCountries = root.optStringSet("pinnedIptvCountries"),

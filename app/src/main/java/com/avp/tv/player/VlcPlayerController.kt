@@ -98,6 +98,8 @@ class VlcPlayerController(
     private var reconnectRunnable: Runnable? = null
     @Volatile
     private var released = false
+    @Volatile
+    private var vlcVolumePercent: Int = 100
     private val mainHandler = Handler(Looper.getMainLooper())
     private val playGeneration = AtomicLong(0L)
     private val vlcExecutor = Executors.newSingleThreadExecutor { r ->
@@ -193,6 +195,9 @@ class VlcPlayerController(
                         val targetRate = _uiState.value.playbackRate
                         if (kotlin.math.abs(mediaPlayer.rate - targetRate) > 0.01f) {
                             mediaPlayer.rate = targetRate
+                        }
+                        if (vlcVolumePercent != 100) {
+                            mediaPlayer.volume = vlcVolumePercent
                         }
                         val len = mediaPlayer.length.coerceAtLeast(0L)
                         if (len > 0L) {
@@ -644,6 +649,15 @@ class VlcPlayerController(
             )
         }
     }
+
+    fun setVlcVolumePercent(percent: Int) {
+        if (released) return
+        val clamped = percent.coerceIn(0, 100)
+        vlcVolumePercent = clamped
+        runVlc { mediaPlayer.volume = clamped }
+    }
+
+    fun currentVlcVolumePercent(): Int = vlcVolumePercent
 
     fun currentPositionMs(): Long = if (released) 0L else _positionMs.value.coerceAtLeast(0L)
     fun currentDurationMs(): Long = if (released) 0L else _uiState.value.durationMs.coerceAtLeast(0L)

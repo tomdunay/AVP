@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -59,6 +60,7 @@ fun ContinueWatchingScreen(
     history: List<WatchHistoryEntity>,
     onResume: (WatchHistoryEntity) -> Unit,
     onOpenFolder: (WatchHistoryEntity) -> Unit,
+    onRemoveItem: (WatchHistoryEntity) -> Unit,
     onDeleteItem: (WatchHistoryEntity) -> Unit,
     onClearHistory: () -> Unit
 ) {
@@ -83,7 +85,7 @@ fun ContinueWatchingScreen(
                     color = AvpColors.TextPrimary
                 )
                 Text(
-                    text = "Pick up right where you left off  •  Hold OK for folder & delete options",
+                    text = "Pick up right where you left off  •  Use × to remove or hold OK for more",
                     style = MaterialTheme.typography.bodyMedium,
                     color = AvpColors.TextSecondary
                 )
@@ -146,66 +148,96 @@ fun ContinueWatchingScreen(
                 contentPadding = PaddingValues(bottom = 36.dp)
             ) {
                 items(history, key = { it.uri }) { entry ->
-                    Surface(
-                        onClick = { onResume(entry) },
-                        onLongClick = { contextEntry = entry },
-                        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
-                        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.015f),
-                        colors = ClickableSurfaceDefaults.colors(
-                            containerColor = AvpColors.Surface.copy(alpha = 0.88f),
-                            focusedContainerColor = AvpColors.SurfaceFocused,
-                            contentColor = AvpColors.TextPrimary
-                        ),
-                        border = ClickableSurfaceDefaults.border(
-                            focusedBorder = Border(BorderStroke(2.dp, AvpColors.PrimaryGlow))
-                        ),
-                        modifier = Modifier.fillMaxWidth()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(42.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(AvpColors.Primary.copy(alpha = 0.16f)),
-                                    contentAlignment = Alignment.Center
+                        Surface(
+                            onClick = { onResume(entry) },
+                            onLongClick = { contextEntry = entry },
+                            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
+                            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.015f),
+                            colors = ClickableSurfaceDefaults.colors(
+                                containerColor = AvpColors.Surface.copy(alpha = 0.88f),
+                                focusedContainerColor = AvpColors.SurfaceFocused,
+                                contentColor = AvpColors.TextPrimary
+                            ),
+                            border = ClickableSurfaceDefaults.border(
+                                focusedBorder = Border(BorderStroke(2.dp, AvpColors.PrimaryGlow))
+                            ),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(
-                                        imageVector = if (entry.completed) Icons.Rounded.CheckCircle else Icons.Rounded.PlayArrow,
-                                        contentDescription = null,
-                                        tint = if (entry.completed) AvpColors.Secondary else AvpColors.Primary,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-                                Spacer(Modifier.width(14.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = entry.title,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    val statusText = if (entry.completed) {
-                                        "Completed  •  Play again"
-                                    } else {
-                                        "${FileFormatUtils.formatDuration(entry.positionMs)} / ${FileFormatUtils.formatDuration(entry.durationMs)}"
+                                    Box(
+                                        modifier = Modifier
+                                            .size(42.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(AvpColors.Primary.copy(alpha = 0.16f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = if (entry.completed) Icons.Rounded.CheckCircle else Icons.Rounded.PlayArrow,
+                                            contentDescription = null,
+                                            tint = if (entry.completed) AvpColors.Secondary else AvpColors.Primary,
+                                            modifier = Modifier.size(24.dp)
+                                        )
                                     }
-                                    Text(
-                                        text = statusText,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = if (entry.completed) AvpColors.Secondary else AvpColors.TextSecondary
+                                    Spacer(Modifier.width(14.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = entry.title,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        val statusText = if (entry.completed) {
+                                            "Completed  •  Play again"
+                                        } else {
+                                            "${FileFormatUtils.formatDuration(entry.positionMs)} / ${FileFormatUtils.formatDuration(entry.durationMs)}"
+                                        }
+                                        Text(
+                                            text = statusText,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = if (entry.completed) AvpColors.Secondary else AvpColors.TextSecondary
+                                        )
+                                    }
+                                }
+                                if (!entry.completed && entry.progressFraction > 0.01f) {
+                                    LinearProgressIndicator(
+                                        progress = { entry.progressFraction },
+                                        modifier = Modifier.fillMaxWidth().height(3.dp),
+                                        color = AvpColors.Primary,
+                                        trackColor = AvpColors.Divider
                                     )
                                 }
                             }
-                            if (!entry.completed && entry.progressFraction > 0.01f) {
-                                LinearProgressIndicator(
-                                    progress = { entry.progressFraction },
-                                    modifier = Modifier.fillMaxWidth().height(3.dp),
-                                    color = AvpColors.Primary,
-                                    trackColor = AvpColors.Divider
+                        }
+
+                        Surface(
+                            onClick = { onRemoveItem(entry) },
+                            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
+                            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
+                            colors = ClickableSurfaceDefaults.colors(
+                                containerColor = AvpColors.Surface.copy(alpha = 0.88f),
+                                focusedContainerColor = AvpColors.Danger,
+                                contentColor = AvpColors.TextSecondary,
+                                focusedContentColor = Color.White
+                            ),
+                            border = ClickableSurfaceDefaults.border(
+                                focusedBorder = Border(BorderStroke(2.dp, Color.White.copy(alpha = 0.7f)))
+                            ),
+                            modifier = Modifier.size(width = 48.dp, height = 68.dp)
+                        ) {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Remove from Continue",
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
@@ -222,6 +254,10 @@ fun ContinueWatchingScreen(
             onOpenFolder = {
                 contextEntry = null
                 onOpenFolder(entry)
+            },
+            onRemoveFromContinue = {
+                contextEntry = null
+                onRemoveItem(entry)
             },
             onRequestDelete = {
                 contextEntry = null
@@ -248,6 +284,7 @@ private fun HistoryContextDialog(
     entry: WatchHistoryEntity,
     onDismiss: () -> Unit,
     onOpenFolder: () -> Unit,
+    onRemoveFromContinue: () -> Unit,
     onRequestDelete: () -> Unit
 ) {
     var hasSeenFreshKeyDown by remember { mutableStateOf(false) }
@@ -302,6 +339,12 @@ private fun HistoryContextDialog(
                 label = "Open Folder",
                 modifier = Modifier.focusRequester(firstFocus),
                 onClick = onOpenFolder
+            )
+
+            HistoryDialogRow(
+                icon = Icons.Rounded.Close,
+                label = "Remove from Continue",
+                onClick = onRemoveFromContinue
             )
 
             HistoryDialogRow(

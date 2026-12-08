@@ -1239,6 +1239,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     completed = completed
                 )
             )
+            syncManager.recordWatchHistoryUpdated(session.currentItem.fullUri)
         }
     }
 
@@ -1270,6 +1271,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 openServer(transientServer, entry.parentPath, initialDirectUri = parentUri.ifBlank { null })
             }
+        }
+    }
+
+    fun removeFromHistory(entry: WatchHistoryEntity) {
+        viewModelScope.launch {
+            db.watchHistoryDao().deleteByUri(entry.uri)
+            syncManager.recordWatchHistoryDeleted(entry.uri)
+            scheduleBackgroundSync()
+            showToast("Removed '${entry.title}' from Continue")
         }
     }
 
@@ -1327,6 +1337,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val result = networkRepo.deleteItem(server, item)
             result.onSuccess {
                 db.watchHistoryDao().deleteByUri(entry.uri)
+                syncManager.recordWatchHistoryDeleted(entry.uri)
                 db.favoriteDao().deleteByUri(entry.uri)
                 syncManager.recordFavoriteDeleted(entry.uri)
                 if (_browserState.value.server != null) {
@@ -1581,7 +1592,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearWatchHistory() {
         viewModelScope.launch {
+            val existing = db.watchHistoryDao().getAll()
+            existing.forEach { syncManager.recordWatchHistoryDeleted(it.uri) }
             db.watchHistoryDao().clearAll()
+            scheduleBackgroundSync()
             showToast("Watch history cleared")
         }
     }

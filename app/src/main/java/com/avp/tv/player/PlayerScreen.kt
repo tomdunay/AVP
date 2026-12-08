@@ -1,6 +1,9 @@
 package com.avp.tv.player
 
 import android.app.Activity
+import android.content.Context
+import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.util.LruCache
 import android.view.KeyEvent
 import android.view.SurfaceView
@@ -46,6 +49,8 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.ChevronLeft
@@ -114,6 +119,7 @@ import kotlinx.coroutines.launch
 import org.videolan.libvlc.util.VLCVideoLayout
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalTvMaterial3Api::class)
@@ -135,12 +141,71 @@ fun PlayerScreen(
     val context = LocalContext.current
     val activity = context as? Activity
     val scope = rememberCoroutineScope()
+    val hasTouchscreen = remember(context) {
+        context.packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
+    }
+    val audioManager = remember(context) {
+        context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    }
+    var volumeSwipeVisible by remember { mutableStateOf(false) }
+    var volumeOsdToken by remember { mutableIntStateOf(0) }
+    var volumePercent by remember { mutableIntStateOf(50) }
+    var isVolumeMuted by remember { mutableStateOf(false) }
+    var preMuteVolumePct by remember { mutableIntStateOf(50) }
+    val volumeTracker = remember {
+        object {
+            var lastAppliedHwVol = -1
+        }
+    }
 
     // Keep one stable VlcPlayerController instance for the lifetime of PlayerScreen
     // so toggling enhancements NEVER destroys the player or detaches VLCVideoLayout!
     val controller = remember { VlcPlayerController(context, settings) }
     val uiState by controller.uiState.collectAsState()
     var upNextDismissed by remember(session.currentItem.fullUri) { mutableStateOf(false) }
+
+    fun readEffectiveVolumePercent(): Int {
+        val am = audioManager ?: return volumePercent
+        val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val curHwVol = am.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, maxVol)
+        if (volumeTracker.lastAppliedHwVol != -1 && curHwVol != volumeTracker.lastAppliedHwVol) {
+            controller.setVlcVolumePercent(100)
+            isVolumeMuted = (curHwVol == 0)
+        }
+        volumeTracker.lastAppliedHwVol = curHwVol
+        val curVlcPct = controller.currentVlcVolumePercent().coerceIn(0, 100)
+        return ((curHwVol.toFloat() / maxVol.toFloat()) * curVlcPct.toFloat()).roundToInt().coerceIn(0, 100)
+    }
+
+    fun applyVolumePercent(targetPct: Int) {
+        val am = audioManager ?: return
+        val clamped = targetPct.coerceIn(0, 100)
+        val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        if (clamped == 0) {
+            if (volumeTracker.lastAppliedHwVol != 0) {
+                runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0) }
+                volumeTracker.lastAppliedHwVol = 0
+            }
+            controller.setVlcVolumePercent(0)
+        } else {
+            val hwStep = ceil((clamped / 100f) * maxVol).toInt().coerceIn(1, maxVol)
+            if (hwStep != volumeTracker.lastAppliedHwVol) {
+                runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, hwStep, 0) }
+                volumeTracker.lastAppliedHwVol = hwStep
+            }
+            val hwPct = (hwStep.toFloat() / maxVol.toFloat()) * 100f
+            val vlcSubPct = ((clamped.toFloat() / hwPct) * 100f).roundToInt().coerceIn(1, 100)
+            controller.setVlcVolumePercent(vlcSubPct)
+        }
+        volumePercent = clamped
+    }
+
+    LaunchedEffect(volumeOsdToken, isVolumeMuted) {
+        if (volumeSwipeVisible && !isVolumeMuted) {
+            delay(1200)
+            volumeSwipeVisible = false
+        }
+    }
 
     // Auto-flag dead IPTV streams when LibVLC reports a playback error for the active URI
     LaunchedEffect(uiState.errorUri, session.isIptv) {
@@ -395,6 +460,9 @@ fun PlayerScreen(
 
     LaunchedEffect(showControls, isPipMode) {
         if (isPipMode) return@LaunchedEffect
+        if (showControls && hasTouchscreen) {
+            volumePercent = readEffectiveVolumePercent()
+        }
         isProgressBarFocused = false
         delay(30)
         runCatching { rootFocusRequester.requestFocus() }
@@ -757,62 +825,98 @@ fun PlayerScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Touch layer over native VLC surface: tap toggles HUD (or expands PiP), double-tap toggles play/pause,
-        // and swiping down with one finger while maximized enters Picture-in-Picture mode
+        // Touch layer over native VLC surface (tablet/touchscreen):
+        // - Tap toggles HUD (or expands PiP), double-tap toggles play/pause
+        // - Right side (rightmost 35%): swipe up/down adjusts media volume
+        // - Left/center: swipe down while maximized enters Picture-in-Picture mode
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(isPipMode) {
-                    detectTapGestures(
-                        onTap = {
-                            if (isPipMode) {
-                                onExitPip()
-                            } else if (showAudioSyncOverlay) {
-                                showAudioSyncOverlay = false
-                            } else if (isScrubbing) {
-                                confirmScrubAndPlay()
-                            } else if (showControls) {
-                                showControls = false
-                            } else {
-                                pingControls(true)
+                .then(
+                    if (hasTouchscreen) {
+                        Modifier
+                            .pointerInput(isPipMode) {
+                                detectTapGestures(
+                                    onTap = {
+                                        if (isPipMode) {
+                                            onExitPip()
+                                        } else if (showAudioSyncOverlay) {
+                                            showAudioSyncOverlay = false
+                                        } else if (isScrubbing) {
+                                            confirmScrubAndPlay()
+                                        } else if (showControls) {
+                                            showControls = false
+                                        } else {
+                                            pingControls(true)
+                                        }
+                                    },
+                                    onDoubleTap = {
+                                        if (!isPipMode && !showAudioSyncOverlay) {
+                                            controller.togglePlayPause()
+                                            pingControls(true)
+                                        }
+                                    }
+                                )
                             }
-                        },
-                        onDoubleTap = {
-                            if (!isPipMode && !showAudioSyncOverlay) {
-                                controller.togglePlayPause()
-                                pingControls(true)
-                            }
-                        }
-                    )
-                }
-                .pointerInput(isPipMode) {
-                    if (!isPipMode) {
-                        val thresholdPx = 72.dp.toPx()
-                        val topEdgeGuardPx = 36.dp.toPx()
-                        var totalDragY = 0f
-                        var ignoreGesture = false
-                        var triggered = false
-                        detectVerticalDragGestures(
-                            onDragStart = { startOffset ->
-                                totalDragY = 0f
-                                triggered = false
-                                // Ignore drags starting at the very top bezel (Android notification shade)
-                                ignoreGesture = startOffset.y < topEdgeGuardPx ||
-                                    showAudioDialog || showSubtitleDialog || showAudioSyncOverlay
-                            },
-                            onVerticalDrag = { _, dragAmount ->
-                                if (ignoreGesture || triggered) return@detectVerticalDragGestures
-                                totalDragY += dragAmount
-                                if (totalDragY >= thresholdPx) {
-                                    triggered = true
-                                    if (isScrubbing) cancelScrub()
-                                    showControls = false
-                                    onEnterPip()
+                            .pointerInput(isPipMode) {
+                                if (!isPipMode) {
+                                    val pipThresholdPx = 72.dp.toPx()
+                                    val topEdgeGuardPx = 36.dp.toPx()
+                                    var totalDragY = 0f
+                                    var ignoreGesture = false
+                                    var isVolumeGesture = false
+                                    var triggeredPip = false
+                                    var startPct = 50f
+                                    var lastAppliedPct = -1
+                                    detectVerticalDragGestures(
+                                        onDragStart = { startOffset ->
+                                            totalDragY = 0f
+                                            triggeredPip = false
+                                            // Ignore drags starting at the very top bezel (Android notification shade)
+                                            ignoreGesture = startOffset.y < topEdgeGuardPx ||
+                                                showAudioDialog || showSubtitleDialog || showAudioSyncOverlay
+                                            isVolumeGesture = !ignoreGesture &&
+                                                audioManager != null &&
+                                                size.width > 0 &&
+                                                startOffset.x >= size.width * 0.65f
+                                            if (isVolumeGesture) {
+                                                val effectivePct = readEffectiveVolumePercent()
+                                                startPct = effectivePct.toFloat()
+                                                lastAppliedPct = effectivePct
+                                                volumePercent = effectivePct
+                                            }
+                                        },
+                                        onVerticalDrag = { change, dragAmount ->
+                                            if (ignoreGesture || triggeredPip) return@detectVerticalDragGestures
+                                            totalDragY += dragAmount
+                                            if (isVolumeGesture && audioManager != null) {
+                                                change.consume()
+                                                // Full vertical swipe across ~70% of screen height maps smoothly 0% <-> 100% in 1% steps
+                                                val rangePx = (size.height * 0.70f).coerceAtLeast(240f)
+                                                val targetPct = (startPct + (-totalDragY / rangePx) * 100f).roundToInt().coerceIn(0, 100)
+                                                if (targetPct != lastAppliedPct) {
+                                                    applyVolumePercent(targetPct)
+                                                    lastAppliedPct = targetPct
+                                                }
+                                                if (targetPct > 0 && isVolumeMuted) {
+                                                    isVolumeMuted = false
+                                                }
+                                                volumeSwipeVisible = true
+                                                volumeOsdToken++
+                                            } else if (totalDragY >= pipThresholdPx) {
+                                                triggeredPip = true
+                                                if (isScrubbing) cancelScrub()
+                                                showControls = false
+                                                onEnterPip()
+                                            }
+                                        }
+                                    )
                                 }
                             }
-                        )
+                    } else {
+                        Modifier
                     }
-                }
+                )
         )
 
         // Buffering / Reconnecting indicator (hidden while scrubbing so paused frames stay crystal clear)
@@ -1137,6 +1241,94 @@ fun PlayerScreen(
                 }
             }
         }
+        // Tablet right-side vertical volume control:
+        // Shows with the HUD, during volume swipe, and stays on screen while muted until unmuted.
+        // Tapping the speaker icon toggles Mute / Unmute (restoring exact pre-mute volume).
+        androidx.compose.animation.AnimatedVisibility(
+            visible = hasTouchscreen && !isPipMode && (showControls || volumeSwipeVisible || isVolumeMuted),
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = 28.dp)
+        ) {
+            val volPct = if (isVolumeMuted) 0 else volumePercent.coerceIn(0, 100)
+            val volFrac = volPct / 100f
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(AvpColors.SurfaceElevated.copy(alpha = 0.92f))
+                    .border(
+                        1.dp,
+                        if (isVolumeMuted) AvpColors.Danger.copy(alpha = 0.7f) else AvpColors.Divider,
+                        RoundedCornerShape(18.dp)
+                    )
+                    .padding(horizontal = 12.dp, vertical = 14.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (isVolumeMuted) AvpColors.Danger.copy(alpha = 0.25f)
+                            else Color.White.copy(alpha = 0.12f)
+                        )
+                        .pointerInput(Unit) {
+                            detectTapGestures {
+                                lastInteractionMs = System.currentTimeMillis()
+                                if (isVolumeMuted || volumePercent == 0) {
+                                    val restore = preMuteVolumePct.coerceIn(1, 100)
+                                    isVolumeMuted = false
+                                    applyVolumePercent(restore)
+                                    volumeSwipeVisible = true
+                                    volumeOsdToken++
+                                } else {
+                                    preMuteVolumePct = volumePercent.coerceIn(1, 100)
+                                    isVolumeMuted = true
+                                    applyVolumePercent(0)
+                                }
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (isVolumeMuted || volPct == 0) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                        contentDescription = if (isVolumeMuted) "Unmute" else "Mute",
+                        tint = if (isVolumeMuted) AvpColors.Danger else AvpColors.Primary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .width(8.dp)
+                        .height(130.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.18f)),
+                    contentAlignment = Alignment.BottomCenter
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .fillMaxHeight(volFrac)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(AvpColors.Secondary, AvpColors.Primary)
+                                )
+                            )
+                    )
+                }
+                Text(
+                    text = if (isVolumeMuted) "Mute" else "$volPct%",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isVolumeMuted) AvpColors.Danger else Color.White
+                )
+            }
+        }
+
         // Live Translucent Audio Sync Overlay (Left = negative ms, Right = positive ms, Back to close)
         androidx.compose.animation.AnimatedVisibility(
             visible = !isPipMode && showAudioSyncOverlay,

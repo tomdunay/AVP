@@ -313,6 +313,7 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                                             history = watchHistory,
                                             onResume = viewModel::playFromHistory,
                                             onOpenFolder = viewModel::openFolderFromHistory,
+                                            onRemoveItem = viewModel::removeFromHistory,
                                             onDeleteItem = viewModel::deleteFromHistory,
                                             onClearHistory = viewModel::clearWatchHistory
                                         )
