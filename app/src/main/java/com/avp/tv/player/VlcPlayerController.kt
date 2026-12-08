@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import org.json.JSONObject
 import org.videolan.libvlc.Dialog
 import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
@@ -31,6 +32,7 @@ import org.videolan.libvlc.RendererDiscoverer
 import org.videolan.libvlc.RendererItem
 import org.videolan.libvlc.interfaces.IMedia
 import org.videolan.libvlc.util.VLCVideoLayout
+import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 
@@ -48,12 +50,87 @@ data class CastDeviceOption(
 )
 
 enum class AspectScaleMode(val label: String, val vlcScale: MediaPlayer.ScaleType) {
+    AUTO("Auto", MediaPlayer.ScaleType.SURFACE_BEST_FIT),
     BEST_FIT("Best Fit", MediaPlayer.ScaleType.SURFACE_BEST_FIT),
     FIT_SCREEN("Fit Screen", MediaPlayer.ScaleType.SURFACE_FIT_SCREEN),
     FILL("Fill", MediaPlayer.ScaleType.SURFACE_FILL),
     RATIO_16_9("16:9", MediaPlayer.ScaleType.SURFACE_16_9),
     RATIO_4_3("4:3", MediaPlayer.ScaleType.SURFACE_4_3),
     ORIGINAL("Original", MediaPlayer.ScaleType.SURFACE_ORIGINAL)
+}
+
+/**
+ * Persists detected or manually chosen aspect/scale modes strictly per IPTV channel URL
+ * so returning to a channel applies its ideal framing immediately (0ms) without re-running Stage 2.
+ */
+object IptvAspectCache {
+    private const val FILE_NAME = "iptv_aspect_modes.json"
+    private val lock = Any()
+    private var loaded = false
+    private val cache = LinkedHashMap<String, AspectScaleMode>()
+
+    private fun ensureLoaded(context: Context) {
+        if (loaded) return
+        loaded = true
+        val file = File(context.applicationContext.filesDir, FILE_NAME)
+        if (!file.exists()) return
+        runCatching {
+            val root = JSONObject(file.readText())
+            val keys = root.keys()
+            while (keys.hasNext()) {
+                val url = keys.next()
+                val modeName = root.optString(url, "")
+                val mode = AspectScaleMode.entries.firstOrNull { it.name == modeName }
+                if (mode != null && mode != AspectScaleMode.AUTO) {
+                    cache[url] = mode
+                }
+            }
+        }
+    }
+
+    fun get(context: Context, streamUrl: String): AspectScaleMode? = synchronized(lock) {
+        ensureLoaded(context)
+        cache[streamUrl]
+    }
+
+    fun put(context: Context, streamUrl: String, mode: AspectScaleMode) {
+        if (mode == AspectScaleMode.AUTO) {
+            remove(context, streamUrl)
+            return
+        }
+        synchronized(lock) {
+            ensureLoaded(context)
+            if (cache[streamUrl] == mode) return
+            cache[streamUrl] = mode
+            persistLocked(context)
+        }
+    }
+
+    fun remove(context: Context, streamUrl: String) {
+        synchronized(lock) {
+            ensureLoaded(context)
+            if (cache.remove(streamUrl) != null) {
+                persistLocked(context)
+            }
+        }
+    }
+
+    private fun persistLocked(context: Context) {
+        runCatching {
+            val root = JSONObject()
+            for ((url, mode) in cache) {
+                root.put(url, mode.name)
+            }
+            val dir = context.applicationContext.filesDir
+            val target = File(dir, FILE_NAME)
+            val tmp = File(dir, "$FILE_NAME.tmp")
+            tmp.writeText(root.toString())
+            if (!tmp.renameTo(target)) {
+                target.writeText(root.toString())
+                tmp.delete()
+            }
+        }
+    }
 }
 
 @Immutable
@@ -64,13 +141,15 @@ data class PlayerUiState(
     val bufferingPercent: Float = 0f,
     val durationMs: Long = 0L,
     val playbackRate: Float = 1.0f,
-    val scaleMode: AspectScaleMode = AspectScaleMode.BEST_FIT,
+    val scaleMode: AspectScaleMode = AspectScaleMode.AUTO,
+    val autoDetectedScaleLabel: String? = null,
     val audioTracks: List<TrackOption> = emptyList(),
     val selectedAudioTrackId: Int = -1,
     val audioDelayMs: Long = 0L,
     val subtitleTracks: List<TrackOption> = emptyList(),
     val selectedSubtitleTrackId: Int = -1,
     val videoFps: Float = 0f,
+    val videoAspectRatio: Float = 0f,
     val activeCastDeviceName: String? = null,
     val errorMessage: String? = null,
     val errorUri: String? = null,
@@ -415,6 +494,7 @@ class VlcPlayerController(
                 audioTracks = emptyList(),
                 subtitleTracks = emptyList(),
                 videoFps = 0f,
+                videoAspectRatio = 0f,
                 audioDelayMs = 0L,
                 errorMessage = null,
                 errorUri = null,
@@ -584,6 +664,45 @@ class VlcPlayerController(
         return null
     }
 
+    /** Captures a lightweight 160x90 frame for Stage 2 burned-in black bar analysis. */
+    fun captureAnalysisBitmap(onCaptured: (Bitmap?) -> Unit) {
+        if (released) {
+            onCaptured(null)
+            return
+        }
+        val layout = attachedLayout ?: run {
+            onCaptured(null)
+            return
+        }
+        val surfaceView = findVideoSurfaceView(layout) ?: run {
+            onCaptured(null)
+            return
+        }
+        if (!surfaceView.holder.surface.isValid || surfaceView.width <= 0 || surfaceView.height <= 0) {
+            onCaptured(null)
+            return
+        }
+        val bitmap = Bitmap.createBitmap(160, 90, Bitmap.Config.ARGB_8888)
+        runCatching {
+            PixelCopy.request(
+                surfaceView,
+                bitmap,
+                { result ->
+                    if (result == PixelCopy.SUCCESS) {
+                        onCaptured(bitmap)
+                    } else {
+                        bitmap.recycle()
+                        onCaptured(null)
+                    }
+                },
+                mainHandler
+            )
+        }.onFailure {
+            bitmap.recycle()
+            onCaptured(null)
+        }
+    }
+
     fun seekBy(deltaMs: Long) {
         if (released) return
         val duration = _uiState.value.durationMs.coerceAtLeast(0L)
@@ -643,24 +762,60 @@ class VlcPlayerController(
         runVlc { mediaPlayer.rate = next }
     }
 
-    fun cycleScaleMode() {
-        if (released) return
+    fun cycleScaleMode(): AspectScaleMode {
+        if (released) return _uiState.value.scaleMode
         val modes = AspectScaleMode.entries
         val next = modes[(_uiState.value.scaleMode.ordinal + 1) % modes.size]
-        _uiState.update { it.copy(scaleMode = next) }
-        runVlc { mediaPlayer.videoScale = next.vlcScale }
+        setScaleMode(next)
+        return next
+    }
+
+    fun setScaleMode(mode: AspectScaleMode, autoLabel: String? = null) {
+        if (released) return
+        _uiState.update { it.copy(scaleMode = mode, autoDetectedScaleLabel = autoLabel) }
+        runVlc { mediaPlayer.videoScale = mode.vlcScale }
+    }
+
+    /** Applies a Stage 1 / Stage 2 auto-detected scale while keeping the HUD in Auto mode. */
+    fun applyAutoDetectedScale(effectiveMode: AspectScaleMode, label: String?) {
+        if (released) return
+        _uiState.update {
+            if (it.scaleMode == AspectScaleMode.AUTO) {
+                it.copy(autoDetectedScaleLabel = label)
+            } else {
+                it
+            }
+        }
+        runVlc {
+            if (_uiState.value.scaleMode == AspectScaleMode.AUTO) {
+                mediaPlayer.videoScale = effectiveMode.vlcScale
+            }
+        }
     }
 
     private fun refreshTracksBlocking() {
         if (released) return
         val audio = mediaPlayer.audioTracks?.map { TrackOption(it.id, it.name ?: "Track ${it.id}") } ?: emptyList()
         val subs = mediaPlayer.spuTracks?.map { TrackOption(it.id, it.name ?: "Subtitle ${it.id}") } ?: emptyList()
-        val fps = runCatching {
+        var fps = 0f
+        var dar = 0f
+        runCatching {
             val vt = mediaPlayer.currentVideoTrack
-            if (vt != null && vt.frameRateDen > 0 && vt.frameRateNum > 0) {
-                vt.frameRateNum.toFloat() / vt.frameRateDen.toFloat()
-            } else 0f
-        }.getOrDefault(0f)
+            if (vt != null) {
+                if (vt.frameRateDen > 0 && vt.frameRateNum > 0) {
+                    fps = vt.frameRateNum.toFloat() / vt.frameRateDen.toFloat()
+                }
+                if (vt.width > 0 && vt.height > 0) {
+                    val sar = if (vt.sarNum > 0 && vt.sarDen > 0) {
+                        vt.sarNum.toFloat() / vt.sarDen.toFloat()
+                    } else 1f
+                    val computed = (vt.width.toFloat() * sar) / vt.height.toFloat()
+                    if (computed in 0.2f..5.0f) {
+                        dar = computed
+                    }
+                }
+            }
+        }
         val audioTrack = mediaPlayer.audioTrack
         val spuTrack = mediaPlayer.spuTrack
         _uiState.update {
@@ -669,7 +824,8 @@ class VlcPlayerController(
                 selectedAudioTrackId = audioTrack,
                 subtitleTracks = subs,
                 selectedSubtitleTrackId = spuTrack,
-                videoFps = if (fps > 0f) fps else it.videoFps
+                videoFps = if (fps > 0f) fps else it.videoFps,
+                videoAspectRatio = if (dar > 0f) dar else it.videoAspectRatio
             )
         }
     }

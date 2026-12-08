@@ -57,7 +57,6 @@ data class AppSettings(
     val syncServerId: Long = -1L,
     val syncFolderPath: String = "",
     val lastSyncMs: Long = 0L,
-    val netflixButtonLaunchAvp: Boolean = true,
     val iptvChannelGridView: Boolean = false,
     val customStartScreenEnabled: Boolean = false,
     val customStartScreen: String = "NETWORK",
@@ -109,7 +108,6 @@ class SettingsRepository(private val context: Context) {
         val SYNC_SERVER_ID = longPreferencesKey("sync_server_id")
         val SYNC_FOLDER_PATH = stringPreferencesKey("sync_folder_path")
         val LAST_SYNC_MS = longPreferencesKey("sync_last_ms")
-        val NETFLIX_BUTTON_LAUNCH_AVP = booleanPreferencesKey("remote_netflix_launch_avp")
         val IPTV_CHANNEL_GRID_VIEW = booleanPreferencesKey("iptv_channel_grid_view")
         val CUSTOM_START_SCREEN_ENABLED = booleanPreferencesKey("startup_custom_enabled")
         val CUSTOM_START_SCREEN = stringPreferencesKey("startup_custom_screen")
@@ -149,7 +147,6 @@ class SettingsRepository(private val context: Context) {
             syncServerId = prefs[Keys.SYNC_SERVER_ID] ?: -1L,
             syncFolderPath = prefs[Keys.SYNC_FOLDER_PATH] ?: "",
             lastSyncMs = prefs[Keys.LAST_SYNC_MS] ?: 0L,
-            netflixButtonLaunchAvp = prefs[Keys.NETFLIX_BUTTON_LAUNCH_AVP] ?: true,
             iptvChannelGridView = prefs[Keys.IPTV_CHANNEL_GRID_VIEW] ?: false,
             customStartScreenEnabled = prefs[Keys.CUSTOM_START_SCREEN_ENABLED] ?: false,
             customStartScreen = prefs[Keys.CUSTOM_START_SCREEN] ?: "NETWORK",
@@ -336,10 +333,6 @@ class SettingsRepository(private val context: Context) {
             it[Keys.HIDDEN_IPTV_CHANNELS] = hiddenChannels
             it[Keys.CUSTOM_IPTV_URLS] = customIptvUrls
         }
-    }
-
-    suspend fun setNetflixButtonLaunchAvp(enabled: Boolean) {
-        context.avpDataStore.edit { it[Keys.NETFLIX_BUTTON_LAUNCH_AVP] = enabled }
     }
 
     suspend fun setIptvChannelGridView(isGrid: Boolean) {

@@ -3,6 +3,7 @@ package com.avp.tv.player
 import android.app.Activity
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.media.AudioManager
 import android.util.LruCache
 import android.view.KeyEvent
@@ -116,11 +117,15 @@ import com.avp.tv.data.model.FileFormatUtils
 import com.avp.tv.data.prefs.AppSettings
 import com.avp.tv.ui.PlaybackSession
 import com.avp.tv.ui.theme.AvpColors
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
 import org.videolan.libvlc.util.VLCVideoLayout
 import java.util.Locale
 import kotlin.math.abs
@@ -175,6 +180,16 @@ fun PlayerScreen(
     val controller = remember { VlcPlayerController(context, settings) }
     val uiState by controller.uiState.collectAsState()
     var upNextDismissed by remember(session.currentItem.fullUri) { mutableStateOf(false) }
+
+    val isIptvStream = session.isIptv || (session.server == null && (
+        session.currentItem.fullUri.startsWith("http://", ignoreCase = true) ||
+            session.currentItem.fullUri.startsWith("https://", ignoreCase = true) ||
+            session.currentItem.fullUri.startsWith("rtsp://", ignoreCase = true) ||
+            session.currentItem.fullUri.startsWith("rtmp://", ignoreCase = true)
+        ))
+
+    var autoDetectCompletedUri by remember { mutableStateOf<String?>(null) }
+    var autoDetectRetryToken by remember { mutableIntStateOf(0) }
 
     fun readEffectiveVolumePercent(): Int {
         val am = audioManager ?: return volumePercent
@@ -447,13 +462,124 @@ fun PlayerScreen(
         activeScrubDir = 0
         previewThumb = null
         frameCache.evictAll()
+
+        val uri = session.currentItem.fullUri
+        autoDetectCompletedUri = null
+        if (isIptvStream) {
+            val savedMode = withContext(Dispatchers.IO) { IptvAspectCache.get(context, uri) }
+            if (savedMode != null) {
+                controller.setScaleMode(savedMode)
+                autoDetectCompletedUri = uri // Cached IPTV channel — skip Stage 2 completely!
+            } else {
+                controller.setScaleMode(AspectScaleMode.AUTO)
+            }
+        } else {
+            // Non-IPTV videos always start fresh in Auto mode (never persisted per file)
+            controller.setScaleMode(AspectScaleMode.AUTO)
+        }
+
         controller.playMedia(
-            uriString = session.currentItem.fullUri,
+            uriString = uri,
             sidecarSubtitles = session.sidecarSubtitles,
             startPositionMs = session.startPositionMs
         )
         if (!isPipMode) {
             pingControls(true)
+        }
+    }
+
+    // Two-stage Auto Aspect Ratio detection:
+    // Stage 1: Check stream metadata Display Aspect Ratio (instant, 0 CPU).
+    // Stage 2: If metadata says ~16:9, sample 3 tiny 160x90 frames via PixelCopy to detect
+    //          burned-in black bars (letterbox / pillarbox / windowbox) and crop cleanly.
+    // For IPTV streams only, persists the detected result per channel URL so returning skips Stage 2.
+    LaunchedEffect(
+        session.currentItem.fullUri,
+        uiState.isPlaying,
+        uiState.isBuffering,
+        uiState.scaleMode,
+        uiState.videoAspectRatio,
+        isPipMode,
+        uiState.activeCastDeviceName,
+        autoDetectRetryToken
+    ) {
+        val uri = session.currentItem.fullUri
+        if (uiState.scaleMode != AspectScaleMode.AUTO) return@LaunchedEffect
+        if (autoDetectCompletedUri == uri) return@LaunchedEffect
+        if (!uiState.isPlaying || uiState.isBuffering || isPipMode || uiState.activeCastDeviceName != null) {
+            return@LaunchedEffect
+        }
+
+        // Stage 1: Stream metadata Display Aspect Ratio
+        val dar = uiState.videoAspectRatio
+        if (dar > 0f && (dar < 1.55f || dar > 1.90f)) {
+            val label = if (dar < 1.55f) "4:3" else "Wide"
+            controller.applyAutoDetectedScale(AspectScaleMode.BEST_FIT, label)
+            autoDetectCompletedUri = uri
+            if (isIptvStream) {
+                withContext(Dispatchers.IO) { IptvAspectCache.put(context, uri, AspectScaleMode.BEST_FIT) }
+            }
+            return@LaunchedEffect
+        }
+
+        // Stage 2: Fallback PixelCopy burned-in black bar detection (only runs once ~1.8s after play starts)
+        delay(1800L)
+        if (!isActive || uiState.scaleMode != AspectScaleMode.AUTO || autoDetectCompletedUri == uri) return@LaunchedEffect
+
+        suspend fun runSamplePass(): Pair<Int, Int> {
+            var cropVotes = 0
+            var validSamples = 0
+            repeat(3) { idx ->
+                if (idx > 0) delay(500L)
+                if (!isActive || uiState.scaleMode != AspectScaleMode.AUTO) return cropVotes to validSamples
+                val bmp = suspendCancellableCoroutine<Bitmap?> { cont ->
+                    controller.captureAnalysisBitmap { captured ->
+                        if (cont.isActive) cont.resume(captured) else captured?.recycle()
+                    }
+                } ?: return@repeat
+                val verdict = try {
+                    withContext(Dispatchers.Default) { analyzeFrameBlackBars(bmp) }
+                } finally {
+                    bmp.recycle()
+                }
+                when (verdict) {
+                    BarVerdict.CROP_TO_FIT -> {
+                        validSamples++
+                        cropVotes++
+                    }
+                    BarVerdict.FULL_FRAME -> {
+                        validSamples++
+                    }
+                    BarVerdict.TOO_DARK -> {
+                        // Ignore solid-black fade-in frames
+                    }
+                }
+            }
+            return cropVotes to validSamples
+        }
+
+        var (cropVotes, validSamples) = runSamplePass()
+        // If all 3 initial samples were solid-black intro fade, try one more pass 2.5s later
+        if (validSamples == 0 && isActive && uiState.scaleMode == AspectScaleMode.AUTO) {
+            delay(2500L)
+            if (isActive && uiState.scaleMode == AspectScaleMode.AUTO) {
+                val second = runSamplePass()
+                cropVotes = second.first
+                validSamples = second.second
+            }
+        }
+
+        if (!isActive || uiState.scaleMode != AspectScaleMode.AUTO) return@LaunchedEffect
+        val detectedMode = if (validSamples > 0 && cropVotes >= 2) {
+            controller.applyAutoDetectedScale(AspectScaleMode.FIT_SCREEN, "Fit")
+            AspectScaleMode.FIT_SCREEN
+        } else {
+            controller.applyAutoDetectedScale(AspectScaleMode.BEST_FIT, null)
+            AspectScaleMode.BEST_FIT
+        }
+        autoDetectCompletedUri = uri
+        if (isIptvStream && validSamples > 0) {
+            withContext(Dispatchers.IO) { IptvAspectCache.put(context, uri, detectedMode) }
         }
     }
 
@@ -1320,12 +1446,6 @@ fun PlayerScreen(
                                     onEnterPip()
                                 }
                             )
-                            val isIptvStream = session.isIptv || (session.server == null && (
-                                session.currentItem.fullUri.startsWith("http://", ignoreCase = true) ||
-                                    session.currentItem.fullUri.startsWith("https://", ignoreCase = true) ||
-                                    session.currentItem.fullUri.startsWith("rtsp://", ignoreCase = true) ||
-                                    session.currentItem.fullUri.startsWith("rtmp://", ignoreCase = true)
-                                ))
                             if (!isIptvStream) {
                                 val audioLabel = if (uiState.audioDelayMs != 0L) {
                                     val sign = if (uiState.audioDelayMs > 0L) "+" else ""
@@ -1359,12 +1479,31 @@ fun PlayerScreen(
                                     }
                                 )
                             }
+                            val aspectLabel = if (uiState.scaleMode == AspectScaleMode.AUTO && uiState.autoDetectedScaleLabel != null) {
+                                "Auto (${uiState.autoDetectedScaleLabel})"
+                            } else {
+                                uiState.scaleMode.label
+                            }
                             HudPillButton(
                                 icon = Icons.Rounded.AspectRatio,
-                                label = uiState.scaleMode.label,
+                                label = aspectLabel,
                                 onClick = {
                                     pingControls(true)
-                                    controller.cycleScaleMode()
+                                    val next = controller.cycleScaleMode()
+                                    val uri = session.currentItem.fullUri
+                                    if (isIptvStream) {
+                                        if (next == AspectScaleMode.AUTO) {
+                                            autoDetectCompletedUri = null
+                                            autoDetectRetryToken++
+                                            scope.launch(Dispatchers.IO) { IptvAspectCache.remove(context, uri) }
+                                        } else {
+                                            autoDetectCompletedUri = uri
+                                            scope.launch(Dispatchers.IO) { IptvAspectCache.put(context, uri, next) }
+                                        }
+                                    } else if (next == AspectScaleMode.AUTO) {
+                                        autoDetectCompletedUri = null
+                                        autoDetectRetryToken++
+                                    }
                                 }
                             )
                         }
@@ -2382,5 +2521,100 @@ private fun applySurfaceOverlayMode(view: View, mediaOverlay: Boolean) {
         for (i in 0 until view.childCount) {
             applySurfaceOverlayMode(view.getChildAt(i), mediaOverlay)
         }
+    }
+}
+
+private enum class BarVerdict {
+    TOO_DARK,
+    CROP_TO_FIT,
+    FULL_FRAME
+}
+
+/**
+ * Fast (<1ms) Stage 2 pixel analysis on a 160x90 frame to detect burned-in black bars
+ * (letterboxed, pillarboxed, or windowboxed) while ignoring dark/fade-in scenes.
+ */
+private fun analyzeFrameBlackBars(bitmap: Bitmap): BarVerdict {
+    val w = bitmap.width
+    val h = bitmap.height
+    if (w < 32 || h < 32) return BarVerdict.TOO_DARK
+
+    val pixels = IntArray(w * h)
+    bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+
+    fun luma(px: Int): Int {
+        val r = (px shr 16) and 0xFF
+        val g = (px shr 8) and 0xFF
+        val b = px and 0xFF
+        return (77 * r + 150 * g + 29 * b) shr 8
+    }
+
+    // Verify center 50% of the frame has real visual content (avoid false crops on black fades)
+    var centerSum = 0L
+    var centerCount = 0
+    val cx0 = w / 4
+    val cx1 = (w * 3) / 4
+    val cy0 = h / 4
+    val cy1 = (h * 3) / 4
+    for (y in cy0 until cy1 step 2) {
+        val rowOff = y * w
+        for (x in cx0 until cx1 step 2) {
+            centerSum += luma(pixels[rowOff + x])
+            centerCount++
+        }
+    }
+    if (centerCount == 0 || (centerSum / centerCount) < 16L) {
+        return BarVerdict.TOO_DARK
+    }
+
+    val blackThreshold = 18
+    fun isBlackRow(y: Int): Boolean {
+        val rowOff = y * w
+        var nonBlack = 0
+        val maxAllowed = (w * 0.05f).toInt().coerceAtLeast(1)
+        for (x in 0 until w) {
+            if (luma(pixels[rowOff + x]) > blackThreshold) {
+                nonBlack++
+                if (nonBlack > maxAllowed) return false
+            }
+        }
+        return true
+    }
+
+    fun isBlackCol(x: Int): Boolean {
+        var nonBlack = 0
+        val maxAllowed = (h * 0.05f).toInt().coerceAtLeast(1)
+        for (y in 0 until h) {
+            if (luma(pixels[y * w + x]) > blackThreshold) {
+                nonBlack++
+                if (nonBlack > maxAllowed) return false
+            }
+        }
+        return true
+    }
+
+    var top = 0
+    while (top < h / 3 && isBlackRow(top)) top++
+    var bottom = 0
+    while (bottom < h / 3 && isBlackRow(h - 1 - bottom)) bottom++
+
+    var left = 0
+    while (left < w / 3 && isBlackCol(left)) left++
+    var right = 0
+    while (right < w / 3 && isBlackCol(w - 1 - right)) right++
+
+    val topFrac = top.toFloat() / h.toFloat()
+    val bottomFrac = bottom.toFloat() / h.toFloat()
+    val leftFrac = left.toFloat() / w.toFloat()
+    val rightFrac = right.toFloat() / w.toFloat()
+
+    val symmetricVert = topFrac >= 0.08f && bottomFrac >= 0.08f && abs(topFrac - bottomFrac) <= 0.05f
+    val symmetricHoriz = leftFrac >= 0.10f && rightFrac >= 0.10f && abs(leftFrac - rightFrac) <= 0.05f
+    val windowBoxed = topFrac >= 0.07f && bottomFrac >= 0.07f && leftFrac >= 0.07f && rightFrac >= 0.07f
+
+    return if (windowBoxed || symmetricVert || symmetricHoriz) {
+        BarVerdict.CROP_TO_FIT
+    } else {
+        BarVerdict.FULL_FRAME
     }
 }

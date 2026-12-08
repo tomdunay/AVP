@@ -1543,11 +1543,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setColorPreset(preset: ColorPreset) = viewModelScope.launch { settingsRepo.setColorPreset(preset) }
     fun setDeinterlaceMode(mode: DeinterlaceMode) = viewModelScope.launch { settingsRepo.setDeinterlaceMode(mode) }
     fun setAutoFrameRateMatch(enabled: Boolean) = viewModelScope.launch { settingsRepo.setAutoFrameRateMatch(enabled) }
-    fun setNetflixButtonLaunchAvp(enabled: Boolean) = viewModelScope.launch {
-        latestSettings = latestSettings.copy(netflixButtonLaunchAvp = enabled)
-        settingsRepo.setNetflixButtonLaunchAvp(enabled)
-        showToast(if (enabled) "Netflix button shortcut enabled" else "Netflix button shortcut disabled")
-    }
     fun setIptvChannelGridView(isGrid: Boolean) = viewModelScope.launch {
         latestSettings = latestSettings.copy(iptvChannelGridView = isGrid)
         settingsRepo.setIptvChannelGridView(isGrid)

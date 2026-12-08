@@ -445,7 +445,6 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                                             onSetSyncEnabled = viewModel::setSyncEnabled,
                                             onSetSyncTarget = viewModel::setSyncTarget,
                                             onSyncNow = { viewModel.syncNow(silent = false) },
-                                            onSetNetflixButtonLaunchAvp = viewModel::setNetflixButtonLaunchAvp,
                                             onSetCustomStartScreenEnabled = viewModel::setCustomStartScreenEnabled,
                                             onSetCustomStartScreen = viewModel::setCustomStartScreen,
                                             onSetSharpening = viewModel::setSharpeningLevel,

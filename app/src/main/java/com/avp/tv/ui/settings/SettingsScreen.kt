@@ -1,7 +1,5 @@
 package com.avp.tv.ui.settings
 
-import android.content.Intent
-import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -29,7 +27,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,10 +36,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -66,7 +59,6 @@ import com.avp.tv.data.model.SharpeningLevel
 import com.avp.tv.data.model.SortOrder
 import com.avp.tv.data.model.ViewMode
 import com.avp.tv.data.prefs.AppSettings
-import com.avp.tv.service.AvpRemoteButtonService
 import com.avp.tv.ui.NavSection
 import com.avp.tv.ui.theme.AvpColors
 
@@ -100,7 +92,6 @@ fun SettingsScreen(
     onSetSyncEnabled: (Boolean) -> Unit,
     onSetSyncTarget: (Long, String) -> Unit,
     onSyncNow: () -> Unit,
-    onSetNetflixButtonLaunchAvp: (Boolean) -> Unit,
     onSetCustomStartScreenEnabled: (Boolean) -> Unit,
     onSetCustomStartScreen: (String) -> Unit,
     onSetSharpening: (SharpeningLevel) -> Unit,
@@ -112,18 +103,6 @@ fun SettingsScreen(
     onClearCache: () -> Unit,
     onClearHistory: () -> Unit
 ) {
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    var accessibilityActive by remember { mutableStateOf(AvpRemoteButtonService.isServiceEnabled(context)) }
-    DisposableEffect(lifecycleOwner, context) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                accessibilityActive = AvpRemoteButtonService.isServiceEnabled(context)
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
     var showPasswordDialog by remember { mutableStateOf(false) }
     var showSyncFolderDialog by remember { mutableStateOf(false) }
     val smbServers = remember(servers, discoveredDevices) {
@@ -456,41 +435,6 @@ fun SettingsScreen(
                 accent = AvpColors.Primary,
                 onClick = { if (!isSyncing) onSyncNow() }
             )
-        }
-
-        // --- Remote Shortcut ---
-        item { SectionHeader("REMOTE SHORTCUT") }
-
-        item {
-            val shortcutSub = if (accessibilityActive) {
-                "Service active — pressing Netflix on your remote launches AVP"
-            } else {
-                "Enable 'AVP Remote Shortcut' in TV Accessibility Settings to activate"
-            }
-            SettingToggleRow(
-                title = "Netflix Button Opens AVP",
-                subtitle = shortcutSub,
-                checked = settings.netflixButtonLaunchAvp,
-                onClick = { onSetNetflixButtonLaunchAvp(!settings.netflixButtonLaunchAvp) }
-            )
-        }
-
-        if (!accessibilityActive) {
-            item {
-                SettingCycleRow(
-                    title = "Enable TV Accessibility Service",
-                    subtitle = "Opens system Accessibility settings to turn on AVP Remote Shortcut",
-                    value = "Open",
-                    accent = AvpColors.Primary,
-                    onClick = {
-                        runCatching {
-                            context.startActivity(
-                                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            )
-                        }
-                    }
-                )
-            }
         }
 
         // --- Security ---
