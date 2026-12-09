@@ -1,5 +1,7 @@
 package com.avp.tv.player
 
+import com.avp.tv.i18n.str
+import com.avp.tv.R
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
@@ -49,14 +51,17 @@ data class CastDeviceOption(
     val type: String
 )
 
-enum class AspectScaleMode(val label: String, val vlcScale: MediaPlayer.ScaleType) {
-    AUTO("Auto", MediaPlayer.ScaleType.SURFACE_BEST_FIT),
-    BEST_FIT("Best Fit", MediaPlayer.ScaleType.SURFACE_BEST_FIT),
-    FIT_SCREEN("Fit Screen", MediaPlayer.ScaleType.SURFACE_FIT_SCREEN),
-    FILL("Fill", MediaPlayer.ScaleType.SURFACE_FILL),
-    RATIO_16_9("16:9", MediaPlayer.ScaleType.SURFACE_16_9),
-    RATIO_4_3("4:3", MediaPlayer.ScaleType.SURFACE_4_3),
-    ORIGINAL("Original", MediaPlayer.ScaleType.SURFACE_ORIGINAL)
+enum class AspectScaleMode(@androidx.annotation.StringRes val labelRes: Int, val vlcScale: MediaPlayer.ScaleType) {
+    AUTO(R.string.scale_auto, MediaPlayer.ScaleType.SURFACE_BEST_FIT),
+    BEST_FIT(R.string.scale_best_fit, MediaPlayer.ScaleType.SURFACE_BEST_FIT),
+    FIT_SCREEN(R.string.scale_fit_screen, MediaPlayer.ScaleType.SURFACE_FIT_SCREEN),
+    FILL(R.string.scale_fill, MediaPlayer.ScaleType.SURFACE_FILL),
+    RATIO_16_9(R.string.scale_ratio_16_9, MediaPlayer.ScaleType.SURFACE_16_9),
+    RATIO_4_3(R.string.scale_ratio_4_3, MediaPlayer.ScaleType.SURFACE_4_3),
+    ORIGINAL(R.string.scale_original, MediaPlayer.ScaleType.SURFACE_ORIGINAL);
+
+    val label: String get() = str(labelRes)
+
 }
 
 /**
@@ -348,7 +353,7 @@ class VlcPlayerController(
                                 isPlaying = false,
                                 isBuffering = false,
                                 isReconnecting = false,
-                                errorMessage = "Playback failed. Check network connection or stream availability.",
+                                errorMessage = str(R.string.playback_failed),
                                 errorUri = lastUriString
                             )
                         }
@@ -795,8 +800,8 @@ class VlcPlayerController(
 
     private fun refreshTracksBlocking() {
         if (released) return
-        val audio = mediaPlayer.audioTracks?.map { TrackOption(it.id, it.name ?: "Track ${it.id}") } ?: emptyList()
-        val subs = mediaPlayer.spuTracks?.map { TrackOption(it.id, it.name ?: "Subtitle ${it.id}") } ?: emptyList()
+        val audio = mediaPlayer.audioTracks?.map { TrackOption(it.id, it.name ?: str(R.string.track_n, it.id)) } ?: emptyList()
+        val subs = mediaPlayer.spuTracks?.map { TrackOption(it.id, it.name ?: str(R.string.subtitle_n, it.id)) } ?: emptyList()
         var fps = 0f
         var dar = 0f
         runCatching {

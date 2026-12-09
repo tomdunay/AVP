@@ -1,5 +1,7 @@
 package com.avp.tv.ui.share
 
+import com.avp.tv.i18n.str
+import com.avp.tv.R
 import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -98,7 +100,7 @@ fun ShareAvpDialog(onDismiss: () -> Unit) {
         server.onDownloadStarted = { client -> lastDownloadFrom = client }
         runCatching { withContext(Dispatchers.IO) { server.start(localIp) } }
             .onSuccess { port = it }
-            .onFailure { serverError = it.message ?: "Could not start sharing" }
+            .onFailure { serverError = it.message ?: str(R.string.share_couldnt_start_generic) }
     }
     DisposableEffect(server) {
         onDispose { server?.shutdown() }
@@ -126,7 +128,7 @@ fun ShareAvpDialog(onDismiss: () -> Unit) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                scanError = e.message ?: "Scan failed"
+                scanError = e.message ?: str(R.string.scan_failed)
             } finally {
                 isScanning = false
                 scanned = true
@@ -157,9 +159,9 @@ fun ShareAvpDialog(onDismiss: () -> Unit) {
                 val wasConnecting = pushStates[target.host] is PushState.Connecting
                 pushStates[target.host] = PushState.Failed(
                     if (wasConnecting) {
-                        "Couldn't connect. Check ADB debugging is on and press Allow on the TV, then try again."
+                        str(R.string.push_couldnt_connect)
                     } else {
-                        e.message ?: "Install failed"
+                        e.message ?: str(R.string.install_failed)
                     }
                 )
             } finally {
@@ -179,12 +181,12 @@ fun ShareAvpDialog(onDismiss: () -> Unit) {
                 .padding(22.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Text("Share AVP", style = MaterialTheme.typography.headlineMedium, color = AvpColors.TextPrimary)
+            Text(str(R.string.share_avp), style = MaterialTheme.typography.headlineMedium, color = AvpColors.TextPrimary)
 
             when {
-                apk == null -> ErrorText("This copy of AVP was installed in a way that can't be shared.")
-                localIp == null -> ErrorText("Connect this device to your home Wi-Fi to share AVP.")
-                serverError != null -> ErrorText("Couldn't start sharing: $serverError")
+                apk == null -> ErrorText(str(R.string.share_not_shareable))
+                localIp == null -> ErrorText(str(R.string.share_need_wifi))
+                serverError != null -> ErrorText(str(R.string.share_couldnt_start, serverError.orEmpty()))
             }
 
             if (apk != null && localIp != null) {
@@ -194,7 +196,7 @@ fun ShareAvpDialog(onDismiss: () -> Unit) {
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        SectionTitle("PHONE OR TABLET")
+                        SectionTitle(str(R.string.share_phone_tablet))
                         Box(
                             modifier = Modifier
                                 .size(190.dp)
@@ -206,7 +208,7 @@ fun ShareAvpDialog(onDismiss: () -> Unit) {
                             if (qr != null) {
                                 Image(
                                     bitmap = qr,
-                                    contentDescription = "QR code for $downloadUrl",
+                                    contentDescription = str(R.string.qr_code_for, downloadUrl.orEmpty()),
                                     filterQuality = FilterQuality.None,
                                     modifier = Modifier.size(174.dp)
                                 )
@@ -214,16 +216,16 @@ fun ShareAvpDialog(onDismiss: () -> Unit) {
                                 CircularProgressIndicator(color = AvpColors.Primary)
                             }
                         }
-                        BodyText("Scan with the other device's camera, open the link, then tap the downloaded file to install.")
+                        BodyText(str(R.string.share_scan_hint))
                         if (address != null) {
-                            BodyText("Or open this address in its browser:")
+                            BodyText(str(R.string.share_or_open_address))
                             Text(address, style = MaterialTheme.typography.titleLarge, color = AvpColors.Secondary)
                         }
                         lastDownloadFrom?.let {
-                            Text("Sent AVP to $it", style = MaterialTheme.typography.bodyMedium, color = AvpColors.Secondary)
+                            Text(str(R.string.share_sent_to, it), style = MaterialTheme.typography.bodyMedium, color = AvpColors.Secondary)
                         }
                         val sizeMb = apk.length() / (1024 * 1024)
-                        Text("Size: $sizeMb MB · works on 32-bit and 64-bit devices", style = MaterialTheme.typography.bodySmall, color = AvpColors.TextMuted)
+                        Text(str(R.string.share_size, "$sizeMb"), style = MaterialTheme.typography.bodySmall, color = AvpColors.TextMuted)
                     }
 
                     // --- TVs: push over ADB, Downloader as fallback ---
@@ -231,14 +233,14 @@ fun ShareAvpDialog(onDismiss: () -> Unit) {
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        SectionTitle("ANDROID TV OR FIRE TV")
-                        BodyText("Install straight onto a TV. The TV needs Developer options → ADB debugging turned on. The first time, press Allow on the TV (tick \"Always allow\").")
+                        SectionTitle(str(R.string.share_tv))
+                        BodyText(str(R.string.share_tv_hint))
 
                         ActionButton(
                             label = when {
-                                isScanning -> "Searching…"
-                                scanned -> "Search again"
-                                else -> "Find TVs"
+                                isScanning -> str(R.string.searching)
+                                scanned -> str(R.string.search_again)
+                                else -> str(R.string.find_tvs)
                             },
                             enabled = !isScanning && activePush == null,
                             onClick = { startScan() }
@@ -248,12 +250,12 @@ fun ShareAvpDialog(onDismiss: () -> Unit) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 CircularProgressIndicator(color = AvpColors.Primary, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                                 Spacer(Modifier.width(8.dp))
-                                BodyText("Looking for TVs on your Wi-Fi…")
+                                BodyText(str(R.string.looking_for_tvs))
                             }
                         }
                         scanError?.let { ErrorText(it) }
                         if (scanned && !isScanning && targets.isEmpty() && scanError == null) {
-                            BodyText("No TVs with ADB debugging found. Make sure the TV is on and ADB debugging is enabled.")
+                            BodyText(str(R.string.no_tvs_found))
                         }
 
                         targets.forEach { target ->
@@ -267,7 +269,7 @@ fun ShareAvpDialog(onDismiss: () -> Unit) {
 
                         if (address != null) {
                             Spacer(Modifier.height(4.dp))
-                            BodyText("No ADB debugging? On the TV, open the Downloader app and type:")
+                            BodyText(str(R.string.no_adb_downloader))
                             Text(address, style = MaterialTheme.typography.titleMedium, color = AvpColors.Secondary)
                         }
                     }
@@ -275,7 +277,7 @@ fun ShareAvpDialog(onDismiss: () -> Unit) {
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                ActionButton(label = "Close", enabled = true, primary = false, onClick = onDismiss)
+                ActionButton(label = str(R.string.action_close), enabled = true, primary = false, onClick = onDismiss)
             }
         }
     }
@@ -285,11 +287,11 @@ fun ShareAvpDialog(onDismiss: () -> Unit) {
 @Composable
 private fun TvRow(target: AdbTarget, state: PushState?, enabled: Boolean, onClick: () -> Unit) {
     val (statusText, statusColor) = when (state) {
-        null -> "Tap to install" to AvpColors.TextSecondary
-        PushState.Connecting -> "Connecting… press Allow on the TV if asked" to AvpColors.FavoriteGold
+        null -> str(R.string.tap_to_install) to AvpColors.TextSecondary
+        PushState.Connecting -> str(R.string.push_connecting) to AvpColors.FavoriteGold
         is PushState.Installing ->
-            (if (state.percent < 100) "Sending to ${state.model}… ${state.percent}%" else "Installing on ${state.model}…") to AvpColors.Primary
-        is PushState.Done -> "Installed on ${state.model}" to AvpColors.Secondary
+            (if (state.percent < 100) str(R.string.push_sending, state.model, state.percent) else str(R.string.push_installing, state.model)) to AvpColors.Primary
+        is PushState.Done -> str(R.string.push_done, state.model) to AvpColors.Secondary
         is PushState.Failed -> state.message to AvpColors.Danger
     }
     val busy = state is PushState.Connecting || state is PushState.Installing
@@ -310,7 +312,7 @@ private fun TvRow(target: AdbTarget, state: PushState?, enabled: Boolean, onClic
                 val title = when (state) {
                     is PushState.Installing -> state.model
                     is PushState.Done -> state.model
-                    else -> "TV at ${target.host}"
+                    else -> str(R.string.tv_at, target.host)
                 }
                 Text(title, style = MaterialTheme.typography.titleSmall)
                 Text(statusText, style = MaterialTheme.typography.bodySmall, color = statusColor)

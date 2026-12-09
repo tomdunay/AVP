@@ -30,6 +30,12 @@ class AvpApplication : Application() {
     lateinit var multiTvSyncManager: MultiTvSyncManager
         private set
 
+    override fun attachBaseContext(base: android.content.Context) {
+        val localized = com.avp.tv.i18n.AppLanguage.wrap(base)
+        super.attachBaseContext(localized)
+        com.avp.tv.i18n.Strings.init(localized)
+    }
+
     override fun onCreate() {
         super.onCreate()
         database = AvpDatabase.getInstance(this)

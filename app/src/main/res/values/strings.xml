@@ -1,4 +1,486 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">AVP</string>
+    <string name="app_name" translatable="false">AVP</string>
+
+    <!-- enum SortOrder -->
+    <string name="sort_name_asc">Name (A–Z)</string>
+    <string name="sort_name_desc">Name (Z–A)</string>
+    <string name="sort_date_desc">Newest First</string>
+    <string name="sort_date_asc">Oldest First</string>
+    <string name="sort_size_desc">Largest First</string>
+    <string name="sort_size_asc">Smallest First</string>
+
+    <!-- enum ViewMode -->
+    <string name="view_mode_list">Compact List</string>
+    <string name="view_mode_grid">Grid View</string>
+
+    <!-- enum HwDecodingMode -->
+    <string name="hw_decoding_auto">Automatic (Recommended)</string>
+    <string name="hw_decoding_full">Full Hardware Acceleration</string>
+    <string name="hw_decoding_decoding_only">Decoding Acceleration Only</string>
+    <string name="hw_decoding_disabled">Software Decoding</string>
+
+    <!-- enum ResumeMode -->
+    <string name="resume_mode_auto">Auto-Resume</string>
+    <string name="resume_mode_ask">Ask Before Resuming</string>
+    <string name="resume_mode_off">Always Start From Beginning</string>
+
+    <!-- enum SharpeningLevel -->
+    <string name="sharpening_off">Off</string>
+    <string name="sharpening_subtle">Subtle</string>
+    <string name="sharpening_medium">Medium</string>
+    <string name="sharpening_strong">Strong</string>
+
+    <!-- enum ColorPreset -->
+    <string name="color_preset_standard">Standard</string>
+    <string name="color_preset_cinema">Cinema</string>
+    <string name="color_preset_vivid">Vivid</string>
+    <string name="color_preset_night">Night</string>
+
+    <!-- enum DeinterlaceMode -->
+    <string name="deinterlace_auto">Auto</string>
+    <string name="deinterlace_on">On</string>
+    <string name="deinterlace_off">Off</string>
+
+    <!-- enum NetworkProtocol -->
+    <string name="protocol_smb">SMB / Windows / NAS</string>
+    <string name="protocol_ftp" translatable="false">FTP</string>
+    <string name="protocol_sftp" translatable="false">SFTP</string>
+    <string name="protocol_webdav" translatable="false">WebDAV / HTTP</string>
+    <string name="protocol_http">HTTP Stream / Index</string>
+    <string name="protocol_upnp" translatable="false">UPnP / DLNA</string>
+
+    <!-- enum NavSection -->
+    <string name="nav_favorites">Favorites</string>
+    <string name="nav_network">Network</string>
+    <string name="nav_recent">Continue</string>
+    <string name="nav_iptv" translatable="false">IPTV</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- enum AspectScaleMode -->
+    <string name="scale_auto">Auto</string>
+    <string name="scale_best_fit">Best Fit</string>
+    <string name="scale_fit_screen">Fit Screen</string>
+    <string name="scale_fill">Fill</string>
+    <string name="scale_ratio_16_9" translatable="false">16:9</string>
+    <string name="scale_ratio_4_3" translatable="false">4:3</string>
+    <string name="scale_original">Original</string>
+
+    <!-- SettingsScreen.kt -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_subtitle">LibVLC playback engine, navigation speed, and cache controls</string>
+    <string name="section_startup">STARTUP</string>
+    <string name="custom_start_screen">Custom Start Screen</string>
+    <string name="custom_start_screen_sub">Choose which menu tab AVP opens to on launch (OFF = default Network)</string>
+    <string name="start_screen">Start Screen</string>
+    <string name="start_screen_sub">Screen opened automatically when AVP launches</string>
+    <string name="section_vlc_engine">VLC PLAYBACK ENGINE</string>
+    <string name="hw_acceleration">Hardware Acceleration</string>
+    <string name="hw_acceleration_sub">MediaCodec GPU decoding for smooth 4K/HEVC playback</string>
+    <string name="lan_buffer">LAN Network Buffer Cache</string>
+    <string name="lan_buffer_sub">For local SMB / NAS shares (lower = faster seeking)</string>
+    <string name="value_ms">%1$d ms</string>
+    <string name="iptv_buffer">Live IPTV Read-Ahead Buffer</string>
+    <string name="iptv_buffer_sub">Extra cushion for internet IPTV streams to absorb server hiccups</string>
+    <string name="hdmi_passthrough">HDMI Audio Passthrough</string>
+    <string name="hdmi_passthrough_sub">Pass AC3 / E-AC3 / DTS bitstreams directly to AV receiver</string>
+    <string name="skip_interval">D-Pad Skip Interval</string>
+    <string name="skip_interval_sub">Seconds jumped on Left / Right press during playback</string>
+    <string name="value_seconds_short">%1$ds</string>
+    <string name="resume_behavior">Resume Behavior</string>
+    <string name="resume_behavior_sub">Automatically continue partially watched videos</string>
+    <string name="autoplay_next">Auto-Play Next Video</string>
+    <string name="autoplay_next_sub">Automatically start the next video in the same folder when playback ends</string>
+    <string name="section_video_enhancements">VIDEO ENHANCEMENTS</string>
+    <string name="sharpening">Sharpening</string>
+    <string name="sharpening_sub">Edge detail enhancement for soft or lower-resolution video</string>
+    <string name="cinema_audio">Cinema Audio Clarity</string>
+    <string name="cinema_audio_sub">LibVLC equalizer boosting dialogue and warm bass</string>
+    <string name="color_preset">Color Preset</string>
+    <string name="color_preset_sub">Adjust contrast and saturation profile</string>
+    <string name="deinterlace_mode">Deinterlace Mode</string>
+    <string name="deinterlace_mode_sub">Smooths interlaced 1080i / 480i broadcast and IPTV feeds</string>
+    <string name="auto_frame_rate">Auto Frame-Rate Match</string>
+    <string name="auto_frame_rate_sub">Matches TV HDMI refresh rate to video FPS for zero judder</string>
+    <string name="reset_video_enhancements">Reset Video Enhancements</string>
+    <string name="reset_video_enhancements_sub">Restore all picture enhancements back to defaults</string>
+    <string name="action_reset">Reset</string>
+    <string name="section_file_browser">FILE BROWSER &amp; SPEED</string>
+    <string name="default_view_mode">Default View Mode</string>
+    <string name="default_view_mode_sub">Compact List is fastest for large libraries</string>
+    <string name="default_sort_order">Default Sort Order</string>
+    <string name="default_sort_order_sub">Applied automatically when opening network folders</string>
+    <string name="fast_scroll_overlay">Fast-Scroll Letter Overlay</string>
+    <string name="fast_scroll_overlay_sub">Show floating A–Z letter indicator while scrolling quickly</string>
+    <string name="show_hidden_files">Show Hidden Files</string>
+    <string name="show_hidden_files_sub">Display dot-files (e.g. .DS_Store, .hidden) in folders</string>
+    <string name="section_sync">MULTI-TV SYNC (ROUTER / NAS SHARE)</string>
+    <string name="auto_sync">Auto-Sync Across TVs</string>
+    <string name="auto_sync_sub">Sync Continue Watching, Favorites, IPTV Pins, and App Password via avp_sync.json</string>
+    <string name="no_smb_server">No SMB Server</string>
+    <string name="sync_server_auto">Auto (%1$s)</string>
+    <string name="auto">Auto</string>
+    <string name="sync_smb_server">Sync SMB Server</string>
+    <string name="sync_smb_server_sub">Router or NAS share where avp_sync.json is stored</string>
+    <string name="share_root">%1$s/ (root)</string>
+    <string name="browse_ellipsis">Browse...</string>
+    <string name="sync_folder">Sync Folder</string>
+    <string name="sync_folder_sub">Browse your router or NAS share to pick where avp_sync.json is saved</string>
+    <string name="last_synced_now">Last synced just now</string>
+    <string name="last_synced_mins">Last synced %1$d min ago</string>
+    <string name="sync_now_sub">Reads &amp; merges avp_sync.json without overwriting other TVs</string>
+    <string name="sync_now">Sync Now</string>
+    <string name="syncing">Syncing...</string>
+    <string name="section_share">SHARE AVP</string>
+    <string name="share_avp">Share AVP</string>
+    <string name="share_avp_sub">Install AVP on another phone or tablet with a QR code, or push it onto an Android TV / Fire TV</string>
+    <string name="action_open">Open</string>
+    <string name="section_security">SECURITY</string>
+    <string name="password_protect">Password Protect App</string>
+    <string name="password_protect_sub">Ask for your password every time AVP is launched</string>
+    <string name="app_password">App Password</string>
+    <string name="app_password_sub">Password required on launch when protection is enabled</string>
+    <string name="password_set_edit">••••••  (Edit)</string>
+    <string name="not_set">Not Set</string>
+    <string name="section_storage">STORAGE &amp; CACHE</string>
+    <string name="clear_dir_cache">Clear Directory Cache</string>
+    <string name="clear_dir_cache_sub">Force fresh listings from all network shares on next open</string>
+    <string name="action_clear">Clear</string>
+    <string name="clear_watch_history">Clear Watch History</string>
+    <string name="clear_watch_history_sub">Remove all saved resume positions and watched badges</string>
+    <string name="unable_list_folders">Unable to list folders</string>
+    <string name="select_smb_server">Select SMB Server</string>
+    <string name="browse_sync_folder">Browse Sync Folder</string>
+    <string name="switch_server">Switch Server</string>
+    <string name="no_smb_servers_found">No SMB servers found yet. Visit the Network tab first so AVP discovers your router share.</string>
+    <string name="action_up">Up</string>
+    <string name="select_this_folder">Select This Folder</string>
+    <string name="open_share_then_select">Open a share below, then select a folder</string>
+    <string name="no_subfolders_here">No subfolders here — click \"Select This Folder\" above to use this folder.</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="set_app_password">Set App Password</string>
+    <string name="set_app_password_sub">Enter the password that AVP will ask for on launch.</string>
+    <string name="password">Password</string>
+    <string name="action_save">Save</string>
+    <string name="value_on">ON</string>
+    <string name="value_off">OFF</string>
+
+    <!-- SettingsScreen.kt -->
+    <string name="section_language">LANGUAGE</string>
+    <string name="language">Language</string>
+    <string name="language_sub">Language used for AVP\'s menus and messages</string>
+    <string name="language_system_default">System default</string>
+
+    <!-- MainActivity.kt -->
+    <string name="cd_open_menu">Open Menu</string>
+    <string name="app_locked">AVP Locked</string>
+    <string name="enter_password_continue">Enter your password to continue</string>
+    <string name="incorrect_password">Incorrect password. Please try again.</string>
+    <string name="action_unlock">Unlock</string>
+    <string name="app_tagline">VLC Network TV</string>
+    <string name="now_playing">NOW PLAYING</string>
+    <string name="cd_expand">Expand</string>
+    <string name="full_screen">Full Screen</string>
+    <string name="close_pip">Close PiP</string>
+    <string name="action_unhide">Unhide</string>
+    <string name="action_hide">Hide</string>
+
+    <!-- FavoritesScreen.kt -->
+    <string name="favorites_title">Favorites</string>
+    <string name="favorites_sub">Pinned network folders and videos for one-click access</string>
+    <string name="no_favorites">No favorites pinned yet</string>
+    <string name="no_favorites_hint">While browsing any network folder, press \"Pin\" or hold OK on any item to save it here.</string>
+    <string name="root_paren">(root)</string>
+    <string name="action_rename">Rename</string>
+    <string name="action_remove">Remove</string>
+    <string name="rename_favorite">Rename Favorite</string>
+
+    <!-- ContinueWatchingScreen.kt -->
+    <string name="continue_watching">Continue Watching</string>
+    <string name="continue_watching_sub">Pick up right where you left off  •  Use × to remove or hold OK for more</string>
+    <string name="clear_history">Clear History</string>
+    <string name="no_recent_videos">No recent videos yet</string>
+    <string name="no_recent_videos_hint">Videos you play from your network shares will appear here with resume progress.</string>
+    <string name="completed_play_again">Completed  •  Play again</string>
+    <string name="remove_from_continue">Remove from Continue</string>
+    <string name="open_folder">Open Folder</string>
+    <string name="delete_file">Delete File</string>
+    <string name="delete_file_q">Delete File?</string>
+    <string name="delete_file_confirm">Do you really want to permanently delete \"%1$s\"? This cannot be undone.</string>
+    <string name="yes_delete">Yes, Delete</string>
+
+    <!-- ShareAvpDialog.kt -->
+    <string name="share_couldnt_start_generic">Could not start sharing</string>
+    <string name="scan_failed">Scan failed</string>
+    <string name="push_couldnt_connect">Couldn\'t connect. Check ADB debugging is on and press Allow on the TV, then try again.</string>
+    <string name="install_failed">Install failed</string>
+    <string name="share_not_shareable">This copy of AVP was installed in a way that can\'t be shared.</string>
+    <string name="share_need_wifi">Connect this device to your home Wi-Fi to share AVP.</string>
+    <string name="share_couldnt_start">Couldn\'t start sharing: %1$s</string>
+    <string name="share_phone_tablet">PHONE OR TABLET</string>
+    <string name="qr_code_for">QR code for %1$s</string>
+    <string name="share_scan_hint">Scan with the other device\'s camera, open the link, then tap the downloaded file to install.</string>
+    <string name="share_or_open_address">Or open this address in its browser:</string>
+    <string name="share_sent_to">Sent AVP to %1$s</string>
+    <string name="share_size">Size: %1$s MB · works on 32-bit and 64-bit devices</string>
+    <string name="share_tv">ANDROID TV OR FIRE TV</string>
+    <string name="share_tv_hint">Install straight onto a TV. The TV needs Developer options → ADB debugging turned on. The first time, press Allow on the TV (tick \"Always allow\").</string>
+    <string name="searching">Searching…</string>
+    <string name="search_again">Search again</string>
+    <string name="find_tvs">Find TVs</string>
+    <string name="looking_for_tvs">Looking for TVs on your Wi-Fi…</string>
+    <string name="no_tvs_found">No TVs with ADB debugging found. Make sure the TV is on and ADB debugging is enabled.</string>
+    <string name="no_adb_downloader">No ADB debugging? On the TV, open the Downloader app and type:</string>
+    <string name="action_close">Close</string>
+    <string name="tap_to_install">Tap to install</string>
+    <string name="push_connecting">Connecting… press Allow on the TV if asked</string>
+    <string name="push_sending">Sending to %1$s… %2$d%%</string>
+    <string name="push_installing">Installing on %1$s…</string>
+    <string name="push_done">Installed on %1$s</string>
+    <string name="tv_at">TV at %1$s</string>
+
+    <!-- FileBrowserScreen.kt -->
+    <string name="sort_short_name">Name</string>
+    <string name="sort_short_newest">Newest</string>
+    <string name="sort_short_oldest">Oldest</string>
+    <string name="sort_short_largest">Largest</string>
+    <string name="sort_short_smallest">Smallest</string>
+    <string name="cd_back">Back</string>
+    <string name="watched_hidden">Watched Hidden</string>
+    <string name="hide_watched_count">Hide Watched (%1$d)</string>
+    <string name="pinned">Pinned</string>
+    <string name="action_pin">Pin</string>
+    <string name="cd_toggle_view">Toggle View</string>
+    <string name="cd_filter">Filter</string>
+    <string name="cd_refresh">Refresh</string>
+    <string name="filter_files_placeholder">Filter files in this folder...</string>
+    <string name="folders_count">Folders: %1$d</string>
+    <string name="videos_count">Videos: %1$d</string>
+    <string name="empty_folder">Empty folder</string>
+    <string name="browser_hint">Hold OK for options  •  Right edge for A–Z jump</string>
+    <string name="could_not_load_folder">Could not load folder</string>
+    <string name="action_retry">Retry</string>
+    <string name="no_files_match">No files match \"%1$s\"</string>
+    <string name="all_watched">All videos in this folder are watched</string>
+    <string name="no_supported_here">No folders or supported videos here</string>
+    <string name="resume_at">Resume at %1$s / %2$s</string>
+    <string name="cd_favorite">Favorite</string>
+    <string name="watched">Watched</string>
+    <string name="remove_from_favorites">Remove from Favorites</string>
+    <string name="pin_to_favorites">Pin to Favorites</string>
+    <string name="play_from_beginning">Play From Beginning</string>
+    <string name="mark_unwatched">Mark as Unwatched</string>
+    <string name="mark_watched">Mark as Watched</string>
+    <string name="delete_folder">Delete Folder</string>
+    <string name="delete_folder_q">Delete Folder?</string>
+    <string name="delete_folder_confirm">Do you really want to delete \"%1$s\" and all subfolders and files inside it? This cannot be undone.</string>
+    <string name="delete_item_confirm">Do you really want to delete \"%1$s\"? This cannot be undone.</string>
+
+    <!-- NetworkScreen.kt -->
+    <string name="network_locations">Network Locations</string>
+    <string name="network_locations_sub">Connect to SMB / NAS shares, FTP, SFTP, WebDAV, or UPnP servers</string>
+    <string name="add_server">Add Server</string>
+    <string name="direct_url">Direct URL</string>
+    <string name="scanning">Scanning...</string>
+    <string name="scan_lan">Scan LAN</string>
+    <string name="saved_servers">SAVED SERVERS</string>
+    <string name="no_saved_servers">No saved servers yet. Click \"Add Server\" or pick a discovered device below.</string>
+    <string name="local_network_discovered">LOCAL NETWORK (AUTO-DISCOVERED)</string>
+    <string name="searching_lan">Searching your Wi-Fi / LAN for SMB and DLNA servers...</string>
+    <string name="no_local_servers">No local servers found automatically. Use \"Add Server\" with your server IP.</string>
+    <string name="action_edit">Edit</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_browse">Browse</string>
+    <string name="save_with_credentials">Save with credentials</string>
+    <string name="my_server">My Server</string>
+    <string name="edit_network_server">Edit Network Server</string>
+    <string name="add_network_server">Add Network Server</string>
+    <string name="field_display_name">Display Name (e.g. Home NAS)</string>
+    <string name="field_host">Host / IP Address</string>
+    <string name="field_port">Port</string>
+    <string name="field_share_name">Share Name (e.g. Movies — leave blank to list shares)</string>
+    <string name="field_username">Username (blank = Guest)</string>
+    <string name="testing">Testing...</string>
+    <string name="action_test">Test</string>
+    <string name="error_prefixed">Error: %1$s</string>
+    <string name="connection_failed">Connection failed</string>
+    <string name="play_direct_url">Play Direct Network URL</string>
+    <string name="field_url">URL (smb://, http://, rtsp://, ftp://)</string>
+    <string name="field_title_optional">Title (optional)</string>
+    <string name="play_now">Play Now</string>
+
+    <!-- IptvScreen.kt -->
+    <string name="all_countries">All Countries</string>
+    <string name="live_iptv">Live IPTV</string>
+    <string name="auto_updating">Auto-updating...</string>
+    <string name="auto_updated_recently">Auto-updated recently</string>
+    <string name="auto_updated_hours">Auto-updated %1$d h ago</string>
+    <string name="auto_updates_12h">Auto-updates every 12h</string>
+    <string name="iptv_country_sub">Channels: %1$d  •  Hold OK to pin channel  •  %2$s</string>
+    <string name="iptv_all_sub">Countries: %1$d  •  Streams: %2$d  •  Hold OK to pin country  •  %3$s</string>
+    <string name="iptv_empty_sub">Free-to-air &amp; public online TV streams organized by country</string>
+    <string name="checking_streams">Checking %1$d/%2$d</string>
+    <string name="check_streams">Check Streams</string>
+    <string name="hide_offline_count">Hide Offline (%1$d)</string>
+    <string name="showing_hidden">Showing Hidden</string>
+    <string name="hidden_count">Hidden (%1$d)</string>
+    <string name="unhide_all">Unhide All</string>
+    <string name="pin_country">Pin Country</string>
+    <string name="list_view">List View</string>
+    <string name="cd_search">Search</string>
+    <string name="add_m3u">Add M3U</string>
+    <string name="filter_channels_in">Filter channels in %1$s...</string>
+    <string name="search_countries_channels">Search countries or channels...</string>
+    <string name="loading_iptv_directory">Loading worldwide free-to-air IPTV directory...</string>
+    <string name="could_not_load_iptv">Could not load IPTV directory</string>
+    <string name="no_channels_countries_match">No channels or countries match \"%1$s\"</string>
+    <string name="matching_channels_all">%1$s matching channels across all countries</string>
+    <string name="badge_offline">OFFLINE</string>
+    <string name="badge_live">LIVE</string>
+    <string name="no_countries_match">No countries match \"%1$s\"</string>
+    <string name="unpin_channel_top">Unpin Channel from Top</string>
+    <string name="pin_channel_top">Pin Channel to Top</string>
+    <string name="remove_channel_favorites">Remove Channel from Favorites</string>
+    <string name="add_channel_favorites">Add Channel to Favorites</string>
+    <string name="unhide_channel">Unhide Channel</string>
+    <string name="hide_channel">Hide Channel</string>
+    <string name="unpin_country_top">Unpin Country from Top</string>
+    <string name="pin_country_top">Pin Country to Top</string>
+    <string name="remove_country_favorites">Remove Country from Favorites</string>
+    <string name="add_country_favorites">Add Country to Favorites</string>
+    <string name="channels_count">Channels: %1$d</string>
+    <string name="pinned_to_top">Pinned to Top</string>
+    <string name="favorite_country">Favorite Country</string>
+    <string name="all_count">All (%1$d)</string>
+    <string name="no_channels_match">No channels match \"%1$s\"</string>
+    <string name="no_channels_in">No channels in %1$s</string>
+    <string name="this_country">this country</string>
+    <string name="badge_hidden">HIDDEN</string>
+    <string name="add_custom_m3u">Add Custom M3U Playlist</string>
+    <string name="field_m3u_url">M3U / M3U8 URL (https://...)</string>
+    <string name="action_import">Import</string>
+
+    <!-- PlayerScreen.kt -->
+    <string name="scale_wide">Wide</string>
+    <string name="scale_fit">Fit</string>
+    <string name="menu_expand">Menu ⛶</string>
+    <string name="casting">Casting</string>
+    <string name="casting_to">Casting to %1$s</string>
+    <string name="reconnecting_stream">Reconnecting stream...</string>
+    <string name="buffering_pct">Buffering %1$d%%</string>
+    <string name="back_to_browser">Back to Browser</string>
+    <string name="channel_x_of_y">Channel %1$d of %2$d</string>
+    <string name="video_x_of_y">Video %1$d of %2$d</string>
+    <string name="cd_previous">Previous</string>
+    <string name="cd_rewind">Rewind</string>
+    <string name="cd_play_pause">Play/Pause</string>
+    <string name="cd_fast_forward">Fast Forward</string>
+    <string name="cd_next">Next</string>
+    <string name="last_channel">Last Ch</string>
+    <string name="cast_to_name">Cast: %1$s</string>
+    <string name="cast">Cast</string>
+    <string name="audio_with_delay">Audio (%1$s%2$d ms)</string>
+    <string name="audio">Audio</string>
+    <string name="subtitles">Subtitles</string>
+    <string name="scale_auto_detected">Auto (%1$s)</string>
+    <string name="cd_unmute">Unmute</string>
+    <string name="cd_mute">Mute</string>
+    <string name="cast_to_device">Cast to Device</string>
+    <string name="this_device_local">This Device (Play Locally)</string>
+    <string name="cd_selected">Selected</string>
+    <string name="searching_chromecast">Searching for Chromecast devices on Wi-Fi...</string>
+    <string name="no_chromecast_found">No Chromecast devices found on this network.</string>
+    <string name="cd_connected">Connected</string>
+    <string name="cd_preview_frame">Preview frame</string>
+    <string name="seek_fast">FAST</string>
+    <string name="seek_faster">FASTER</string>
+    <string name="seek_turbo">TURBO</string>
+    <string name="paused_press_ok">PAUSED  •  Press OK to Play</string>
+    <string name="hold_to_scrub">Hold ◀ / ▶ to scrub fast</string>
+    <string name="audio_synced_hint">Synced  •  Use ◀ (−) / ▶ (+) arrows while watching  •  Press Back when done</string>
+    <string name="audio_delayed_hint">Audio Delayed  •  Use ◀ (−) / ▶ (+) arrows while watching  •  Press Back when done</string>
+    <string name="audio_advanced_hint">Audio Advanced  •  Use ◀ (−) / ▶ (+) arrows while watching  •  Press Back when done</string>
+    <string name="live_audio_sync">Live Audio Sync</string>
+    <string name="cd_advance_audio">Advance audio (-)</string>
+    <string name="cd_delay_audio">Delay audio (+)</string>
+    <string name="audio_sync_live">Audio Sync (Live Adjust)</string>
+    <string name="audio_sync_live_hint">Use ◀ (−) / ▶ (+) arrows while video plays</string>
+    <string name="audio_tracks">AUDIO TRACKS</string>
+    <string name="no_audio_tracks">No audio tracks available</string>
+    <string name="badge_active">ACTIVE</string>
+    <string name="no_tracks">No tracks available</string>
+    <string name="up_next_in">UP NEXT IN %1$ds</string>
+    <string name="action_dismiss">Dismiss</string>
+
+    <!-- MainViewModel.kt -->
+    <string name="err_load_iptv">Unable to load IPTV channels</string>
+    <string name="stream_check_cancelled">Stream check cancelled</string>
+    <string name="no_visible_channels">No visible channels to check</string>
+    <string name="checked_streams">Checked %1$d streams: %2$d alive, %3$d offline</string>
+    <string name="hid_offline">Hidden offline channels: %1$d</string>
+    <string name="hidden_name">Hidden \'%1$s\'</string>
+    <string name="unhidden_name">Unhidden \'%1$s\'</string>
+    <string name="hidden_restored">All hidden IPTV channels restored</string>
+    <string name="removed_from_favorites">Removed \'%1$s\' from Favorites</string>
+    <string name="added_to_favorites">Added \'%1$s\' to Favorites</string>
+    <string name="pinned_to_top_name">Pinned \'%1$s\' to top</string>
+    <string name="unpinned_from_top_name">Unpinned \'%1$s\' from top</string>
+    <string name="pinned_to_favorites_name">Pinned \'%1$s\' to Favorites</string>
+    <string name="added_m3u">Added M3U playlist — refreshing IPTV...</string>
+    <string name="err_open_location">Unable to open network location</string>
+    <string name="renamed_favorite">Renamed favorite to \'%1$s\'</string>
+    <string name="removed_from_favorites_plain">Removed from Favorites</string>
+    <string name="saved_name">Saved \'%1$s\'</string>
+    <string name="server_deleted">Server deleted</string>
+    <string name="removed_from_continue">Removed \'%1$s\' from Continue</string>
+    <string name="deleting_name">Deleting \'%1$s\'...</string>
+    <string name="deleted_name">Deleted \'%1$s\'</string>
+    <string name="delete_failed">Delete failed: %1$s</string>
+    <string name="delete_failed_default">Permission denied or unsupported share</string>
+    <string name="sync_disabled">Sync disabled</string>
+    <string name="multi_tv_sync_disabled">Multi-TV Sync disabled</string>
+    <string name="sync_folder_updated">Sync folder updated</string>
+    <string name="sync_folder_set_to">Sync folder set to %1$s/%2$s</string>
+    <string name="sync_done">Synced %1$d watched, %2$d favorites, %3$d pins via %4$s</string>
+    <string name="sync_failed">Sync failed: %1$s</string>
+    <string name="sync_failed_default">Check SMB share &amp; folder</string>
+    <string name="password_protection_enabled">Password protection enabled</string>
+    <string name="password_protection_disabled">Password protection disabled</string>
+    <string name="password_saved_enabled">Password saved &amp; protection enabled</string>
+    <string name="password_cleared_disabled">Password cleared &amp; protection disabled</string>
+    <string name="video_enhancements_reset">Video enhancements reset</string>
+    <string name="dir_cache_cleared">Directory cache cleared</string>
+    <string name="watch_history_cleared">Watch history cleared</string>
+
+    <!-- VlcPlayerController.kt -->
+    <string name="playback_failed">Playback failed. Check network connection or stream availability.</string>
+    <string name="track_n">Track %1$d</string>
+    <string name="subtitle_n">Subtitle %1$d</string>
+
+    <!-- TvPusher.kt -->
+    <string name="not_on_wifi">Not connected to Wi-Fi</string>
+    <string name="not_arm_device">%1$s is not an ARM device (supports: %2$s)</string>
+    <string name="push_err_signature">The TV has a copy of AVP signed with a different key. Uninstall AVP on the TV first (this deletes its AVP data), then try again.</string>
+    <string name="push_err_downgrade">The TV already has a newer version of AVP.</string>
+    <string name="push_err_storage">Not enough free storage on the TV.</string>
+    <string name="push_err_abi">This TV\'s processor is not supported by AVP.</string>
+    <string name="install_failed_dot">Install failed.</string>
+    <string name="install_failed_detail">Install failed: %1$s</string>
+
+    <!-- MultiTvSyncManager.kt -->
+    <string name="sync_no_smb_server">No SMB server found. Add or discover your router share first.</string>
+
+    <!-- IptvRepository.kt -->
+    <string name="err_download_iptv">Unable to download IPTV playlists. Check your TV\'s internet connection.</string>
+
+    <!-- SmbBrowser.kt -->
+    <string name="connected_to">Connected to %1$s</string>
+    <string name="authenticated_with">Authenticated with %1$s</string>
+
+    <!-- NetworkRepository.kt -->
+    <string name="delete_only_smb">Delete is currently supported on SMB network shares</string>
+    <string name="connected_via_libvlc">Connected via LibVLC to %1$s</string>
+
+    <!-- NetworkModels.kt -->
+    <string name="badge_folder">FOLDER</string>
 </resources>

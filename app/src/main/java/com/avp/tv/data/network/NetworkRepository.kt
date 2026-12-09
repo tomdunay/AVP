@@ -1,5 +1,7 @@
 package com.avp.tv.data.network
 
+import com.avp.tv.i18n.str
+import com.avp.tv.R
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import com.avp.tv.data.cache.DirectoryLruCache
@@ -104,7 +106,7 @@ class NetworkRepository(
                 }
                 res
             }
-            else -> Result.failure(UnsupportedOperationException("Delete is currently supported on SMB network shares"))
+            else -> Result.failure(UnsupportedOperationException(str(R.string.delete_only_smb)))
         }
     }
 
@@ -116,13 +118,13 @@ class NetworkRepository(
                 else runCatching {
                     val uri = FileFormatUtils.buildVlcUri(server, "")
                     libVlcBrowser.listUri(server, "", uri)
-                    "Connected via LibVLC to ${server.host}"
+                    str(R.string.connected_via_libvlc, server.host)
                 }
             }
             else -> runCatching {
                 val uri = FileFormatUtils.buildVlcUri(server, "")
                 libVlcBrowser.listUri(server, "", uri)
-                "Connected to ${server.host}"
+                str(R.string.connected_to, server.host)
             }
         }
     }

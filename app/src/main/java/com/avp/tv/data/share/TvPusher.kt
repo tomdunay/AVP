@@ -1,5 +1,7 @@
 package com.avp.tv.data.share
 
+import com.avp.tv.i18n.str
+import com.avp.tv.R
 import android.content.Context
 import android.net.wifi.WifiManager
 import android.os.Build
@@ -43,7 +45,7 @@ class TvPusher(context: Context) {
 
     /** Scans this device's /24 subnet for hosts with port 5555 open. */
     suspend fun scan(): List<AdbTarget> = withContext(Dispatchers.IO) {
-        val (own, prefix) = ShareSupport.localIpv4(appContext) ?: throw IOException("Not connected to Wi-Fi")
+        val (own, prefix) = ShareSupport.localIpv4(appContext) ?: throw IOException(str(R.string.not_on_wifi))
         val bytes = own.address
         // Never scan more than the local /24, even on larger networks
         val effectivePrefix = maxOf(prefix, 24)
@@ -85,7 +87,7 @@ class TvPusher(context: Context) {
             val model = dadb.shell("getprop ro.product.model").output.trim().ifBlank { target.host }
             val abis = dadb.shell("getprop ro.product.cpu.abilist").output
             if (!abis.contains("armeabi-v7a") && !abis.contains("arm64-v8a")) {
-                throw IOException("$model is not an ARM device (supports: ${abis.trim()})")
+                throw IOException(str(R.string.not_arm_device, model, abis.trim()))
             }
 
             val total = apk.length()
@@ -209,15 +211,15 @@ class TvPusher(context: Context) {
 
         fun friendlyInstallError(raw: String): String = when {
             "INSTALL_FAILED_UPDATE_INCOMPATIBLE" in raw ->
-                "The TV has a copy of AVP signed with a different key. Uninstall AVP on the TV first (this deletes its AVP data), then try again."
+                str(R.string.push_err_signature)
             "INSTALL_FAILED_VERSION_DOWNGRADE" in raw ->
-                "The TV already has a newer version of AVP."
+                str(R.string.push_err_downgrade)
             "INSTALL_FAILED_INSUFFICIENT_STORAGE" in raw ->
-                "Not enough free storage on the TV."
+                str(R.string.push_err_storage)
             "INSTALL_FAILED_NO_MATCHING_ABIS" in raw ->
-                "This TV's processor is not supported by AVP."
-            raw.isBlank() -> "Install failed."
-            else -> "Install failed: ${raw.trim().take(200)}"
+                str(R.string.push_err_abi)
+            raw.isBlank() -> str(R.string.install_failed_dot)
+            else -> str(R.string.install_failed_detail, raw.trim().take(200))
         }
     }
 }

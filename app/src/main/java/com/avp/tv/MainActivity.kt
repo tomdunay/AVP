@@ -1,5 +1,6 @@
 package com.avp.tv
 
+import com.avp.tv.i18n.str
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
@@ -110,6 +111,12 @@ import kotlinx.coroutines.flow.map
 class MainActivity : ComponentActivity() {
 
     private val viewModel: MainViewModel by viewModels()
+
+    override fun attachBaseContext(newBase: android.content.Context) {
+        val localized = com.avp.tv.i18n.AppLanguage.wrap(newBase)
+        com.avp.tv.i18n.Strings.init(localized)
+        super.attachBaseContext(localized)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -480,7 +487,7 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Menu,
-                                contentDescription = "Open Menu",
+                                contentDescription = str(R.string.cd_open_menu),
                                 tint = AvpColors.TextPrimary,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -731,12 +738,12 @@ private fun PasswordLockScreen(
             }
 
             Text(
-                text = "AVP Locked",
+                text = str(R.string.app_locked),
                 style = MaterialTheme.typography.headlineMedium,
                 color = AvpColors.TextPrimary
             )
             Text(
-                text = "Enter your password to continue",
+                text = str(R.string.enter_password_continue),
                 style = MaterialTheme.typography.bodyMedium,
                 color = AvpColors.TextSecondary
             )
@@ -747,7 +754,7 @@ private fun PasswordLockScreen(
                     password = it
                     showError = false
                 },
-                label = { Text("Password") },
+                label = { Text(str(R.string.password)) },
                 singleLine = true,
                 visualTransformation = PasswordVisualTransformation(),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -764,7 +771,7 @@ private fun PasswordLockScreen(
 
             if (showError) {
                 Text(
-                    text = "Incorrect password. Please try again.",
+                    text = str(R.string.incorrect_password),
                     style = MaterialTheme.typography.bodyMedium,
                     color = AvpColors.Danger
                 )
@@ -788,7 +795,7 @@ private fun PasswordLockScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Box(modifier = Modifier.padding(vertical = 13.dp), contentAlignment = Alignment.Center) {
-                    Text("Unlock", style = MaterialTheme.typography.titleMedium)
+                    Text(str(R.string.action_unlock), style = MaterialTheme.typography.titleMedium)
                 }
             }
         }
@@ -845,7 +852,7 @@ private fun AvpNavRail(
                     letterSpacing = 1.sp
                 )
                 Text(
-                    text = "VLC Network TV",
+                    text = str(R.string.app_tagline),
                     fontSize = 10.sp,
                     color = AvpColors.Secondary
                 )
@@ -900,7 +907,7 @@ private fun AvpNavRail(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
-                    text = "NOW PLAYING",
+                    text = str(R.string.now_playing),
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
                     color = AvpColors.Secondary,
@@ -934,9 +941,9 @@ private fun AvpNavRail(
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Rounded.OpenInFull, contentDescription = "Expand", modifier = Modifier.size(13.dp))
+                            Icon(Icons.Rounded.OpenInFull, contentDescription = str(R.string.cd_expand), modifier = Modifier.size(13.dp))
                             Spacer(Modifier.width(5.dp))
-                            Text("Full Screen", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text(str(R.string.full_screen), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                     Surface(
@@ -955,9 +962,9 @@ private fun AvpNavRail(
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Close PiP", modifier = Modifier.size(13.dp))
+                            Icon(Icons.Rounded.Close, contentDescription = str(R.string.close_pip), modifier = Modifier.size(13.dp))
                             Spacer(Modifier.width(5.dp))
-                            Text("Close PiP", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Text(str(R.string.close_pip), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -967,7 +974,7 @@ private fun AvpNavRail(
 
         NavRailItem(
             icon = if (isHidden) Icons.Rounded.ChevronRight else Icons.Rounded.ChevronLeft,
-            label = if (isHidden) "Unhide" else "Hide",
+            label = if (isHidden) str(R.string.action_unhide) else str(R.string.action_hide),
             selected = false,
             accent = AvpColors.Primary,
             onClick = onToggleHideRail

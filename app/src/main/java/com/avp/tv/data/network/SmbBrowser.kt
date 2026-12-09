@@ -1,5 +1,7 @@
 package com.avp.tv.data.network
 
+import com.avp.tv.i18n.str
+import com.avp.tv.R
 import android.util.Log
 import com.avp.tv.data.model.FileFormatUtils
 import com.avp.tv.data.model.NetworkFileItem
@@ -285,9 +287,9 @@ class SmbBrowser {
                         (session.connectShare(server.shareName) as DiskShare).use { share ->
                             share.list("")
                         }
-                        "Connected to //${resolvedHost}/${server.shareName}"
+                        str(R.string.connected_to, "//${resolvedHost}/${server.shareName}")
                     } else {
-                        "Authenticated with $resolvedHost"
+                        str(R.string.authenticated_with, resolvedHost)
                     }
                 }
             }

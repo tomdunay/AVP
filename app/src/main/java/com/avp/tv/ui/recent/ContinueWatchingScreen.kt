@@ -1,5 +1,7 @@
 package com.avp.tv.ui.recent
 
+import com.avp.tv.i18n.str
+import com.avp.tv.R
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -80,12 +82,12 @@ fun ContinueWatchingScreen(
         ) {
             Column {
                 Text(
-                    text = "Continue Watching",
+                    text = str(R.string.continue_watching),
                     style = MaterialTheme.typography.displaySmall,
                     color = AvpColors.TextPrimary
                 )
                 Text(
-                    text = "Pick up right where you left off  •  Use × to remove or hold OK for more",
+                    text = str(R.string.continue_watching_sub),
                     style = MaterialTheme.typography.bodyMedium,
                     color = AvpColors.TextSecondary
                 )
@@ -108,7 +110,7 @@ fun ContinueWatchingScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(Icons.Rounded.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Text("Clear History", style = MaterialTheme.typography.labelLarge)
+                        Text(str(R.string.clear_history), style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
@@ -133,10 +135,10 @@ fun ContinueWatchingScreen(
                         modifier = Modifier.size(40.dp)
                     )
                     Spacer(Modifier.height(12.dp))
-                    Text("No recent videos yet", style = MaterialTheme.typography.titleLarge, color = AvpColors.TextPrimary)
+                    Text(str(R.string.no_recent_videos), style = MaterialTheme.typography.titleLarge, color = AvpColors.TextPrimary)
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "Videos you play from your network shares will appear here with resume progress.",
+                        str(R.string.no_recent_videos_hint),
                         style = MaterialTheme.typography.bodyMedium,
                         color = AvpColors.TextSecondary
                     )
@@ -196,7 +198,7 @@ fun ContinueWatchingScreen(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         val statusText = if (entry.completed) {
-                                            "Completed  •  Play again"
+                                            str(R.string.completed_play_again)
                                         } else {
                                             "${FileFormatUtils.formatDuration(entry.positionMs)} / ${FileFormatUtils.formatDuration(entry.durationMs)}"
                                         }
@@ -236,7 +238,7 @@ fun ContinueWatchingScreen(
                             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Remove from Continue",
+                                    contentDescription = str(R.string.remove_from_continue),
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -336,20 +338,20 @@ private fun HistoryContextDialog(
 
             HistoryDialogRow(
                 icon = Icons.Rounded.FolderOpen,
-                label = "Open Folder",
+                label = str(R.string.open_folder),
                 modifier = Modifier.focusRequester(firstFocus),
                 onClick = onOpenFolder
             )
 
             HistoryDialogRow(
                 icon = Icons.Rounded.Close,
-                label = "Remove from Continue",
+                label = str(R.string.remove_from_continue),
                 onClick = onRemoveFromContinue
             )
 
             HistoryDialogRow(
                 icon = Icons.Rounded.DeleteForever,
-                label = "Delete File",
+                label = str(R.string.delete_file),
                 danger = true,
                 onClick = onRequestDelete
             )
@@ -388,10 +390,10 @@ private fun DeleteHistoryItemConfirmDialog(
                     tint = AvpColors.Danger,
                     modifier = Modifier.size(28.dp)
                 )
-                Text("Delete File?", style = MaterialTheme.typography.headlineMedium, color = AvpColors.TextPrimary)
+                Text(str(R.string.delete_file_q), style = MaterialTheme.typography.headlineMedium, color = AvpColors.TextPrimary)
             }
             Text(
-                text = "Do you really want to permanently delete \"${entry.title}\"? This cannot be undone.",
+                text = str(R.string.delete_file_confirm, entry.title),
                 style = MaterialTheme.typography.bodyLarge,
                 color = AvpColors.TextSecondary
             )
@@ -411,7 +413,7 @@ private fun DeleteHistoryItemConfirmDialog(
                     modifier = Modifier.weight(1f).focusRequester(cancelFocus)
                 ) {
                     Box(modifier = Modifier.padding(vertical = 13.dp), contentAlignment = Alignment.Center) {
-                        Text("Cancel", style = MaterialTheme.typography.titleMedium)
+                        Text(str(R.string.action_cancel), style = MaterialTheme.typography.titleMedium)
                     }
                 }
                 Surface(
@@ -426,7 +428,7 @@ private fun DeleteHistoryItemConfirmDialog(
                     modifier = Modifier.weight(1f)
                 ) {
                     Box(modifier = Modifier.padding(vertical = 13.dp), contentAlignment = Alignment.Center) {
-                        Text("Yes, Delete", style = MaterialTheme.typography.titleMedium)
+                        Text(str(R.string.yes_delete), style = MaterialTheme.typography.titleMedium)
                     }
                 }
             }

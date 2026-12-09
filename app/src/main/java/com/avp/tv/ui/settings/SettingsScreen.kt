@@ -1,5 +1,8 @@
 package com.avp.tv.ui.settings
 
+import com.avp.tv.i18n.str
+import com.avp.tv.i18n.AppLanguage
+import com.avp.tv.R
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -33,6 +36,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -109,6 +114,7 @@ fun SettingsScreen(
     var showPasswordDialog by remember { mutableStateOf(false) }
     var showSyncFolderDialog by remember { mutableStateOf(false) }
     var showShareDialog by remember { mutableStateOf(false) }
+    var showLanguageDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val canShareAvp = remember(context) { ShareSupport.isAvailable(context) }
     val smbServers = remember(servers, discoveredDevices) {
@@ -145,22 +151,38 @@ fun SettingsScreen(
         contentPadding = PaddingValues(bottom = 44.dp)
     ) {
         item {
-            Text("Settings", style = MaterialTheme.typography.displaySmall, color = AvpColors.TextPrimary)
+            Text(str(R.string.settings_title), style = MaterialTheme.typography.displaySmall, color = AvpColors.TextPrimary)
             Text(
-                "LibVLC playback engine, navigation speed, and cache controls",
+                str(R.string.settings_subtitle),
                 style = MaterialTheme.typography.bodyMedium,
                 color = AvpColors.TextSecondary
             )
             Spacer(Modifier.height(10.dp))
         }
 
+        // --- Language (first, so it's easy to find even in a language you can't read) ---
+        item { SectionHeader(str(R.string.section_language)) }
+        item {
+            val currentTag = remember(context) { AppLanguage.currentTag(context) }
+            val current = AppLanguage.options.firstOrNull { it.tag == currentTag }
+            val title = str(R.string.language)
+            SettingCycleRow(
+                // Always include the English word so the row can be found after picking the wrong language
+                title = if (title == "Language") title else "$title (Language)",
+                subtitle = str(R.string.language_sub),
+                value = current?.nativeName?.ifBlank { null } ?: str(R.string.language_system_default),
+                accent = AvpColors.Secondary,
+                onClick = { showLanguageDialog = true }
+            )
+        }
+
         // --- Startup Screen ---
-        item { SectionHeader("STARTUP") }
+        item { SectionHeader(str(R.string.section_startup)) }
 
         item {
             SettingToggleRow(
-                title = "Custom Start Screen",
-                subtitle = "Choose which menu tab AVP opens to on launch (OFF = default Network)",
+                title = str(R.string.custom_start_screen),
+                subtitle = str(R.string.custom_start_screen_sub),
                 checked = settings.customStartScreenEnabled,
                 onClick = { onSetCustomStartScreenEnabled(!settings.customStartScreenEnabled) }
             )
@@ -171,8 +193,8 @@ fun SettingsScreen(
                 val activeStart = NavSection.entries.firstOrNull { it.name == settings.customStartScreen }
                     ?: NavSection.NETWORK
                 SettingCycleRow(
-                    title = "Start Screen",
-                    subtitle = "Screen opened automatically when AVP launches",
+                    title = str(R.string.start_screen),
+                    subtitle = str(R.string.start_screen_sub),
                     value = activeStart.label,
                     accent = AvpColors.Secondary,
                     onClick = {
@@ -184,12 +206,12 @@ fun SettingsScreen(
         }
 
         // --- Playback Engine (LibVLC) ---
-        item { SectionHeader("VLC PLAYBACK ENGINE") }
+        item { SectionHeader(str(R.string.section_vlc_engine)) }
 
         item {
             SettingCycleRow(
-                title = "Hardware Acceleration",
-                subtitle = "MediaCodec GPU decoding for smooth 4K/HEVC playback",
+                title = str(R.string.hw_acceleration),
+                subtitle = str(R.string.hw_acceleration_sub),
                 value = settings.hwDecodingMode.label,
                 onClick = {
                     val next = HwDecodingMode.entries[(settings.hwDecodingMode.ordinal + 1) % HwDecodingMode.entries.size]
@@ -200,9 +222,9 @@ fun SettingsScreen(
 
         item {
             SettingCycleRow(
-                title = "LAN Network Buffer Cache",
-                subtitle = "For local SMB / NAS shares (lower = faster seeking)",
-                value = "${settings.networkCacheMs} ms",
+                title = str(R.string.lan_buffer),
+                subtitle = str(R.string.lan_buffer_sub),
+                value = str(R.string.value_ms, settings.networkCacheMs),
                 onClick = {
                     val curIdx = CACHE_OPTIONS.indexOf(settings.networkCacheMs).let { if (it < 0) 2 else it }
                     onSetNetworkCache(CACHE_OPTIONS[(curIdx + 1) % CACHE_OPTIONS.size])
@@ -212,9 +234,9 @@ fun SettingsScreen(
 
         item {
             SettingCycleRow(
-                title = "Live IPTV Read-Ahead Buffer",
-                subtitle = "Extra cushion for internet IPTV streams to absorb server hiccups",
-                value = "${settings.iptvBufferMs} ms",
+                title = str(R.string.iptv_buffer),
+                subtitle = str(R.string.iptv_buffer_sub),
+                value = str(R.string.value_ms, settings.iptvBufferMs),
                 onClick = {
                     val curIdx = IPTV_BUFFER_OPTIONS.indexOf(settings.iptvBufferMs).let { if (it < 0) 2 else it }
                     onSetIptvBuffer(IPTV_BUFFER_OPTIONS[(curIdx + 1) % IPTV_BUFFER_OPTIONS.size])
@@ -224,8 +246,8 @@ fun SettingsScreen(
 
         item {
             SettingToggleRow(
-                title = "HDMI Audio Passthrough",
-                subtitle = "Pass AC3 / E-AC3 / DTS bitstreams directly to AV receiver",
+                title = str(R.string.hdmi_passthrough),
+                subtitle = str(R.string.hdmi_passthrough_sub),
                 checked = settings.audioPassthrough,
                 onClick = { onSetAudioPassthrough(!settings.audioPassthrough) }
             )
@@ -233,9 +255,9 @@ fun SettingsScreen(
 
         item {
             SettingCycleRow(
-                title = "D-Pad Skip Interval",
-                subtitle = "Seconds jumped on Left / Right press during playback",
-                value = "${settings.skipIntervalSeconds}s",
+                title = str(R.string.skip_interval),
+                subtitle = str(R.string.skip_interval_sub),
+                value = str(R.string.value_seconds_short, settings.skipIntervalSeconds),
                 onClick = {
                     val curIdx = SKIP_OPTIONS.indexOf(settings.skipIntervalSeconds).let { if (it < 0) 1 else it }
                     onSetSkipInterval(SKIP_OPTIONS[(curIdx + 1) % SKIP_OPTIONS.size])
@@ -245,8 +267,8 @@ fun SettingsScreen(
 
         item {
             SettingCycleRow(
-                title = "Resume Behavior",
-                subtitle = "Automatically continue partially watched videos",
+                title = str(R.string.resume_behavior),
+                subtitle = str(R.string.resume_behavior_sub),
                 value = settings.resumeMode.label,
                 onClick = {
                     val next = ResumeMode.entries[(settings.resumeMode.ordinal + 1) % ResumeMode.entries.size]
@@ -257,20 +279,20 @@ fun SettingsScreen(
 
         item {
             SettingToggleRow(
-                title = "Auto-Play Next Video",
-                subtitle = "Automatically start the next video in the same folder when playback ends",
+                title = str(R.string.autoplay_next),
+                subtitle = str(R.string.autoplay_next_sub),
                 checked = settings.autoPlayNext,
                 onClick = { onSetAutoPlayNext(!settings.autoPlayNext) }
             )
         }
 
         // --- Video Enhancements ---
-        item { SectionHeader("VIDEO ENHANCEMENTS") }
+        item { SectionHeader(str(R.string.section_video_enhancements)) }
 
         item {
             SettingCycleRow(
-                title = "Sharpening",
-                subtitle = "Edge detail enhancement for soft or lower-resolution video",
+                title = str(R.string.sharpening),
+                subtitle = str(R.string.sharpening_sub),
                 value = settings.sharpeningLevel.label,
                 accent = if (settings.sharpeningLevel != SharpeningLevel.OFF) AvpColors.Secondary else AvpColors.Primary,
                 onClick = {
@@ -282,8 +304,8 @@ fun SettingsScreen(
 
         item {
             SettingToggleRow(
-                title = "Cinema Audio Clarity",
-                subtitle = "LibVLC equalizer boosting dialogue and warm bass",
+                title = str(R.string.cinema_audio),
+                subtitle = str(R.string.cinema_audio_sub),
                 checked = settings.debandingEnabled,
                 onClick = { onSetDebanding(!settings.debandingEnabled) }
             )
@@ -291,8 +313,8 @@ fun SettingsScreen(
 
         item {
             SettingCycleRow(
-                title = "Color Preset",
-                subtitle = "Adjust contrast and saturation profile",
+                title = str(R.string.color_preset),
+                subtitle = str(R.string.color_preset_sub),
                 value = settings.colorPreset.label,
                 accent = if (settings.colorPreset != ColorPreset.STANDARD) AvpColors.Secondary else AvpColors.Primary,
                 onClick = {
@@ -304,8 +326,8 @@ fun SettingsScreen(
 
         item {
             SettingCycleRow(
-                title = "Deinterlace Mode",
-                subtitle = "Smooths interlaced 1080i / 480i broadcast and IPTV feeds",
+                title = str(R.string.deinterlace_mode),
+                subtitle = str(R.string.deinterlace_mode_sub),
                 value = settings.deinterlaceMode.label,
                 onClick = {
                     val next = DeinterlaceMode.entries[(settings.deinterlaceMode.ordinal + 1) % DeinterlaceMode.entries.size]
@@ -316,8 +338,8 @@ fun SettingsScreen(
 
         item {
             SettingToggleRow(
-                title = "Auto Frame-Rate Match",
-                subtitle = "Matches TV HDMI refresh rate to video FPS for zero judder",
+                title = str(R.string.auto_frame_rate),
+                subtitle = str(R.string.auto_frame_rate_sub),
                 checked = settings.autoFrameRateMatch,
                 onClick = { onSetAutoFrameRate(!settings.autoFrameRateMatch) }
             )
@@ -326,9 +348,9 @@ fun SettingsScreen(
         if (settings.activeEnhancementCount > 0) {
             item {
                 SettingCycleRow(
-                    title = "Reset Video Enhancements",
-                    subtitle = "Restore all picture enhancements back to defaults",
-                    value = "Reset",
+                    title = str(R.string.reset_video_enhancements),
+                    subtitle = str(R.string.reset_video_enhancements_sub),
+                    value = str(R.string.action_reset),
                     accent = AvpColors.Danger,
                     onClick = onResetEnhancements
                 )
@@ -336,12 +358,12 @@ fun SettingsScreen(
         }
 
         // --- Navigation & UI ---
-        item { SectionHeader("FILE BROWSER & SPEED") }
+        item { SectionHeader(str(R.string.section_file_browser)) }
 
         item {
             SettingCycleRow(
-                title = "Default View Mode",
-                subtitle = "Compact List is fastest for large libraries",
+                title = str(R.string.default_view_mode),
+                subtitle = str(R.string.default_view_mode_sub),
                 value = settings.defaultViewMode.label,
                 onClick = {
                     val next = if (settings.defaultViewMode == ViewMode.LIST) ViewMode.GRID else ViewMode.LIST
@@ -352,8 +374,8 @@ fun SettingsScreen(
 
         item {
             SettingCycleRow(
-                title = "Default Sort Order",
-                subtitle = "Applied automatically when opening network folders",
+                title = str(R.string.default_sort_order),
+                subtitle = str(R.string.default_sort_order_sub),
                 value = settings.defaultSortOrder.label,
                 onClick = {
                     val next = SortOrder.entries[(settings.defaultSortOrder.ordinal + 1) % SortOrder.entries.size]
@@ -364,8 +386,8 @@ fun SettingsScreen(
 
         item {
             SettingToggleRow(
-                title = "Fast-Scroll Letter Overlay",
-                subtitle = "Show floating A–Z letter indicator while scrolling quickly",
+                title = str(R.string.fast_scroll_overlay),
+                subtitle = str(R.string.fast_scroll_overlay_sub),
                 checked = settings.showAlphabetOverlay,
                 onClick = { onSetShowAlphabetOverlay(!settings.showAlphabetOverlay) }
             )
@@ -373,20 +395,20 @@ fun SettingsScreen(
 
         item {
             SettingToggleRow(
-                title = "Show Hidden Files",
-                subtitle = "Display dot-files (e.g. .DS_Store, .hidden) in folders",
+                title = str(R.string.show_hidden_files),
+                subtitle = str(R.string.show_hidden_files_sub),
                 checked = settings.showHiddenFiles,
                 onClick = { onSetShowHiddenFiles(!settings.showHiddenFiles) }
             )
         }
 
         // --- Multi-TV Household Sync ---
-        item { SectionHeader("MULTI-TV SYNC (ROUTER / NAS SHARE)") }
+        item { SectionHeader(str(R.string.section_sync)) }
 
         item {
             SettingToggleRow(
-                title = "Auto-Sync Across TVs",
-                subtitle = "Sync Continue Watching, Favorites, IPTV Pins, and App Password via avp_sync.json",
+                title = str(R.string.auto_sync),
+                subtitle = str(R.string.auto_sync_sub),
                 checked = settings.syncEnabled,
                 onClick = { onSetSyncEnabled(!settings.syncEnabled) }
             )
@@ -394,13 +416,13 @@ fun SettingsScreen(
 
         item {
             val serverLabel = when {
-                smbServers.isEmpty() -> "No SMB Server"
-                settings.syncServerId < 0L -> "Auto (${activeSyncServer?.name ?: "READYSHARE"})"
-                else -> activeSyncServer?.name ?: "Auto"
+                smbServers.isEmpty() -> str(R.string.no_smb_server)
+                settings.syncServerId < 0L -> str(R.string.sync_server_auto, activeSyncServer?.name ?: "READYSHARE")
+                else -> activeSyncServer?.name ?: str(R.string.auto)
             }
             SettingCycleRow(
-                title = "Sync SMB Server",
-                subtitle = "Router or NAS share where avp_sync.json is stored",
+                title = str(R.string.sync_smb_server),
+                subtitle = str(R.string.sync_smb_server_sub),
                 value = serverLabel,
                 onClick = {
                     val savedIds = listOf(-1L) + smbServers.mapNotNull { it.id.takeIf { id -> id > 0L } }
@@ -415,12 +437,12 @@ fun SettingsScreen(
 
         item {
             val folderDisplay = settings.syncFolderPath.ifBlank {
-                if (activeSyncServer?.shareName?.isNotBlank() == true) "${activeSyncServer.shareName}/ (root)"
-                else "Browse..."
+                if (activeSyncServer?.shareName?.isNotBlank() == true) str(R.string.share_root, activeSyncServer.shareName)
+                else str(R.string.browse_ellipsis)
             }
             SettingCycleRow(
-                title = "Sync Folder",
-                subtitle = "Browse your router or NAS share to pick where avp_sync.json is saved",
+                title = str(R.string.sync_folder),
+                subtitle = str(R.string.sync_folder_sub),
                 value = folderDisplay,
                 accent = AvpColors.Secondary,
                 onClick = { showSyncFolderDialog = true }
@@ -430,14 +452,14 @@ fun SettingsScreen(
         item {
             val statusSub = syncStatusText ?: if (settings.lastSyncMs > 0L) {
                 val mins = ((System.currentTimeMillis() - settings.lastSyncMs) / 60_000L).coerceAtLeast(0L)
-                if (mins == 0L) "Last synced just now" else "Last synced ${mins}m ago"
+                if (mins == 0L) str(R.string.last_synced_now) else str(R.string.last_synced_mins, mins)
             } else {
-                "Reads & merges avp_sync.json without overwriting other TVs"
+                str(R.string.sync_now_sub)
             }
             SettingCycleRow(
-                title = "Sync Now",
+                title = str(R.string.sync_now),
                 subtitle = statusSub,
-                value = if (isSyncing) "Syncing..." else "Sync Now",
+                value = if (isSyncing) str(R.string.syncing) else str(R.string.sync_now),
                 accent = AvpColors.Primary,
                 onClick = { if (!isSyncing) onSyncNow() }
             )
@@ -445,13 +467,13 @@ fun SettingsScreen(
 
         // --- Share AVP (phones and tablets only) ---
         if (canShareAvp) {
-            item { SectionHeader("SHARE AVP") }
+            item { SectionHeader(str(R.string.section_share)) }
 
             item {
                 SettingCycleRow(
-                    title = "Share AVP",
-                    subtitle = "Install AVP on another phone or tablet with a QR code, or push it onto an Android TV / Fire TV",
-                    value = "Open",
+                    title = str(R.string.share_avp),
+                    subtitle = str(R.string.share_avp_sub),
+                    value = str(R.string.action_open),
                     accent = AvpColors.Primary,
                     onClick = { showShareDialog = true }
                 )
@@ -459,12 +481,12 @@ fun SettingsScreen(
         }
 
         // --- Security ---
-        item { SectionHeader("SECURITY") }
+        item { SectionHeader(str(R.string.section_security)) }
 
         item {
             SettingToggleRow(
-                title = "Password Protect App",
-                subtitle = "Ask for your password every time AVP is launched",
+                title = str(R.string.password_protect),
+                subtitle = str(R.string.password_protect_sub),
                 checked = settings.passwordProtectEnabled,
                 onClick = {
                     if (!settings.passwordProtectEnabled && settings.appPassword.isBlank()) {
@@ -478,9 +500,9 @@ fun SettingsScreen(
 
         item {
             SettingCycleRow(
-                title = "App Password",
-                subtitle = "Password required on launch when protection is enabled",
-                value = if (settings.appPassword.isNotBlank()) "••••••  (Edit)" else "Not Set",
+                title = str(R.string.app_password),
+                subtitle = str(R.string.app_password_sub),
+                value = if (settings.appPassword.isNotBlank()) str(R.string.password_set_edit) else str(R.string.not_set),
                 accent = if (settings.appPassword.isNotBlank()) AvpColors.Secondary else AvpColors.TextMuted,
                 onClick = {
                     showPasswordDialog = true
@@ -489,13 +511,13 @@ fun SettingsScreen(
         }
 
         // --- Maintenance ---
-        item { SectionHeader("STORAGE & CACHE") }
+        item { SectionHeader(str(R.string.section_storage)) }
 
         item {
             SettingCycleRow(
-                title = "Clear Directory Cache",
-                subtitle = "Force fresh listings from all network shares on next open",
-                value = "Clear",
+                title = str(R.string.clear_dir_cache),
+                subtitle = str(R.string.clear_dir_cache_sub),
+                value = str(R.string.action_clear),
                 accent = AvpColors.Primary,
                 onClick = onClearCache
             )
@@ -503,9 +525,9 @@ fun SettingsScreen(
 
         item {
             SettingCycleRow(
-                title = "Clear Watch History",
-                subtitle = "Remove all saved resume positions and watched badges",
-                value = "Clear",
+                title = str(R.string.clear_watch_history),
+                subtitle = str(R.string.clear_watch_history_sub),
+                value = str(R.string.action_clear),
                 accent = AvpColors.Danger,
                 onClick = onClearHistory
             )
@@ -525,6 +547,17 @@ fun SettingsScreen(
 
     if (showShareDialog) {
         ShareAvpDialog(onDismiss = { showShareDialog = false })
+    }
+
+    if (showLanguageDialog) {
+        LanguageDialog(
+            currentTag = AppLanguage.currentTag(context),
+            onDismiss = { showLanguageDialog = false },
+            onSelect = { tag ->
+                showLanguageDialog = false
+                context.findActivity()?.let { AppLanguage.set(it, tag) }
+            }
+        )
     }
 
     if (showSyncFolderDialog) {
@@ -569,7 +602,7 @@ private fun BrowseSyncFolderDialog(
             folders = list
         }.onFailure { err ->
             folders = emptyList()
-            errorMsg = err.message ?: "Unable to list folders"
+            errorMsg = err.message ?: str(R.string.unable_list_folders)
         }
     }
 
@@ -590,7 +623,7 @@ private fun BrowseSyncFolderDialog(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (srv == null) "Select SMB Server" else "Browse Sync Folder",
+                        text = if (srv == null) str(R.string.select_smb_server) else str(R.string.browse_sync_folder),
                         style = MaterialTheme.typography.headlineSmall,
                         color = AvpColors.TextPrimary
                     )
@@ -625,7 +658,7 @@ private fun BrowseSyncFolderDialog(
                         )
                     ) {
                         Text(
-                            text = "Switch Server",
+                            text = str(R.string.switch_server),
                             style = MaterialTheme.typography.labelMedium,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
                         )
@@ -636,7 +669,7 @@ private fun BrowseSyncFolderDialog(
             if (srv == null) {
                 if (availableServers.isEmpty()) {
                     Text(
-                        text = "No SMB servers found yet. Visit the Network tab first so AVP discovers your router share.",
+                        text = str(R.string.no_smb_servers_found),
                         style = MaterialTheme.typography.bodyMedium,
                         color = AvpColors.TextSecondary
                     )
@@ -707,7 +740,7 @@ private fun BrowseSyncFolderDialog(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Text("Up", style = MaterialTheme.typography.labelLarge)
+                                Text(str(R.string.action_up), style = MaterialTheme.typography.labelLarge)
                             }
                         }
                     }
@@ -731,12 +764,12 @@ private fun BrowseSyncFolderDialog(
                             ) {
                                 Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Select This Folder", style = MaterialTheme.typography.labelLarge)
+                                Text(str(R.string.select_this_folder), style = MaterialTheme.typography.labelLarge)
                             }
                         }
                     } else {
                         Text(
-                            text = "Open a share below, then select a folder",
+                            text = str(R.string.open_share_then_select),
                             style = MaterialTheme.typography.bodySmall,
                             color = AvpColors.TextSecondary,
                             modifier = Modifier.align(Alignment.CenterVertically)
@@ -763,7 +796,7 @@ private fun BrowseSyncFolderDialog(
                         folders.isEmpty() -> {
                             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Text(
-                                    text = "No subfolders here — click \"Select This Folder\" above to use this folder.",
+                                    text = str(R.string.no_subfolders_here),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = AvpColors.TextSecondary
                                 )
@@ -829,7 +862,7 @@ private fun BrowseSyncFolderDialog(
                         focusedContentColor = Color.White
                     )
                 ) {
-                    Text("Cancel", modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+                    Text(str(R.string.action_cancel), modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
                 }
             }
         }
@@ -855,19 +888,19 @@ private fun SetPasswordDialog(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(
-                text = "Set App Password",
+                text = str(R.string.set_app_password),
                 style = MaterialTheme.typography.headlineMedium,
                 color = AvpColors.TextPrimary
             )
             Text(
-                text = "Enter the password that AVP will ask for on launch.",
+                text = str(R.string.set_app_password_sub),
                 style = MaterialTheme.typography.bodyMedium,
                 color = AvpColors.TextSecondary
             )
             OutlinedTextField(
                 value = password,
                 onValueChange = { password = it },
-                label = { Text("Password") },
+                label = { Text(str(R.string.password)) },
                 singleLine = true,
                 visualTransformation = PasswordVisualTransformation(),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -895,7 +928,7 @@ private fun SetPasswordDialog(
                         focusedContentColor = Color.White
                     )
                 ) {
-                    Text("Cancel", modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+                    Text(str(R.string.action_cancel), modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
                 }
                 Spacer(Modifier.width(10.dp))
                 Surface(
@@ -908,11 +941,73 @@ private fun SetPasswordDialog(
                         focusedContentColor = Color.White
                     )
                 ) {
-                    Text("Save", modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp))
+                    Text(str(R.string.action_save), modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp))
                 }
             }
         }
     }
+}
+
+private fun android.content.Context.findActivity(): android.app.Activity? {
+    var ctx: android.content.Context? = this
+    while (ctx is android.content.ContextWrapper) {
+        if (ctx is android.app.Activity) return ctx
+        ctx = ctx.baseContext
+    }
+    return null
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun LanguageDialog(
+    currentTag: String,
+    onDismiss: () -> Unit,
+    onSelect: (String) -> Unit
+) {
+    val initialFocus = remember { FocusRequester() }
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .width(440.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(AvpColors.SurfaceElevated)
+                .padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = str(R.string.language),
+                style = MaterialTheme.typography.headlineMedium,
+                color = AvpColors.TextPrimary
+            )
+            Spacer(Modifier.height(4.dp))
+            AppLanguage.options.forEach { option ->
+                val selected = option.tag == currentTag
+                val label = option.nativeName.ifBlank { str(R.string.language_system_default) }
+                Surface(
+                    onClick = { onSelect(option.tag) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (selected) Modifier.focusRequester(initialFocus) else Modifier),
+                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                    colors = ClickableSurfaceDefaults.colors(
+                        containerColor = if (selected) AvpColors.Surface else Color.Transparent,
+                        focusedContainerColor = AvpColors.Primary,
+                        contentColor = AvpColors.TextPrimary,
+                        focusedContentColor = Color.White
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                        if (selected) Text("✓", style = MaterialTheme.typography.titleMedium)
+                    }
+                }
+            }
+        }
+    }
+    LaunchedEffect(Unit) { runCatching { initialFocus.requestFocus() } }
 }
 
 @OptIn(ExperimentalTvMaterial3Api::class)
@@ -979,7 +1074,7 @@ private fun SettingToggleRow(
     SettingCycleRow(
         title = title,
         subtitle = subtitle,
-        value = if (checked) "ON" else "OFF",
+        value = if (checked) str(R.string.value_on) else str(R.string.value_off),
         accent = if (checked) AvpColors.Secondary else AvpColors.TextMuted,
         onClick = onClick
     )

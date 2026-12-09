@@ -1,5 +1,7 @@
 package com.avp.tv.player
 
+import com.avp.tv.i18n.str
+import com.avp.tv.R
 import android.app.Activity
 import android.content.Context
 import android.content.pm.PackageManager
@@ -513,7 +515,7 @@ fun PlayerScreen(
         // Stage 1: Stream metadata Display Aspect Ratio
         val dar = uiState.videoAspectRatio
         if (dar > 0f && (dar < 1.55f || dar > 1.90f)) {
-            val label = if (dar < 1.55f) "4:3" else "Wide"
+            val label = if (dar < 1.55f) "4:3" else str(R.string.scale_wide)
             controller.applyAutoDetectedScale(AspectScaleMode.BEST_FIT, label)
             autoDetectCompletedUri = uri
             if (isIptvStream) {
@@ -571,7 +573,7 @@ fun PlayerScreen(
 
         if (!isActive || uiState.scaleMode != AspectScaleMode.AUTO) return@LaunchedEffect
         val detectedMode = if (validSamples > 0 && cropVotes >= 2) {
-            controller.applyAutoDetectedScale(AspectScaleMode.FIT_SCREEN, "Fit")
+            controller.applyAutoDetectedScale(AspectScaleMode.FIT_SCREEN, str(R.string.scale_fit))
             AspectScaleMode.FIT_SCREEN
         } else {
             controller.applyAutoDetectedScale(AspectScaleMode.BEST_FIT, null)
@@ -763,7 +765,7 @@ fun PlayerScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.PictureInPictureAlt,
-                        contentDescription = "Expand",
+                        contentDescription = str(R.string.cd_expand),
                         tint = AvpColors.Secondary,
                         modifier = Modifier.size(14.dp)
                     )
@@ -775,7 +777,7 @@ fun PlayerScreen(
                         modifier = Modifier.weight(1f)
                     )
                     Text(
-                        text = "Menu ⛶",
+                        text = str(R.string.menu_expand),
                         style = MaterialTheme.typography.labelSmall,
                         color = AvpColors.TextSecondary
                     )
@@ -1136,12 +1138,12 @@ fun PlayerScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.CastConnected,
-                            contentDescription = "Casting",
+                            contentDescription = str(R.string.casting),
                             tint = AvpColors.Secondary,
                             modifier = Modifier.size(48.dp)
                         )
                         Text(
-                            text = "Casting to $castName",
+                            text = str(R.string.casting_to, castName),
                             style = MaterialTheme.typography.headlineSmall,
                             color = Color.White
                         )
@@ -1163,8 +1165,8 @@ fun PlayerScreen(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     CircularProgressIndicator(color = AvpColors.Primary, strokeWidth = 3.5.dp)
                     val statusText = when {
-                        uiState.isReconnecting -> "Reconnecting stream..."
-                        uiState.bufferingPercent > 0f && uiState.bufferingPercent < 99f -> "Buffering ${uiState.bufferingPercent.toInt()}%"
+                        uiState.isReconnecting -> str(R.string.reconnecting_stream)
+                        uiState.bufferingPercent > 0f && uiState.bufferingPercent < 99f -> str(R.string.buffering_pct, uiState.bufferingPercent.toInt())
                         else -> null
                     }
                     if (statusText != null) {
@@ -1190,7 +1192,7 @@ fun PlayerScreen(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(err, style = MaterialTheme.typography.titleLarge, color = AvpColors.Danger)
                     Spacer(Modifier.height(16.dp))
-                    HudPillButton(icon = Icons.Rounded.PlayArrow, label = "Back to Browser", onClick = onExit)
+                    HudPillButton(icon = Icons.Rounded.PlayArrow, label = str(R.string.back_to_browser), onClick = onExit)
                 }
             }
         }
@@ -1272,7 +1274,7 @@ fun PlayerScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Back",
+                            contentDescription = str(R.string.cd_back),
                             tint = Color.White,
                             modifier = Modifier.size(22.dp)
                         )
@@ -1289,7 +1291,7 @@ fun PlayerScreen(
                         if (session.playlist.size > 1) {
                             val itemWord = if (session.isIptv) "Channel" else "Video"
                             Text(
-                                text = "$itemWord ${session.currentIndex + 1} of ${session.playlist.size}",
+                                text = if (session.isIptv) str(R.string.channel_x_of_y, session.currentIndex + 1, session.playlist.size) else str(R.string.video_x_of_y, session.currentIndex + 1, session.playlist.size),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = AvpColors.TextSecondary
                             )
@@ -1357,7 +1359,7 @@ fun PlayerScreen(
                             if (session.playlist.size > 1) {
                                 HudIconButton(
                                     icon = Icons.Rounded.SkipPrevious,
-                                    contentDescription = "Previous",
+                                    contentDescription = str(R.string.cd_previous),
                                     onClick = {
                                         pingControls(true)
                                         onPlayPrevious()
@@ -1366,7 +1368,7 @@ fun PlayerScreen(
                             }
                             HudIconButton(
                                 icon = Icons.Rounded.FastRewind,
-                                contentDescription = "Rewind",
+                                contentDescription = str(R.string.cd_rewind),
                                 onClick = {
                                     pingControls(true)
                                     startScrubHold(-1)
@@ -1375,7 +1377,7 @@ fun PlayerScreen(
                             )
                             HudIconButton(
                                 icon = if (uiState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = "Play/Pause",
+                                contentDescription = str(R.string.cd_play_pause),
                                 primary = true,
                                 modifier = Modifier.focusRequester(playPauseFocusRequester),
                                 onClick = {
@@ -1389,7 +1391,7 @@ fun PlayerScreen(
                             )
                             HudIconButton(
                                 icon = Icons.Rounded.FastForward,
-                                contentDescription = "Fast Forward",
+                                contentDescription = str(R.string.cd_fast_forward),
                                 onClick = {
                                     pingControls(true)
                                     startScrubHold(+1)
@@ -1399,7 +1401,7 @@ fun PlayerScreen(
                             if (session.playlist.size > 1) {
                                 HudIconButton(
                                     icon = Icons.Rounded.SkipNext,
-                                    contentDescription = "Next",
+                                    contentDescription = str(R.string.cd_next),
                                     onClick = {
                                         pingControls(true)
                                         onPlayNext()
@@ -1420,7 +1422,7 @@ fun PlayerScreen(
                             if (session.isIptv && session.previousChannelItem != null) {
                                 HudPillButton(
                                     icon = Icons.Rounded.History,
-                                    label = "Last Ch",
+                                    label = str(R.string.last_channel),
                                     onClick = {
                                         pingControls(true)
                                         onJumpToLastChannel()
@@ -1430,7 +1432,7 @@ fun PlayerScreen(
                             if (isTabletOrPhone) {
                                 HudPillButton(
                                     icon = if (uiState.activeCastDeviceName != null) Icons.Rounded.CastConnected else Icons.Rounded.Cast,
-                                    label = uiState.activeCastDeviceName?.let { "Cast: $it" } ?: "Cast",
+                                    label = uiState.activeCastDeviceName?.let { str(R.string.cast_to_name, it) } ?: str(R.string.cast),
                                     highlighted = uiState.activeCastDeviceName != null,
                                     onClick = {
                                         pingControls(true)
@@ -1449,9 +1451,9 @@ fun PlayerScreen(
                             if (!isIptvStream) {
                                 val audioLabel = if (uiState.audioDelayMs != 0L) {
                                     val sign = if (uiState.audioDelayMs > 0L) "+" else ""
-                                    "Audio (${sign}${uiState.audioDelayMs}ms)"
+                                    str(R.string.audio_with_delay, sign, uiState.audioDelayMs)
                                 } else {
-                                    "Audio"
+                                    str(R.string.audio)
                                 }
                                 HudPillButton(
                                     icon = Icons.Rounded.Audiotrack,
@@ -1464,7 +1466,7 @@ fun PlayerScreen(
                                 )
                                 HudPillButton(
                                     icon = Icons.Rounded.Subtitles,
-                                    label = "Subtitles",
+                                    label = str(R.string.subtitles),
                                     onClick = {
                                         pingControls(true)
                                         showSubtitleDialog = true
@@ -1480,7 +1482,7 @@ fun PlayerScreen(
                                 )
                             }
                             val aspectLabel = if (uiState.scaleMode == AspectScaleMode.AUTO && uiState.autoDetectedScaleLabel != null) {
-                                "Auto (${uiState.autoDetectedScaleLabel})"
+                                str(R.string.scale_auto_detected, uiState.autoDetectedScaleLabel.orEmpty())
                             } else {
                                 uiState.scaleMode.label
                             }
@@ -1565,7 +1567,7 @@ fun PlayerScreen(
                 ) {
                     Icon(
                         imageVector = if (isVolumeMuted || volPct == 0) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
-                        contentDescription = if (isVolumeMuted) "Unmute" else "Mute",
+                        contentDescription = if (isVolumeMuted) str(R.string.cd_unmute) else str(R.string.cd_mute),
                         tint = if (isVolumeMuted) AvpColors.Danger else AvpColors.Primary,
                         modifier = Modifier.size(22.dp)
                     )
@@ -1591,7 +1593,7 @@ fun PlayerScreen(
                     )
                 }
                 Text(
-                    text = if (isVolumeMuted) "Mute" else "$volPct%",
+                    text = if (isVolumeMuted) str(R.string.cd_mute) else "$volPct%",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     color = if (isVolumeMuted) AvpColors.Danger else Color.White
@@ -1663,7 +1665,7 @@ fun PlayerScreen(
 
     if (!isPipMode && showSubtitleDialog) {
         TrackPickerDialog(
-            title = "Subtitles",
+            title = str(R.string.subtitles),
             tracks = uiState.subtitleTracks,
             selectedId = uiState.selectedSubtitleTrackId,
             onSelect = { id ->
@@ -1727,7 +1729,7 @@ private fun CastPickerDialog(
                         modifier = Modifier.size(22.dp)
                     )
                     Text(
-                        text = "Cast to Device",
+                        text = str(R.string.cast_to_device),
                         style = MaterialTheme.typography.headlineSmall,
                         color = AvpColors.TextPrimary
                     )
@@ -1764,14 +1766,14 @@ private fun CastPickerDialog(
                         modifier = Modifier.size(20.dp)
                     )
                     Text(
-                        text = "This Device (Play Locally)",
+                        text = str(R.string.this_device_local),
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.weight(1f)
                     )
                     if (isLocal) {
                         Icon(
                             imageVector = Icons.Rounded.Check,
-                            contentDescription = "Selected",
+                            contentDescription = str(R.string.cd_selected),
                             tint = AvpColors.Secondary,
                             modifier = Modifier.size(18.dp)
                         )
@@ -1787,7 +1789,7 @@ private fun CastPickerDialog(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = if (isScanning) "Searching for Chromecast devices on Wi-Fi..." else "No Chromecast devices found on this network.",
+                        text = if (isScanning) str(R.string.searching_chromecast) else str(R.string.no_chromecast_found),
                         style = MaterialTheme.typography.bodyMedium,
                         color = AvpColors.TextSecondary
                     )
@@ -1830,7 +1832,7 @@ private fun CastPickerDialog(
                                 if (isSelected) {
                                     Icon(
                                         imageVector = Icons.Rounded.Check,
-                                        contentDescription = "Connected",
+                                        contentDescription = str(R.string.cd_connected),
                                         tint = AvpColors.Secondary,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -1955,7 +1957,7 @@ private fun InteractiveScrubBar(
                             if (thumbnail != null) {
                                 Image(
                                     bitmap = thumbnail,
-                                    contentDescription = "Preview frame",
+                                    contentDescription = str(R.string.cd_preview_frame),
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
                                 )
@@ -1994,9 +1996,9 @@ private fun InteractiveScrubBar(
                     when {
                         isScrubbing && isHolding && speedTier >= 2 -> {
                             val speedLabel = when (speedTier) {
-                                2 -> "FAST"
-                                3 -> "FASTER"
-                                else -> "TURBO"
+                                2 -> str(R.string.seek_fast)
+                                3 -> str(R.string.seek_faster)
+                                else -> str(R.string.seek_turbo)
                             }
                             Text(
                                 text = if (deltaMs >= 0) "⏩ $speedLabel" else "⏪ $speedLabel",
@@ -2007,7 +2009,7 @@ private fun InteractiveScrubBar(
                         }
                         isScrubbing && !isHolding -> {
                             Text(
-                                text = "PAUSED  •  Press OK to Play",
+                                text = str(R.string.paused_press_ok),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = AvpColors.Secondary,
                                 fontWeight = FontWeight.SemiBold
@@ -2015,7 +2017,7 @@ private fun InteractiveScrubBar(
                         }
                         isFocused && !isScrubbing -> {
                             Text(
-                                text = "Hold ◀ / ▶ to scrub fast",
+                                text = str(R.string.hold_to_scrub),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = AvpColors.TextSecondary
                             )
@@ -2208,9 +2210,9 @@ private fun LiveAudioSyncBar(
         else -> "$audioDelayMs ms"
     }
     val subtitleText = when {
-        audioDelayMs == 0L -> "Synced  •  Use ◀ (−) / ▶ (+) arrows while watching  •  Press Back when done"
-        audioDelayMs > 0L -> "Audio Delayed  •  Use ◀ (−) / ▶ (+) arrows while watching  •  Press Back when done"
-        else -> "Audio Advanced  •  Use ◀ (−) / ▶ (+) arrows while watching  •  Press Back when done"
+        audioDelayMs == 0L -> str(R.string.audio_synced_hint)
+        audioDelayMs > 0L -> str(R.string.audio_delayed_hint)
+        else -> str(R.string.audio_advanced_hint)
     }
 
     Column(
@@ -2226,7 +2228,7 @@ private fun LiveAudioSyncBar(
             .padding(horizontal = 24.dp, vertical = 18.dp)
     ) {
         Text(
-            text = "Live Audio Sync",
+            text = str(R.string.live_audio_sync),
             style = MaterialTheme.typography.titleMedium,
             color = AvpColors.TextSecondary
         )
@@ -2249,7 +2251,7 @@ private fun LiveAudioSyncBar(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Rounded.ChevronLeft, contentDescription = "Advance audio (-)", modifier = Modifier.size(26.dp))
+                    Icon(Icons.Rounded.ChevronLeft, contentDescription = str(R.string.cd_advance_audio), modifier = Modifier.size(26.dp))
                     Text("− 50ms", style = MaterialTheme.typography.titleMedium)
                 }
             }
@@ -2276,7 +2278,7 @@ private fun LiveAudioSyncBar(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("+ 50ms", style = MaterialTheme.typography.titleMedium)
-                    Icon(Icons.Rounded.ChevronRight, contentDescription = "Delay audio (+)", modifier = Modifier.size(26.dp))
+                    Icon(Icons.Rounded.ChevronRight, contentDescription = str(R.string.cd_delay_audio), modifier = Modifier.size(26.dp))
                 }
             }
         }
@@ -2308,7 +2310,7 @@ private fun AudioSettingsDialog(
                 .padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("Audio", style = MaterialTheme.typography.headlineMedium, color = AvpColors.TextPrimary)
+            Text(str(R.string.audio), style = MaterialTheme.typography.headlineMedium, color = AvpColors.TextPrimary)
 
             // Launch live translucent arrow-based Audio Sync overlay
             Surface(
@@ -2328,9 +2330,9 @@ private fun AudioSettingsDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
-                        Text("Audio Sync (Live Adjust)", style = MaterialTheme.typography.titleMedium)
+                        Text(str(R.string.audio_sync_live), style = MaterialTheme.typography.titleMedium)
                         Text(
-                            text = "Use ◀ (−) / ▶ (+) arrows while video plays",
+                            text = str(R.string.audio_sync_live_hint),
                             style = MaterialTheme.typography.labelMedium,
                             color = AvpColors.TextSecondary
                         )
@@ -2348,9 +2350,9 @@ private fun AudioSettingsDialog(
             }
 
             // --- Audio Tracks ---
-            Text("AUDIO TRACKS", style = MaterialTheme.typography.labelMedium, color = AvpColors.TextMuted)
+            Text(str(R.string.audio_tracks), style = MaterialTheme.typography.labelMedium, color = AvpColors.TextMuted)
             if (tracks.isEmpty()) {
-                Text("No audio tracks available", style = MaterialTheme.typography.bodyMedium, color = AvpColors.TextSecondary)
+                Text(str(R.string.no_audio_tracks), style = MaterialTheme.typography.bodyMedium, color = AvpColors.TextSecondary)
             } else {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(tracks, key = { it.id }) { track ->
@@ -2373,7 +2375,7 @@ private fun AudioSettingsDialog(
                             ) {
                                 Text(track.name, style = MaterialTheme.typography.titleMedium)
                                 if (isSelected) {
-                                    Text("ACTIVE", style = MaterialTheme.typography.labelMedium, color = AvpColors.Secondary)
+                                    Text(str(R.string.badge_active), style = MaterialTheme.typography.labelMedium, color = AvpColors.Secondary)
                                 }
                             }
                         }
@@ -2404,7 +2406,7 @@ private fun TrackPickerDialog(
         ) {
             Text(title, style = MaterialTheme.typography.titleLarge, color = AvpColors.TextPrimary)
             if (tracks.isEmpty()) {
-                Text("No tracks available", style = MaterialTheme.typography.bodyMedium, color = AvpColors.TextSecondary)
+                Text(str(R.string.no_tracks), style = MaterialTheme.typography.bodyMedium, color = AvpColors.TextSecondary)
             } else {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(tracks, key = { it.id }) { track ->
@@ -2427,7 +2429,7 @@ private fun TrackPickerDialog(
                             ) {
                                 Text(track.name, style = MaterialTheme.typography.titleMedium)
                                 if (isSelected) {
-                                    Text("ACTIVE", style = MaterialTheme.typography.labelMedium, color = AvpColors.Secondary)
+                                    Text(str(R.string.badge_active), style = MaterialTheme.typography.labelMedium, color = AvpColors.Secondary)
                                 }
                             }
                         }
@@ -2456,7 +2458,7 @@ private fun UpNextCornerCard(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
-            text = "UP NEXT IN ${secondsRemaining}s",
+            text = str(R.string.up_next_in, secondsRemaining),
             style = MaterialTheme.typography.labelMedium,
             color = AvpColors.Secondary,
             fontWeight = FontWeight.Bold
@@ -2490,7 +2492,7 @@ private fun UpNextCornerCard(
                 ) {
                     Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Play Now", style = MaterialTheme.typography.labelLarge)
+                    Text(str(R.string.play_now), style = MaterialTheme.typography.labelLarge)
                 }
             }
             Surface(
@@ -2504,7 +2506,7 @@ private fun UpNextCornerCard(
                 )
             ) {
                 Text(
-                    text = "Dismiss",
+                    text = str(R.string.action_dismiss),
                     style = MaterialTheme.typography.labelLarge,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
                 )

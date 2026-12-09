@@ -1,5 +1,7 @@
 package com.avp.tv.ui.favorites
 
+import com.avp.tv.i18n.str
+import com.avp.tv.R
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -64,12 +66,12 @@ fun FavoritesScreen(
             .padding(horizontal = 32.dp, vertical = 24.dp)
     ) {
         Text(
-            text = "Favorites",
+            text = str(R.string.favorites_title),
             style = MaterialTheme.typography.displaySmall,
             color = AvpColors.TextPrimary
         )
         Text(
-            text = "Pinned network folders and videos for one-click access",
+            text = str(R.string.favorites_sub),
             style = MaterialTheme.typography.bodyMedium,
             color = AvpColors.TextSecondary
         )
@@ -93,13 +95,13 @@ fun FavoritesScreen(
                     )
                     Spacer(Modifier.height(12.dp))
                     Text(
-                        text = "No favorites pinned yet",
+                        text = str(R.string.no_favorites),
                         style = MaterialTheme.typography.titleLarge,
                         color = AvpColors.TextPrimary
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "While browsing any network folder, press \"Pin\" or hold OK on any item to save it here.",
+                        text = str(R.string.no_favorites_hint),
                         style = MaterialTheme.typography.bodyMedium,
                         color = AvpColors.TextSecondary
                     )
@@ -157,7 +159,7 @@ fun FavoritesScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "${fav.protocol}  •  /${fav.path.ifBlank { "(root)" }}",
+                                        text = "${fav.protocol}  •  /${fav.path.ifBlank { str(R.string.root_paren) }}",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = AvpColors.TextSecondary,
                                         maxLines = 1,
@@ -179,7 +181,7 @@ fun FavoritesScreen(
                             modifier = Modifier.size(48.dp)
                         ) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.Edit, contentDescription = "Rename", modifier = Modifier.size(20.dp))
+                                Icon(Icons.Rounded.Edit, contentDescription = str(R.string.action_rename), modifier = Modifier.size(20.dp))
                             }
                         }
 
@@ -195,7 +197,7 @@ fun FavoritesScreen(
                             modifier = Modifier.size(48.dp)
                         ) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.Delete, contentDescription = "Remove", modifier = Modifier.size(20.dp))
+                                Icon(Icons.Rounded.Delete, contentDescription = str(R.string.action_remove), modifier = Modifier.size(20.dp))
                             }
                         }
                     }
@@ -215,7 +217,7 @@ fun FavoritesScreen(
                     .padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Text("Rename Favorite", style = MaterialTheme.typography.titleLarge, color = AvpColors.TextPrimary)
+                Text(str(R.string.rename_favorite), style = MaterialTheme.typography.titleLarge, color = AvpColors.TextPrimary)
                 OutlinedTextField(
                     value = text,
                     onValueChange = { text = it },
@@ -239,7 +241,7 @@ fun FavoritesScreen(
                             focusedContentColor = Color.White
                         )
                     ) {
-                        Text("Cancel", modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+                        Text(str(R.string.action_cancel), modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
                     }
                     Spacer(Modifier.width(10.dp))
                     Surface(
@@ -255,7 +257,7 @@ fun FavoritesScreen(
                             focusedContentColor = Color.White
                         )
                     ) {
-                        Text("Save", modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp))
+                        Text(str(R.string.action_save), modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp))
                     }
                 }
             }

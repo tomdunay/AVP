@@ -1,5 +1,7 @@
 package com.avp.tv.ui.browser
 
+import com.avp.tv.i18n.str
+import com.avp.tv.R
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -230,7 +232,7 @@ fun FileBrowserScreen(
         ) {
             HeaderIconPill(
                 icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                contentDescription = "Back",
+                contentDescription = str(R.string.cd_back),
                 onClick = onNavigateUp
             )
 
@@ -285,7 +287,7 @@ fun FileBrowserScreen(
             if (watchedCount > 0 || hideWatched) {
                 HeaderTextPill(
                     icon = Icons.Rounded.CheckCircle,
-                    label = if (hideWatched) "Watched Hidden" else "Hide Watched ($watchedCount)",
+                    label = if (hideWatched) str(R.string.watched_hidden) else str(R.string.hide_watched_count, watchedCount),
                     tint = if (hideWatched) AvpColors.Secondary else AvpColors.TextSecondary,
                     onClick = { hideWatched = !hideWatched }
                 )
@@ -293,26 +295,26 @@ fun FileBrowserScreen(
 
             HeaderTextPill(
                 icon = if (isCurrentFolderPinned) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                label = if (isCurrentFolderPinned) "Pinned" else "Pin",
+                label = if (isCurrentFolderPinned) str(R.string.pinned) else str(R.string.action_pin),
                 tint = if (isCurrentFolderPinned) AvpColors.FavoriteGold else AvpColors.TextPrimary,
                 onClick = onTogglePinCurrentFolder
             )
 
             HeaderTextPill(
                 icon = Icons.AutoMirrored.Rounded.Sort,
-                label = state.sortOrder.label.substringBefore(" "),
+                label = state.sortOrder.shortLabel,
                 onClick = onCycleSortOrder
             )
 
             HeaderIconPill(
                 icon = if (state.viewMode == ViewMode.LIST) Icons.Rounded.GridView else Icons.AutoMirrored.Rounded.ViewList,
-                contentDescription = "Toggle View",
+                contentDescription = str(R.string.cd_toggle_view),
                 onClick = onToggleViewMode
             )
 
             HeaderIconPill(
                 icon = Icons.Rounded.Search,
-                contentDescription = "Filter",
+                contentDescription = str(R.string.cd_filter),
                 tint = if (showSearchBar || state.searchQuery.isNotEmpty()) AvpColors.Primary else AvpColors.TextPrimary,
                 onClick = {
                     showSearchBar = !showSearchBar
@@ -324,7 +326,7 @@ fun FileBrowserScreen(
 
             HeaderIconPill(
                 icon = Icons.Rounded.Refresh,
-                contentDescription = "Refresh",
+                contentDescription = str(R.string.cd_refresh),
                 onClick = onRefresh
             )
         }
@@ -334,7 +336,7 @@ fun FileBrowserScreen(
             OutlinedTextField(
                 value = state.searchQuery,
                 onValueChange = onSearchQueryChange,
-                placeholder = { Text("Filter files in this folder...", color = AvpColors.TextMuted) },
+                placeholder = { Text(str(R.string.filter_files_placeholder), color = AvpColors.TextMuted) },
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = AvpColors.Primary,
@@ -361,16 +363,16 @@ fun FileBrowserScreen(
             val videoCount = state.visibleItems.size - folderCount
             Text(
                 text = buildString {
-                    if (folderCount > 0) append("$folderCount folder${if (folderCount == 1) "" else "s"}")
+                    if (folderCount > 0) append(str(R.string.folders_count, folderCount))
                     if (folderCount > 0 && videoCount > 0) append("  •  ")
-                    if (videoCount > 0) append("$videoCount video${if (videoCount == 1) "" else "s"}")
-                    if (folderCount == 0 && videoCount == 0 && !state.isLoading) append("Empty folder")
+                    if (videoCount > 0) append(str(R.string.videos_count, videoCount))
+                    if (folderCount == 0 && videoCount == 0 && !state.isLoading) append(str(R.string.empty_folder))
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = AvpColors.TextSecondary
             )
             Text(
-                text = "Hold OK for options  •  Right edge for A–Z jump",
+                text = str(R.string.browser_hint),
                 style = MaterialTheme.typography.labelMedium,
                 color = AvpColors.TextMuted
             )
@@ -390,7 +392,7 @@ fun FileBrowserScreen(
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Text(
-                                text = "Could not load folder",
+                                text = str(R.string.could_not_load_folder),
                                 style = MaterialTheme.typography.titleLarge,
                                 color = AvpColors.Danger
                             )
@@ -401,7 +403,7 @@ fun FileBrowserScreen(
                             )
                             HeaderTextPill(
                                 icon = Icons.Rounded.Refresh,
-                                label = "Retry",
+                                label = str(R.string.action_retry),
                                 onClick = onRefresh
                             )
                         }
@@ -412,9 +414,9 @@ fun FileBrowserScreen(
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
                             text = when {
-                                state.searchQuery.isNotBlank() -> "No files match \"${state.searchQuery}\""
-                                hideWatched && state.visibleItems.isNotEmpty() -> "All videos in this folder are watched"
-                                else -> "No folders or supported videos here"
+                                state.searchQuery.isNotBlank() -> str(R.string.no_files_match, state.searchQuery)
+                                hideWatched && state.visibleItems.isNotEmpty() -> str(R.string.all_watched)
+                                else -> str(R.string.no_supported_here)
                             },
                             style = MaterialTheme.typography.titleMedium,
                             color = AvpColors.TextSecondary
@@ -648,7 +650,7 @@ private fun FileListRow(
                     if (history != null && !isWatched && history.positionMs > 5_000L && history.durationMs > 0L) {
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = "Resume at ${FileFormatUtils.formatDuration(history.positionMs)} / ${FileFormatUtils.formatDuration(history.durationMs)}",
+                            text = str(R.string.resume_at, FileFormatUtils.formatDuration(history.positionMs), FileFormatUtils.formatDuration(history.durationMs)),
                             style = MaterialTheme.typography.labelMedium,
                             color = AvpColors.Secondary
                         )
@@ -685,7 +687,7 @@ private fun FileListRow(
                 if (isFavorite) {
                     Icon(
                         imageVector = Icons.Rounded.Star,
-                        contentDescription = "Favorite",
+                        contentDescription = str(R.string.cd_favorite),
                         tint = AvpColors.FavoriteGold,
                         modifier = Modifier.size(18.dp)
                     )
@@ -703,12 +705,12 @@ private fun FileListRow(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.CheckCircle,
-                            contentDescription = "Watched",
+                            contentDescription = str(R.string.watched),
                             tint = Color(0xFF4ADE80),
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = "Watched",
+                            text = str(R.string.watched),
                             style = MaterialTheme.typography.labelSmall,
                             color = Color(0xFF4ADE80)
                         )
@@ -1071,7 +1073,7 @@ private fun ItemContextDialog(
 
             DialogActionRow(
                 icon = if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                label = if (isFavorite) "Remove from Favorites" else "Pin to Favorites",
+                label = if (isFavorite) str(R.string.remove_from_favorites) else str(R.string.pin_to_favorites),
                 modifier = Modifier.focusRequester(firstItemFocus),
                 onClick = onToggleFavorite
             )
@@ -1079,19 +1081,19 @@ private fun ItemContextDialog(
             if (!item.isDirectory) {
                 DialogActionRow(
                     icon = Icons.Rounded.PlayArrow,
-                    label = "Play From Beginning",
+                    label = str(R.string.play_from_beginning),
                     onClick = onPlayFromBeginning
                 )
                 DialogActionRow(
                     icon = Icons.Rounded.CheckCircle,
-                    label = if (isWatched) "Mark as Unwatched" else "Mark as Watched",
+                    label = if (isWatched) str(R.string.mark_unwatched) else str(R.string.mark_watched),
                     onClick = onToggleWatched
                 )
             }
 
             DialogActionRow(
                 icon = Icons.Rounded.DeleteForever,
-                label = if (item.isDirectory) "Delete Folder" else "Delete File",
+                label = if (item.isDirectory) str(R.string.delete_folder) else str(R.string.delete_file),
                 danger = true,
                 onClick = onRequestDelete
             )
@@ -1131,7 +1133,7 @@ private fun DeleteConfirmationDialog(
                     modifier = Modifier.size(28.dp)
                 )
                 Text(
-                    text = if (item.isDirectory) "Delete Folder?" else "Delete File?",
+                    text = if (item.isDirectory) str(R.string.delete_folder_q) else str(R.string.delete_file_q),
                     style = MaterialTheme.typography.headlineMedium,
                     color = AvpColors.TextPrimary
                 )
@@ -1139,9 +1141,9 @@ private fun DeleteConfirmationDialog(
 
             Text(
                 text = if (item.isDirectory) {
-                    "Do you really want to delete \"${item.name}\" and all subfolders and files inside it? This cannot be undone."
+                    str(R.string.delete_folder_confirm, item.name)
                 } else {
-                    "Do you really want to delete \"${item.name}\"? This cannot be undone."
+                    str(R.string.delete_item_confirm, item.name)
                 },
                 style = MaterialTheme.typography.bodyLarge,
                 color = AvpColors.TextSecondary
@@ -1165,7 +1167,7 @@ private fun DeleteConfirmationDialog(
                     modifier = Modifier.weight(1f).focusRequester(cancelFocus)
                 ) {
                     Box(modifier = Modifier.padding(vertical = 13.dp), contentAlignment = Alignment.Center) {
-                        Text("Cancel", style = MaterialTheme.typography.titleMedium)
+                        Text(str(R.string.action_cancel), style = MaterialTheme.typography.titleMedium)
                     }
                 }
 
@@ -1181,7 +1183,7 @@ private fun DeleteConfirmationDialog(
                     modifier = Modifier.weight(1f)
                 ) {
                     Box(modifier = Modifier.padding(vertical = 13.dp), contentAlignment = Alignment.Center) {
-                        Text("Yes, Delete", style = MaterialTheme.typography.titleMedium)
+                        Text(str(R.string.yes_delete), style = MaterialTheme.typography.titleMedium)
                     }
                 }
             }

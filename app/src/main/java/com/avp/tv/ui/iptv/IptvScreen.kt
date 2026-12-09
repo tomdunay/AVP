@@ -1,5 +1,7 @@
 package com.avp.tv.ui.iptv
 
+import com.avp.tv.i18n.str
+import com.avp.tv.R
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -132,7 +134,7 @@ fun IptvScreen(
             if (activeGroup != null) {
                 IptvIconPill(
                     icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "All Countries",
+                    contentDescription = str(R.string.all_countries),
                     onClick = {
                         onSelectCountry(null, null)
                         showSearchBar = false
@@ -142,26 +144,26 @@ fun IptvScreen(
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = activeGroup?.country ?: "Live IPTV",
+                    text = activeGroup?.country ?: str(R.string.live_iptv),
                     style = MaterialTheme.typography.displaySmall,
                     color = AvpColors.TextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 val updatedHint = when {
-                    state.isBackgroundUpdating -> "Auto-updating..."
+                    state.isBackgroundUpdating -> str(R.string.auto_updating)
                     state.lastUpdatedMs > 0L -> {
                         val ageHours = ((System.currentTimeMillis() - state.lastUpdatedMs) / 3_600_000L).coerceAtLeast(0L)
-                        if (ageHours == 0L) "Auto-updated recently" else "Auto-updated ${ageHours}h ago"
+                        if (ageHours == 0L) str(R.string.auto_updated_recently) else str(R.string.auto_updated_hours, ageHours)
                     }
-                    else -> "Auto-updates every 12h"
+                    else -> str(R.string.auto_updates_12h)
                 }
                 val subtitle = if (activeGroup != null) {
-                    "${activeGroup.channels.size} channels  •  Hold OK to pin channel  •  $updatedHint"
+                    str(R.string.iptv_country_sub, activeGroup.channels.size, updatedHint)
                 } else if (state.countries.isNotEmpty()) {
-                    "${state.countries.size} countries  •  ${state.totalChannels} streams  •  Hold OK to pin country  •  $updatedHint"
+                    str(R.string.iptv_all_sub, state.countries.size, state.totalChannels, updatedHint)
                 } else {
-                    "Free-to-air & public online TV streams organized by country"
+                    str(R.string.iptv_empty_sub)
                 }
                 Text(
                     text = subtitle,
@@ -190,9 +192,9 @@ fun IptvScreen(
                 IptvTextPill(
                     icon = Icons.Rounded.NetworkCheck,
                     label = if (state.isCheckingStreams) {
-                        "Checking ${state.streamCheckCheckedCount}/${state.streamCheckTotalCount}"
+                        str(R.string.checking_streams, state.streamCheckCheckedCount, state.streamCheckTotalCount)
                     } else {
-                        "Check Streams"
+                        str(R.string.check_streams)
                     },
                     tint = if (state.isCheckingStreams) AvpColors.Secondary else AvpColors.TextPrimary,
                     onClick = onCheckCountryStreams
@@ -200,7 +202,7 @@ fun IptvScreen(
                 if (offlineVisibleCount > 0 && !state.isCheckingStreams) {
                     IptvTextPill(
                         icon = Icons.Rounded.VisibilityOff,
-                        label = "Hide Offline ($offlineVisibleCount)",
+                        label = str(R.string.hide_offline_count, offlineVisibleCount),
                         tint = AvpColors.Danger,
                         onClick = onHideOfflineChannels
                     )
@@ -208,14 +210,14 @@ fun IptvScreen(
                 if (hiddenInCountryCount > 0 || state.showHiddenChannels) {
                     IptvTextPill(
                         icon = if (state.showHiddenChannels) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                        label = if (state.showHiddenChannels) "Showing Hidden" else "Hidden ($hiddenInCountryCount)",
+                        label = if (state.showHiddenChannels) str(R.string.showing_hidden) else str(R.string.hidden_count, hiddenInCountryCount),
                         tint = if (state.showHiddenChannels) AvpColors.Secondary else AvpColors.TextSecondary,
                         onClick = onToggleShowHiddenChannels
                     )
                     if (state.showHiddenChannels && hiddenChannels.isNotEmpty()) {
                         IptvTextPill(
                             icon = Icons.Rounded.Refresh,
-                            label = "Unhide All",
+                            label = str(R.string.unhide_all),
                             tint = AvpColors.Primary,
                             onClick = onUnhideAllChannels
                         )
@@ -224,13 +226,13 @@ fun IptvScreen(
                 val isCountryPinned = "iptv-country://${activeGroup.country}" in favoriteUris
                 IptvTextPill(
                     icon = if (isCountryPinned) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                    label = if (isCountryPinned) "Pinned" else "Pin Country",
+                    label = if (isCountryPinned) str(R.string.pinned) else str(R.string.pin_country),
                     tint = if (isCountryPinned) AvpColors.FavoriteGold else AvpColors.TextPrimary,
                     onClick = { onToggleFavoriteCountry(activeGroup.country) }
                 )
                 IptvIconPill(
                     icon = if (channelGridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
-                    contentDescription = if (channelGridView) "List View" else "Grid View",
+                    contentDescription = if (channelGridView) str(R.string.list_view) else str(R.string.view_mode_grid),
                     tint = if (channelGridView) AvpColors.Primary else AvpColors.TextPrimary,
                     onClick = onToggleChannelGridView
                 )
@@ -238,7 +240,7 @@ fun IptvScreen(
 
             IptvIconPill(
                 icon = Icons.Rounded.Search,
-                contentDescription = "Search",
+                contentDescription = str(R.string.cd_search),
                 tint = if (showSearchBar || state.searchQuery.isNotEmpty()) AvpColors.Primary else AvpColors.TextPrimary,
                 onClick = {
                     showSearchBar = !showSearchBar
@@ -251,14 +253,14 @@ fun IptvScreen(
             if (activeGroup == null) {
                 IptvTextPill(
                     icon = Icons.Rounded.Add,
-                    label = "Add M3U",
+                    label = str(R.string.add_m3u),
                     onClick = { showAddM3uDialog = true }
                 )
             }
 
             IptvIconPill(
                 icon = Icons.Rounded.Refresh,
-                contentDescription = "Refresh",
+                contentDescription = str(R.string.cd_refresh),
                 onClick = onRefresh
             )
         }
@@ -269,8 +271,8 @@ fun IptvScreen(
                 onValueChange = onUpdateSearch,
                 placeholder = {
                     Text(
-                        if (activeGroup != null) "Filter channels in ${activeGroup.country}..."
-                        else "Search countries or channels...",
+                        if (activeGroup != null) str(R.string.filter_channels_in, activeGroup.country)
+                        else str(R.string.search_countries_channels),
                         color = AvpColors.TextMuted
                     )
                 },
@@ -298,7 +300,7 @@ fun IptvScreen(
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             CircularProgressIndicator(color = AvpColors.Primary, strokeWidth = 3.dp)
                             Spacer(Modifier.height(14.dp))
-                            Text("Loading worldwide free-to-air IPTV directory...", color = AvpColors.TextSecondary)
+                            Text(str(R.string.loading_iptv_directory), color = AvpColors.TextSecondary)
                         }
                     }
                 }
@@ -309,9 +311,9 @@ fun IptvScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Text("Could not load IPTV directory", style = MaterialTheme.typography.titleLarge, color = AvpColors.Danger)
+                            Text(str(R.string.could_not_load_iptv), style = MaterialTheme.typography.titleLarge, color = AvpColors.Danger)
                             Text(state.errorMessage, style = MaterialTheme.typography.bodyMedium, color = AvpColors.TextSecondary)
-                            IptvTextPill(icon = Icons.Rounded.Refresh, label = "Retry", onClick = onRefresh)
+                            IptvTextPill(icon = Icons.Rounded.Refresh, label = str(R.string.action_retry), onClick = onRefresh)
                         }
                     }
                 }
@@ -358,7 +360,7 @@ fun IptvScreen(
                         if (globalResults.isEmpty()) {
                             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Text(
-                                    text = "No channels or countries match \"$query\"",
+                                    text = str(R.string.no_channels_countries_match, query),
                                     style = MaterialTheme.typography.titleMedium,
                                     color = AvpColors.TextSecondary
                                 )
@@ -371,7 +373,7 @@ fun IptvScreen(
                             ) {
                                 item {
                                     Text(
-                                        text = "${globalResults.size}${if (globalResults.size == 120) "+" else ""} matching channels across all countries",
+                                        text = str(R.string.matching_channels_all, "${globalResults.size}${if (globalResults.size == 120) "+" else ""}"),
                                         style = MaterialTheme.typography.labelLarge,
                                         color = AvpColors.Secondary,
                                         modifier = Modifier.padding(bottom = 6.dp)
@@ -432,7 +434,7 @@ fun IptvScreen(
                                             if (isFav) {
                                                 Icon(
                                                     imageVector = Icons.Rounded.Star,
-                                                    contentDescription = "Favorite",
+                                                    contentDescription = str(R.string.cd_favorite),
                                                     tint = AvpColors.FavoriteGold,
                                                     modifier = Modifier.size(18.dp)
                                                 )
@@ -448,7 +450,7 @@ fun IptvScreen(
                                                     .padding(horizontal = 8.dp, vertical = 3.dp)
                                             ) {
                                                 Text(
-                                                    text = if (isDead) "OFFLINE" else "LIVE",
+                                                    text = if (isDead) str(R.string.badge_offline) else str(R.string.badge_live),
                                                     style = MaterialTheme.typography.labelMedium,
                                                     color = if (isDead) AvpColors.Danger else AvpColors.Secondary
                                                 )
@@ -480,7 +482,7 @@ fun IptvScreen(
                     if (filteredCountries.isEmpty()) {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Text(
-                                text = "No countries match \"$query\"",
+                                text = str(R.string.no_countries_match, query),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = AvpColors.TextSecondary
                             )
@@ -568,11 +570,11 @@ fun IptvScreen(
         val isHidden = channel.streamUrl in hiddenChannels
         ChannelContextDialog(
             title = channel.name,
-            pinLabel = if (isPinnedTop) "Unpin Channel from Top" else "Pin Channel to Top",
+            pinLabel = if (isPinnedTop) str(R.string.unpin_channel_top) else str(R.string.pin_channel_top),
             isPinnedTop = isPinnedTop,
-            favoriteLabel = if (isFav) "Remove Channel from Favorites" else "Add Channel to Favorites",
+            favoriteLabel = if (isFav) str(R.string.remove_channel_favorites) else str(R.string.add_channel_favorites),
             isFavorite = isFav,
-            hideLabel = if (isHidden) "Unhide Channel" else "Hide Channel",
+            hideLabel = if (isHidden) str(R.string.unhide_channel) else str(R.string.hide_channel),
             isHidden = isHidden,
             onDismiss = { contextChannel = null },
             onTogglePinTop = {
@@ -595,9 +597,9 @@ fun IptvScreen(
         val isPinnedTop = country in pinnedCountries
         ChannelContextDialog(
             title = "$country (IPTV)",
-            pinLabel = if (isPinnedTop) "Unpin Country from Top" else "Pin Country to Top",
+            pinLabel = if (isPinnedTop) str(R.string.unpin_country_top) else str(R.string.pin_country_top),
             isPinnedTop = isPinnedTop,
-            favoriteLabel = if (isFav) "Remove Country from Favorites" else "Add Country to Favorites",
+            favoriteLabel = if (isFav) str(R.string.remove_country_favorites) else str(R.string.add_country_favorites),
             isFavorite = isFav,
             onDismiss = { contextCountry = null },
             onTogglePinTop = {
@@ -671,7 +673,7 @@ private fun CountryCard(
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = "${group.channels.size} channel${if (group.channels.size == 1) "" else "s"}",
+                    text = str(R.string.channels_count, group.channels.size),
                     style = MaterialTheme.typography.labelMedium,
                     color = AvpColors.Secondary
                 )
@@ -680,7 +682,7 @@ private fun CountryCard(
                 if (isPinnedToTop) {
                     Icon(
                         imageVector = Icons.Rounded.PushPin,
-                        contentDescription = "Pinned to Top",
+                        contentDescription = str(R.string.pinned_to_top),
                         tint = AvpColors.PrimaryGlow,
                         modifier = Modifier.size(16.dp)
                     )
@@ -688,7 +690,7 @@ private fun CountryCard(
                 if (isFavorite) {
                     Icon(
                         imageVector = Icons.Rounded.Star,
-                        contentDescription = "Favorite Country",
+                        contentDescription = str(R.string.favorite_country),
                         tint = AvpColors.FavoriteGold,
                         modifier = Modifier.size(18.dp)
                     )
@@ -796,7 +798,7 @@ private fun CountryChannelList(
             ) {
                 item(key = "cat_all") {
                     CategoryFilterChip(
-                        label = "All (${baseUnfilteredChannels.size})",
+                        label = str(R.string.all_count, baseUnfilteredChannels.size),
                         selected = selectedCategory == null,
                         onClick = { onSelectCategory(null) }
                     )
@@ -814,8 +816,8 @@ private fun CountryChannelList(
         if (visibleChannels.isEmpty()) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Text(
-                    text = if (searchQuery.isNotBlank()) "No channels match \"$searchQuery\""
-                    else "No channels in ${selectedCategory ?: "this country"}",
+                    text = if (searchQuery.isNotBlank()) str(R.string.no_channels_match, searchQuery)
+                    else str(R.string.no_channels_in, selectedCategory ?: str(R.string.this_country)),
                     style = MaterialTheme.typography.titleMedium,
                     color = AvpColors.TextSecondary
                 )
@@ -885,7 +887,7 @@ private fun CountryChannelList(
                                     if (isTopPinned) {
                                         Icon(
                                             imageVector = Icons.Rounded.PushPin,
-                                            contentDescription = "Pinned",
+                                            contentDescription = str(R.string.pinned),
                                             tint = AvpColors.PrimaryGlow,
                                             modifier = Modifier.size(14.dp)
                                         )
@@ -893,7 +895,7 @@ private fun CountryChannelList(
                                     if (isFav) {
                                         Icon(
                                             imageVector = Icons.Rounded.Star,
-                                            contentDescription = "Favorite",
+                                            contentDescription = str(R.string.cd_favorite),
                                             tint = AvpColors.FavoriteGold,
                                             modifier = Modifier.size(15.dp)
                                         )
@@ -912,9 +914,9 @@ private fun CountryChannelList(
                                     ) {
                                         Text(
                                             text = when {
-                                                isHidden -> "HIDDEN"
-                                                isDead -> "OFFLINE"
-                                                else -> "LIVE"
+                                                isHidden -> str(R.string.badge_hidden)
+                                                isDead -> str(R.string.badge_offline)
+                                                else -> str(R.string.badge_live)
                                             },
                                             style = MaterialTheme.typography.labelSmall,
                                             color = when {
@@ -1021,7 +1023,7 @@ private fun CountryChannelList(
                                     .background(AvpColors.TextMuted.copy(alpha = 0.22f))
                                     .padding(horizontal = 7.dp, vertical = 3.dp)
                             ) {
-                                Text("HIDDEN", style = MaterialTheme.typography.labelSmall, color = AvpColors.TextSecondary)
+                                Text(str(R.string.badge_hidden), style = MaterialTheme.typography.labelSmall, color = AvpColors.TextSecondary)
                             }
                             Spacer(Modifier.width(8.dp))
                         }
@@ -1029,7 +1031,7 @@ private fun CountryChannelList(
                         if (isTopPinned) {
                             Icon(
                                 imageVector = Icons.Rounded.PushPin,
-                                contentDescription = "Pinned to Top",
+                                contentDescription = str(R.string.pinned_to_top),
                                 tint = AvpColors.PrimaryGlow,
                                 modifier = Modifier.size(16.dp)
                             )
@@ -1039,7 +1041,7 @@ private fun CountryChannelList(
                         if (isFav) {
                             Icon(
                                 imageVector = Icons.Rounded.Star,
-                                contentDescription = "Favorite",
+                                contentDescription = str(R.string.cd_favorite),
                                 tint = AvpColors.FavoriteGold,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -1056,7 +1058,7 @@ private fun CountryChannelList(
                                 .padding(horizontal = 8.dp, vertical = 3.dp)
                         ) {
                             Text(
-                                text = if (isDead) "OFFLINE" else "LIVE",
+                                text = if (isDead) str(R.string.badge_offline) else str(R.string.badge_live),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = if (isDead) AvpColors.Danger else AvpColors.Secondary
                             )
@@ -1272,11 +1274,11 @@ private fun AddM3uDialog(
                 .padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Text("Add Custom M3U Playlist", style = MaterialTheme.typography.headlineMedium, color = AvpColors.TextPrimary)
+            Text(str(R.string.add_custom_m3u), style = MaterialTheme.typography.headlineMedium, color = AvpColors.TextPrimary)
             OutlinedTextField(
                 value = url,
                 onValueChange = { url = it },
-                label = { Text("M3U / M3U8 URL (https://...)") },
+                label = { Text(str(R.string.field_m3u_url)) },
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = AvpColors.Primary,
@@ -1298,7 +1300,7 @@ private fun AddM3uDialog(
                         focusedContentColor = Color.White
                     )
                 ) {
-                    Text("Cancel", modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+                    Text(str(R.string.action_cancel), modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
                 }
                 Spacer(Modifier.width(10.dp))
                 Surface(
@@ -1311,7 +1313,7 @@ private fun AddM3uDialog(
                         focusedContentColor = Color.White
                     )
                 ) {
-                    Text("Import", modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp))
+                    Text(str(R.string.action_import), modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp))
                 }
             }
         }

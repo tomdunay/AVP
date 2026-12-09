@@ -1,16 +1,21 @@
 package com.avp.tv.data.model
 
+import com.avp.tv.i18n.str
+import com.avp.tv.R
 import androidx.compose.runtime.Immutable
 import java.net.URLEncoder
 import java.util.Locale
 
-enum class NetworkProtocol(val scheme: String, val defaultPort: Int, val label: String) {
-    SMB("smb", 445, "SMB / Windows / NAS"),
-    FTP("ftp", 21, "FTP"),
-    SFTP("sftp", 22, "SFTP"),
-    WEBDAV("http", 80, "WebDAV / HTTP"),
-    HTTP("http", 80, "HTTP Stream / Index"),
-    UPNP("upnp", 0, "UPnP / DLNA");
+enum class NetworkProtocol(val scheme: String, val defaultPort: Int, @androidx.annotation.StringRes val labelRes: Int) {
+    SMB("smb", 445, R.string.protocol_smb),
+    FTP("ftp", 21, R.string.protocol_ftp),
+    SFTP("sftp", 22, R.string.protocol_sftp),
+    WEBDAV("http", 80, R.string.protocol_webdav),
+    HTTP("http", 80, R.string.protocol_http),
+    UPNP("upnp", 0, R.string.protocol_upnp);
+
+    val label: String get() = str(labelRes)
+
 
     companion object {
         fun fromName(name: String): NetworkProtocol =
@@ -18,13 +23,28 @@ enum class NetworkProtocol(val scheme: String, val defaultPort: Int, val label: 
     }
 }
 
-enum class SortOrder(val label: String) {
-    NAME_ASC("Name (A–Z)"),
-    NAME_DESC("Name (Z–A)"),
-    DATE_DESC("Newest First"),
-    DATE_ASC("Oldest First"),
-    SIZE_DESC("Largest First"),
-    SIZE_ASC("Smallest First");
+enum class SortOrder(@androidx.annotation.StringRes val labelRes: Int) {
+    NAME_ASC(R.string.sort_name_asc),
+    NAME_DESC(R.string.sort_name_desc),
+    DATE_DESC(R.string.sort_date_desc),
+    DATE_ASC(R.string.sort_date_asc),
+    SIZE_DESC(R.string.sort_size_desc),
+    SIZE_ASC(R.string.sort_size_asc);
+
+    val label: String get() = str(labelRes)
+
+    /** One-word label for the compact sort chip in the file browser header. */
+    val shortLabel: String
+        get() = str(
+            when (this) {
+                NAME_ASC, NAME_DESC -> R.string.sort_short_name
+                DATE_DESC -> R.string.sort_short_newest
+                DATE_ASC -> R.string.sort_short_oldest
+                SIZE_DESC -> R.string.sort_short_largest
+                SIZE_ASC -> R.string.sort_short_smallest
+            }
+        )
+
 
     companion object {
         fun fromName(name: String): SortOrder =
@@ -32,9 +52,12 @@ enum class SortOrder(val label: String) {
     }
 }
 
-enum class ViewMode(val label: String) {
-    LIST("Compact List"),
-    GRID("Grid View");
+enum class ViewMode(@androidx.annotation.StringRes val labelRes: Int) {
+    LIST(R.string.view_mode_list),
+    GRID(R.string.view_mode_grid);
+
+    val label: String get() = str(labelRes)
+
 
     companion object {
         fun fromName(name: String): ViewMode =
@@ -42,11 +65,14 @@ enum class ViewMode(val label: String) {
     }
 }
 
-enum class HwDecodingMode(val label: String) {
-    AUTO("Automatic (Recommended)"),
-    FULL("Full Hardware Acceleration"),
-    DECODING_ONLY("Decoding Acceleration Only"),
-    DISABLED("Software Decoding");
+enum class HwDecodingMode(@androidx.annotation.StringRes val labelRes: Int) {
+    AUTO(R.string.hw_decoding_auto),
+    FULL(R.string.hw_decoding_full),
+    DECODING_ONLY(R.string.hw_decoding_decoding_only),
+    DISABLED(R.string.hw_decoding_disabled);
+
+    val label: String get() = str(labelRes)
+
 
     companion object {
         fun fromName(name: String): HwDecodingMode =
@@ -54,10 +80,13 @@ enum class HwDecodingMode(val label: String) {
     }
 }
 
-enum class ResumeMode(val label: String) {
-    AUTO("Auto-Resume"),
-    ASK("Ask Before Resuming"),
-    OFF("Always Start From Beginning");
+enum class ResumeMode(@androidx.annotation.StringRes val labelRes: Int) {
+    AUTO(R.string.resume_mode_auto),
+    ASK(R.string.resume_mode_ask),
+    OFF(R.string.resume_mode_off);
+
+    val label: String get() = str(labelRes)
+
 
     companion object {
         fun fromName(name: String): ResumeMode =
@@ -65,11 +94,14 @@ enum class ResumeMode(val label: String) {
     }
 }
 
-enum class SharpeningLevel(val label: String, val strength: Float) {
-    OFF("Off", 0f),
-    SUBTLE("Subtle", 0.35f),
-    MEDIUM("Medium", 0.65f),
-    STRONG("Strong", 1.0f);
+enum class SharpeningLevel(@androidx.annotation.StringRes val labelRes: Int, val strength: Float) {
+    OFF(R.string.sharpening_off, 0f),
+    SUBTLE(R.string.sharpening_subtle, 0.35f),
+    MEDIUM(R.string.sharpening_medium, 0.65f),
+    STRONG(R.string.sharpening_strong, 1.0f);
+
+    val label: String get() = str(labelRes)
+
 
     companion object {
         fun fromName(name: String): SharpeningLevel =
@@ -78,17 +110,20 @@ enum class SharpeningLevel(val label: String, val strength: Float) {
 }
 
 enum class ColorPreset(
-    val label: String,
+    @androidx.annotation.StringRes val labelRes: Int,
     val contrast: Float,
     val saturation: Float,
     val brightness: Float,
     val gamma: Float,
     val warmth: Float
 ) {
-    STANDARD("Standard", 1.0f, 1.0f, 0.0f, 1.0f, 0.0f),
-    CINEMA("Cinema", 1.06f, 1.05f, -0.01f, 1.04f, 0.04f),
-    VIVID("Vivid", 1.11f, 1.24f, 0.01f, 0.96f, 0.0f),
-    NIGHT("Night", 0.94f, 0.92f, 0.03f, 0.88f, 0.08f);
+    STANDARD(R.string.color_preset_standard, 1.0f, 1.0f, 0.0f, 1.0f, 0.0f),
+    CINEMA(R.string.color_preset_cinema, 1.06f, 1.05f, -0.01f, 1.04f, 0.04f),
+    VIVID(R.string.color_preset_vivid, 1.11f, 1.24f, 0.01f, 0.96f, 0.0f),
+    NIGHT(R.string.color_preset_night, 0.94f, 0.92f, 0.03f, 0.88f, 0.08f);
+
+    val label: String get() = str(labelRes)
+
 
     companion object {
         fun fromName(name: String): ColorPreset =
@@ -96,10 +131,13 @@ enum class ColorPreset(
     }
 }
 
-enum class DeinterlaceMode(val label: String, val vlcValue: Int) {
-    AUTO("Auto", -1),
-    ON("On", 1),
-    OFF("Off", 0);
+enum class DeinterlaceMode(@androidx.annotation.StringRes val labelRes: Int, val vlcValue: Int) {
+    AUTO(R.string.deinterlace_auto, -1),
+    ON(R.string.deinterlace_on, 1),
+    OFF(R.string.deinterlace_off, 0);
+
+    val label: String get() = str(labelRes)
+
 
     companion object {
         fun fromName(name: String): DeinterlaceMode =
@@ -142,7 +180,7 @@ data class NetworkFileItem(
 
     val qualityBadges: List<String> = if (isDirectory) emptyList() else FileFormatUtils.extractQualityBadges(name)
     val formattedSize: String = FileFormatUtils.formatFileSize(sizeBytes)
-    val extensionLabel: String = if (isDirectory) "FOLDER" else FileFormatUtils.extensionOf(name).uppercase(Locale.US)
+    val extensionLabel: String get() = if (isDirectory) str(R.string.badge_folder) else FileFormatUtils.extensionOf(name).uppercase(Locale.US)
 }
 
 @Immutable

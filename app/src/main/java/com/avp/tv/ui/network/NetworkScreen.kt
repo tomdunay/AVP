@@ -1,5 +1,7 @@
 package com.avp.tv.ui.network
 
+import com.avp.tv.i18n.str
+import com.avp.tv.R
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -99,12 +101,12 @@ fun NetworkScreen(
             ) {
                 Column {
                     Text(
-                        text = "Network Locations",
+                        text = str(R.string.network_locations),
                         style = MaterialTheme.typography.displaySmall,
                         color = AvpColors.TextPrimary
                     )
                     Text(
-                        text = "Connect to SMB / NAS shares, FTP, SFTP, WebDAV, or UPnP servers",
+                        text = str(R.string.network_locations_sub),
                         style = MaterialTheme.typography.bodyMedium,
                         color = AvpColors.TextSecondary
                     )
@@ -113,7 +115,7 @@ fun NetworkScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     ActionPill(
                         icon = Icons.Rounded.Add,
-                        label = "Add Server",
+                        label = str(R.string.add_server),
                         primary = true,
                         onClick = {
                             editingServer = null
@@ -122,12 +124,12 @@ fun NetworkScreen(
                     )
                     ActionPill(
                         icon = Icons.Rounded.Link,
-                        label = "Direct URL",
+                        label = str(R.string.direct_url),
                         onClick = { showDirectUrlDialog = true }
                     )
                     ActionPill(
                         icon = Icons.Rounded.Radar,
-                        label = if (isScanning) "Scanning..." else "Scan LAN",
+                        label = if (isScanning) str(R.string.scanning) else str(R.string.scan_lan),
                         onClick = onStartScan
                     )
                 }
@@ -138,7 +140,7 @@ fun NetworkScreen(
         // --- Saved Servers ---
         item {
             Text(
-                text = "SAVED SERVERS",
+                text = str(R.string.saved_servers),
                 style = MaterialTheme.typography.labelLarge,
                 color = AvpColors.TextMuted,
                 modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
@@ -155,7 +157,7 @@ fun NetworkScreen(
                         .padding(24.dp)
                 ) {
                     Text(
-                        text = "No saved servers yet. Click \"Add Server\" or pick a discovered device below.",
+                        text = str(R.string.no_saved_servers),
                         style = MaterialTheme.typography.bodyLarge,
                         color = AvpColors.TextSecondary
                     )
@@ -184,7 +186,7 @@ fun NetworkScreen(
                 modifier = Modifier.padding(bottom = 4.dp)
             ) {
                 Text(
-                    text = "LOCAL NETWORK (AUTO-DISCOVERED)",
+                    text = str(R.string.local_network_discovered),
                     style = MaterialTheme.typography.labelLarge,
                     color = AvpColors.TextMuted
                 )
@@ -201,8 +203,8 @@ fun NetworkScreen(
         if (discoveredDevices.isEmpty()) {
             item {
                 Text(
-                    text = if (isScanning) "Searching your Wi-Fi / LAN for SMB and DLNA servers..."
-                    else "No local servers found automatically. Use \"Add Server\" with your server IP.",
+                    text = if (isScanning) str(R.string.searching_lan)
+                    else str(R.string.no_local_servers),
                     style = MaterialTheme.typography.bodyMedium,
                     color = AvpColors.TextSecondary,
                     modifier = Modifier.padding(vertical = 8.dp)
@@ -321,10 +323,10 @@ private fun SavedServerRow(
             }
         }
 
-        SmallIconBtn(icon = Icons.Rounded.Edit, contentDescription = "Edit", onClick = onEdit)
+        SmallIconBtn(icon = Icons.Rounded.Edit, contentDescription = str(R.string.action_edit), onClick = onEdit)
         SmallIconBtn(
             icon = Icons.Rounded.Delete,
-            contentDescription = "Delete",
+            contentDescription = str(R.string.action_delete),
             tint = AvpColors.Danger,
             onClick = onDelete
         )
@@ -377,7 +379,7 @@ private fun DiscoveredDeviceRow(
                     )
                 }
                 Text(
-                    text = "Browse",
+                    text = str(R.string.action_browse),
                     style = MaterialTheme.typography.labelLarge,
                     color = AvpColors.Secondary
                 )
@@ -385,7 +387,7 @@ private fun DiscoveredDeviceRow(
         }
         SmallIconBtn(
             icon = Icons.Rounded.Edit,
-            contentDescription = "Save with credentials",
+            contentDescription = str(R.string.save_with_credentials),
             onClick = onSaveWithCreds
         )
     }
@@ -468,7 +470,7 @@ private fun AddEditServerDialog(
 
     fun buildCandidate(): NetworkServer = NetworkServer(
         id = initial?.id ?: 0L,
-        name = name.ifBlank { host.ifBlank { "My Server" } },
+        name = name.ifBlank { host.ifBlank { str(R.string.my_server) } },
         protocol = protocol,
         host = host.trim(),
         port = port.toIntOrNull() ?: protocol.defaultPort,
@@ -489,7 +491,7 @@ private fun AddEditServerDialog(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = if (initial != null && initial.id != 0L) "Edit Network Server" else "Add Network Server",
+                text = if (initial != null && initial.id != 0L) str(R.string.edit_network_server) else str(R.string.add_network_server),
                 style = MaterialTheme.typography.headlineMedium,
                 color = AvpColors.TextPrimary
             )
@@ -533,7 +535,7 @@ private fun AddEditServerDialog(
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text("Display Name (e.g. Home NAS)") },
+                label = { Text(str(R.string.field_display_name)) },
                 singleLine = true,
                 colors = fieldColors,
                 modifier = Modifier.fillMaxWidth()
@@ -543,7 +545,7 @@ private fun AddEditServerDialog(
                 OutlinedTextField(
                     value = host,
                     onValueChange = { host = it },
-                    label = { Text("Host / IP Address") },
+                    label = { Text(str(R.string.field_host)) },
                     singleLine = true,
                     colors = fieldColors,
                     modifier = Modifier.weight(2.2f)
@@ -551,7 +553,7 @@ private fun AddEditServerDialog(
                 OutlinedTextField(
                     value = port,
                     onValueChange = { port = it.filter { ch -> ch.isDigit() } },
-                    label = { Text("Port") },
+                    label = { Text(str(R.string.field_port)) },
                     singleLine = true,
                     colors = fieldColors,
                     modifier = Modifier.weight(0.8f)
@@ -562,7 +564,7 @@ private fun AddEditServerDialog(
                 OutlinedTextField(
                     value = shareName,
                     onValueChange = { shareName = it },
-                    label = { Text("Share Name (e.g. Movies — leave blank to list shares)") },
+                    label = { Text(str(R.string.field_share_name)) },
                     singleLine = true,
                     colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
@@ -573,7 +575,7 @@ private fun AddEditServerDialog(
                 OutlinedTextField(
                     value = username,
                     onValueChange = { username = it },
-                    label = { Text("Username (blank = Guest)") },
+                    label = { Text(str(R.string.field_username)) },
                     singleLine = true,
                     colors = fieldColors,
                     modifier = Modifier.weight(1f)
@@ -581,7 +583,7 @@ private fun AddEditServerDialog(
                 OutlinedTextField(
                     value = password,
                     onValueChange = { password = it },
-                    label = { Text("Password") },
+                    label = { Text(str(R.string.password)) },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     colors = fieldColors,
@@ -604,7 +606,7 @@ private fun AddEditServerDialog(
             ) {
                 ActionPill(
                     icon = Icons.Rounded.Radar,
-                    label = if (isTesting) "Testing..." else "Test",
+                    label = if (isTesting) str(R.string.testing) else str(R.string.action_test),
                     onClick = {
                         if (host.isBlank() || isTesting) return@ActionPill
                         isTesting = true
@@ -613,18 +615,18 @@ private fun AddEditServerDialog(
                             val result = onTest(buildCandidate())
                             testStatus = result.fold(
                                 onSuccess = { "OK: $it" },
-                                onFailure = { "Error: ${it.message ?: "Connection failed"}" }
+                                onFailure = { str(R.string.error_prefixed, it.message ?: str(R.string.connection_failed)) }
                             )
                             isTesting = false
                         }
                     }
                 )
                 Spacer(Modifier.width(10.dp))
-                ActionPill(icon = Icons.Rounded.Delete, label = "Cancel", onClick = onDismiss)
+                ActionPill(icon = Icons.Rounded.Delete, label = str(R.string.action_cancel), onClick = onDismiss)
                 Spacer(Modifier.width(10.dp))
                 ActionPill(
                     icon = Icons.Rounded.Add,
-                    label = "Save",
+                    label = str(R.string.action_save),
                     primary = true,
                     onClick = {
                         if (host.isNotBlank()) onSave(buildCandidate())
@@ -653,7 +655,7 @@ private fun DirectUrlDialog(
                 .padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("Play Direct Network URL", style = MaterialTheme.typography.headlineMedium, color = AvpColors.TextPrimary)
+            Text(str(R.string.play_direct_url), style = MaterialTheme.typography.headlineMedium, color = AvpColors.TextPrimary)
             val fieldColors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = AvpColors.Primary,
                 unfocusedBorderColor = AvpColors.Divider,
@@ -664,7 +666,7 @@ private fun DirectUrlDialog(
             OutlinedTextField(
                 value = url,
                 onValueChange = { url = it },
-                label = { Text("URL (smb://, http://, rtsp://, ftp://)") },
+                label = { Text(str(R.string.field_url)) },
                 singleLine = true,
                 colors = fieldColors,
                 modifier = Modifier.fillMaxWidth()
@@ -672,17 +674,17 @@ private fun DirectUrlDialog(
             OutlinedTextField(
                 value = title,
                 onValueChange = { title = it },
-                label = { Text("Title (optional)") },
+                label = { Text(str(R.string.field_title_optional)) },
                 singleLine = true,
                 colors = fieldColors,
                 modifier = Modifier.fillMaxWidth()
             )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                ActionPill(icon = Icons.Rounded.Delete, label = "Cancel", onClick = onDismiss)
+                ActionPill(icon = Icons.Rounded.Delete, label = str(R.string.action_cancel), onClick = onDismiss)
                 Spacer(Modifier.width(10.dp))
                 ActionPill(
                     icon = Icons.Rounded.Link,
-                    label = "Play Now",
+                    label = str(R.string.play_now),
                     primary = true,
                     onClick = { if (url.isNotBlank()) onPlay(url, title) }
                 )

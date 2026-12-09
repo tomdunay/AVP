@@ -1,5 +1,7 @@
 package com.avp.tv.data.sync
 
+import com.avp.tv.i18n.str
+import com.avp.tv.R
 import android.util.Log
 import com.avp.tv.data.db.AvpDatabase
 import com.avp.tv.data.db.FavoriteEntity
@@ -114,7 +116,7 @@ class MultiTvSyncManager(
         withContext(Dispatchers.IO) {
             runCatching {
                 val server = resolveSyncServer(settings)
-                    ?: error("No SMB server found. Add or discover your router share first.")
+                    ?: error(str(R.string.sync_no_smb_server))
 
                 val folder = settings.syncFolderPath.trim().trim('/', '\\')
                 val relativeFilePath = if (folder.isBlank()) SYNC_FILENAME else "$folder/$SYNC_FILENAME"

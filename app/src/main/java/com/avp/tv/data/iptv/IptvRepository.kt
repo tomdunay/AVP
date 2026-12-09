@@ -1,5 +1,7 @@
 package com.avp.tv.data.iptv
 
+import com.avp.tv.i18n.str
+import com.avp.tv.R
 import android.content.Context
 import android.os.Process
 import android.util.Log
@@ -155,7 +157,7 @@ class IptvRepository(private val context: Context) {
             }
 
             if (!anySuccess && allChannels.isEmpty()) {
-                error("Unable to download IPTV playlists. Check your TV's internet connection.")
+                error(str(R.string.err_download_iptv))
             }
 
             val grouped = groupByCountry(allChannels)
