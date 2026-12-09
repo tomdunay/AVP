@@ -266,6 +266,10 @@
     <string name="play_now">Lejátszás most</string>
     <string name="all_countries">Összes ország</string>
     <string name="live_iptv">Élő IPTV</string>
+    <string name="iptv_source_countries">Országok</string>
+    <string name="iptv_group_other">Egyéb</string>
+    <string name="iptv_source_sub">Csoportok: %1$d  •  Csatornák: %2$d  •  Tartsa lenyomva az OK-t a kitűzéshez</string>
+    <string name="iptv_source_loading">%1$s csatornák betöltése…</string>
     <string name="auto_updating">Automatikus frissítés...</string>
     <string name="auto_updated_recently">Nemrég frissítve</string>
     <string name="auto_updated_hours">Frissítve %1$d órája</string>

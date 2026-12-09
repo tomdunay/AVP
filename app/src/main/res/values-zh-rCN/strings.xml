@@ -266,6 +266,10 @@
     <string name="play_now">立即播放</string>
     <string name="all_countries">所有国家</string>
     <string name="live_iptv">IPTV 直播</string>
+    <string name="iptv_source_countries">国家/地区</string>
+    <string name="iptv_group_other">其他</string>
+    <string name="iptv_source_sub">分组：%1$d  •  频道：%2$d  •  长按 OK 置顶</string>
+    <string name="iptv_source_loading">正在加载 %1$s 频道…</string>
     <string name="auto_updating">正在自动更新...</string>
     <string name="auto_updated_recently">最近已自动更新</string>
     <string name="auto_updated_hours">%1$d 小时前自动更新</string>

@@ -266,6 +266,10 @@
     <string name="play_now">Смотреть</string>
     <string name="all_countries">Все страны</string>
     <string name="live_iptv">IPTV в прямом эфире</string>
+    <string name="iptv_source_countries">Страны</string>
+    <string name="iptv_group_other">Другое</string>
+    <string name="iptv_source_sub">Групп: %1$d  •  Каналов: %2$d  •  Удерживайте OK, чтобы закрепить</string>
+    <string name="iptv_source_loading">Загрузка каналов %1$s…</string>
     <string name="auto_updating">Автообновление...</string>
     <string name="auto_updated_recently">Обновлено недавно</string>
     <string name="auto_updated_hours">Обновлено %1$d ч назад</string>

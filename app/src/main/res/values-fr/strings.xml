@@ -266,6 +266,10 @@
     <string name="play_now">Lire maintenant</string>
     <string name="all_countries">Tous les pays</string>
     <string name="live_iptv">IPTV en direct</string>
+    <string name="iptv_source_countries">Pays</string>
+    <string name="iptv_group_other">Autres</string>
+    <string name="iptv_source_sub">Groupes : %1$d  •  Chaînes : %2$d  •  Maintenez OK pour épingler</string>
+    <string name="iptv_source_loading">Chargement des chaînes %1$s…</string>
     <string name="auto_updating">Mise à jour auto...</string>
     <string name="auto_updated_recently">Mis à jour récemment</string>
     <string name="auto_updated_hours">Mis à jour il y a %1$d h</string>

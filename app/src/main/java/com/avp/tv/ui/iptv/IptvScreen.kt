@@ -80,6 +80,7 @@ import androidx.tv.material3.Text
 import com.avp.tv.data.iptv.ChannelLogoCache
 import com.avp.tv.data.iptv.IptvChannel
 import com.avp.tv.data.iptv.IptvCountryGroup
+import com.avp.tv.data.iptv.IptvSource
 import com.avp.tv.ui.IptvUiState
 import com.avp.tv.ui.theme.AvpColors
 import kotlinx.coroutines.delay
@@ -144,7 +145,8 @@ fun IptvScreen(
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = activeGroup?.country ?: str(R.string.live_iptv),
+                    text = activeGroup?.country?.let { IptvSource.displayName(it) }
+                        ?: state.source.label.ifBlank { str(R.string.live_iptv) },
                     style = MaterialTheme.typography.displaySmall,
                     color = AvpColors.TextPrimary,
                     maxLines = 1,
@@ -161,9 +163,10 @@ fun IptvScreen(
                 val subtitle = if (activeGroup != null) {
                     str(R.string.iptv_country_sub, activeGroup.channels.size, updatedHint)
                 } else if (state.countries.isNotEmpty()) {
-                    str(R.string.iptv_all_sub, state.countries.size, state.totalChannels, updatedHint)
+                    if (state.source == IptvSource.COUNTRIES) str(R.string.iptv_all_sub, state.countries.size, state.totalChannels, updatedHint)
+                    else str(R.string.iptv_source_sub, state.countries.size, state.totalChannels)
                 } else {
-                    str(R.string.iptv_empty_sub)
+                    if (state.source == IptvSource.COUNTRIES) str(R.string.iptv_empty_sub) else ""
                 }
                 Text(
                     text = subtitle,
@@ -271,7 +274,7 @@ fun IptvScreen(
                 onValueChange = onUpdateSearch,
                 placeholder = {
                     Text(
-                        if (activeGroup != null) str(R.string.filter_channels_in, activeGroup.country)
+                        if (activeGroup != null) str(R.string.filter_channels_in, IptvSource.displayName(activeGroup.country))
                         else str(R.string.search_countries_channels),
                         color = AvpColors.TextMuted
                     )
@@ -300,7 +303,11 @@ fun IptvScreen(
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             CircularProgressIndicator(color = AvpColors.Primary, strokeWidth = 3.dp)
                             Spacer(Modifier.height(14.dp))
-                            Text(str(R.string.loading_iptv_directory), color = AvpColors.TextSecondary)
+                            Text(
+                                if (state.source == IptvSource.COUNTRIES) str(R.string.loading_iptv_directory)
+                                else str(R.string.iptv_source_loading, state.source.label),
+                                color = AvpColors.TextSecondary
+                            )
                         }
                     }
                 }
@@ -422,7 +429,7 @@ fun IptvScreen(
                                                 )
                                                 Text(
                                                     text = buildString {
-                                                        append(channel.country)
+                                                        append(IptvSource.displayName(channel.country))
                                                         if (channel.category.isNotBlank()) append("  •  ${channel.category}")
                                                     },
                                                     style = MaterialTheme.typography.labelMedium,
@@ -666,7 +673,7 @@ private fun CountryCard(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = group.country,
+                    text = IptvSource.displayName(group.country),
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis

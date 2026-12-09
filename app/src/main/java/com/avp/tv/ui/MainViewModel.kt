@@ -12,6 +12,7 @@ import com.avp.tv.data.db.ServerEntity
 import com.avp.tv.data.db.WatchHistoryEntity
 import com.avp.tv.data.iptv.IptvChannel
 import com.avp.tv.data.iptv.IptvCountryGroup
+import com.avp.tv.data.iptv.IptvSource
 import com.avp.tv.data.model.ColorPreset
 import com.avp.tv.data.model.DeinterlaceMode
 import com.avp.tv.data.model.DiscoveredDevice
@@ -59,6 +60,8 @@ enum class NavSection(@androidx.annotation.StringRes val labelRes: Int) {
 
 @Immutable
 data class IptvUiState(
+    /** Which IPTV menu entry is showing: the country lists, or one FAST service. */
+    val source: IptvSource = IptvSource.COUNTRIES,
     val countries: List<IptvCountryGroup> = emptyList(),
     val selectedCountry: String? = null,
     val isLoading: Boolean = false,
@@ -296,7 +299,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // --- IPTV ---
 
+    /** Shows another IPTV menu entry (Countries or a FAST service), loading it on first use. */
+    fun selectIptvSource(source: IptvSource) {
+        if (_iptvState.value.source == source && _iptvState.value.countries.isNotEmpty()) {
+            if (_iptvState.value.selectedCountry != null) selectIptvCountry(null)
+            return
+        }
+        cancelStreamCheck()
+        _iptvState.update {
+            it.copy(
+                source = source,
+                countries = emptyList(),
+                selectedCountry = null,
+                searchQuery = "",
+                savedCountryGridIndex = 0,
+                errorMessage = null
+            )
+        }
+        loadIptv(forceRefresh = false)
+    }
+
     fun loadIptv(forceRefresh: Boolean = false) {
+        val source = _iptvState.value.source
         viewModelScope.launch {
             val hasExisting = _iptvState.value.countries.isNotEmpty()
             _iptvState.update {
@@ -306,10 +330,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     errorMessage = null
                 )
             }
-            val result = iptvRepo.loadCountryGroups(
-                customUrls = latestSettings.customIptvUrls,
-                forceRefresh = forceRefresh
-            )
+            val result = if (source == IptvSource.COUNTRIES) {
+                iptvRepo.loadCountryGroups(
+                    customUrls = latestSettings.customIptvUrls,
+                    forceRefresh = forceRefresh
+                )
+            } else {
+                iptvRepo.loadSourceGroups(source, forceRefresh)
+            }
+            // The user may have switched to another source while this one was loading
+            if (_iptvState.value.source != source) return@launch
+            if (source != IptvSource.COUNTRIES) {
+                result.onSuccess { groups ->
+                    _iptvState.update {
+                        it.copy(countries = groups, isLoading = false, isBackgroundUpdating = false, errorMessage = null)
+                    }
+                }.onFailure { err ->
+                    _iptvState.update {
+                        it.copy(isLoading = false, isBackgroundUpdating = false, errorMessage = err.message ?: str(R.string.err_load_iptv))
+                    }
+                }
+                return@launch
+            }
             result.onSuccess { groups ->
                 _iptvState.update {
                     it.copy(
@@ -345,6 +387,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
             result.onSuccess { groups ->
                 _iptvState.update {
+                    if (it.source != IptvSource.COUNTRIES) return@update it.copy(isBackgroundUpdating = false)
                     it.copy(
                         countries = groups,
                         isBackgroundUpdating = false,
@@ -663,7 +706,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             latestSettings = latestSettings.copy(customIptvUrls = latestSettings.customIptvUrls + clean)
             iptvRepo.clearMemoryCache()
             showToast(str(R.string.added_m3u))
-            loadIptv(forceRefresh = true)
+            if (_iptvState.value.source != IptvSource.COUNTRIES) {
+                selectIptvSource(IptvSource.COUNTRIES)
+            } else {
+                loadIptv(forceRefresh = true)
+            }
         }
     }
 
@@ -737,7 +784,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val country = favorite.path.ifBlank { favorite.fullUri.removePrefix("iptv-country://") }
                 _browserState.update { it.copy(server = null, currentPath = "", rawItems = emptyList(), visibleItems = emptyList()) }
                 _selectedSection.value = NavSection.IPTV
-                if (_iptvState.value.countries.isEmpty()) {
+                val favSource = IptvSource.forGroupKey(country)
+                if (_iptvState.value.source != favSource) {
+                    selectIptvSource(favSource)
+                } else if (_iptvState.value.countries.isEmpty()) {
                     loadIptv(forceRefresh = false)
                 }
                 selectIptvCountry(country)

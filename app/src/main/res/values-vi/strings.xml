@@ -266,6 +266,10 @@
     <string name="play_now">Phát ngay</string>
     <string name="all_countries">Tất cả quốc gia</string>
     <string name="live_iptv">IPTV trực tiếp</string>
+    <string name="iptv_source_countries">Quốc gia</string>
+    <string name="iptv_group_other">Khác</string>
+    <string name="iptv_source_sub">Nhóm: %1$d  •  Kênh: %2$d  •  Giữ OK để ghim</string>
+    <string name="iptv_source_loading">Đang tải kênh %1$s…</string>
     <string name="auto_updating">Đang tự cập nhật...</string>
     <string name="auto_updated_recently">Vừa tự cập nhật</string>
     <string name="auto_updated_hours">Tự cập nhật %1$d giờ trước</string>

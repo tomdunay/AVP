@@ -35,6 +35,11 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.resume
 
+/** Releases MediaBrowsers off the main thread: release() blocks until VLC's discovery threads exit. */
+private val browserReleaseExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+    Thread(r, "avp-vlc-browser-release").apply { isDaemon = true }
+}
+
 private const val TAG = "AVP_DISCOVERY"
 
 /**
@@ -208,13 +213,14 @@ class LibVlcBrowser(private val context: Context) {
                     }
                 }
             } finally {
-                // Always release MediaBrowser cleanly on mainHandler BEFORE releasing browseMutex
+                // Always release MediaBrowser BEFORE releasing browseMutex, so the next folder browse never
+                // races with teardown. Off the main thread: release() joins VLC's discovery threads.
                 // so the next folder browse never races with teardown!
                 finished.set(true)
                 val browserToRelease = activeBrowser.getAndSet(null)
                 if (browserToRelease != null) {
                     val latch = java.util.concurrent.CountDownLatch(1)
-                    mainHandler.post {
+                    browserReleaseExecutor.execute {
                         runCatching { browserToRelease.release() }
                         latch.countDown()
                     }
@@ -432,7 +438,9 @@ class LanDiscoveryManager(
         val oldVlc = vlcInstance
         vlcInstance = null
         if (oldMb != null || oldVlc != null) {
-            mainHandler.post {
+            // release() waits for UPnP/SMB discovery threads to stop (seconds): never on the main
+            // thread, or leaving the Network tab freezes the app (ANR seen on the tablet).
+            browserReleaseExecutor.execute {
                 if (oldMb != null) runCatching { oldMb.release() }
                 // oldVlc is the shared browser instance: not ours to release.
             }

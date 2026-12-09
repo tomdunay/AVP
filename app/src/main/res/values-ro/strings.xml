@@ -266,6 +266,10 @@
     <string name="play_now">Redă acum</string>
     <string name="all_countries">Toate țările</string>
     <string name="live_iptv">IPTV live</string>
+    <string name="iptv_source_countries">Țări</string>
+    <string name="iptv_group_other">Altele</string>
+    <string name="iptv_source_sub">Grupuri: %1$d  •  Canale: %2$d  •  Țineți OK pentru a fixa</string>
+    <string name="iptv_source_loading">Se încarcă canalele %1$s…</string>
     <string name="auto_updating">Actualizare automată...</string>
     <string name="auto_updated_recently">Actualizat recent</string>
     <string name="auto_updated_hours">Actualizat acum %1$d h</string>

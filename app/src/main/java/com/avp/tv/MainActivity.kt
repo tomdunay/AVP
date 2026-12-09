@@ -38,9 +38,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import com.avp.tv.data.iptv.IptvSource
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Lan
@@ -286,6 +291,11 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                                 },
                                 onExpandPip = viewModel::exitPipMode,
                                 onClosePip = viewModel::closePlayer,
+                                iptvSource = viewModel.iptvState.collectAsState().value.source,
+                                onSelectIptvSource = { src ->
+                                    viewModel.selectIptvSource(src)
+                                    viewModel.selectSection(NavSection.IPTV)
+                                },
                                 onSelect = viewModel::selectSection
                             )
 
@@ -541,6 +551,12 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                                     viewModel.exitPipMode()
                                 },
                                 onClosePip = viewModel::closePlayer,
+                                iptvSource = viewModel.iptvState.collectAsState().value.source,
+                                onSelectIptvSource = { src ->
+                                    dismissPeekRail()
+                                    viewModel.selectIptvSource(src)
+                                    viewModel.selectSection(NavSection.IPTV)
+                                },
                                 onSelect = { section ->
                                     dismissPeekRail()
                                     viewModel.selectSection(section)
@@ -812,9 +828,13 @@ private fun AvpNavRail(
     onToggleHideRail: () -> Unit,
     onExpandPip: () -> Unit,
     onClosePip: () -> Unit,
+    iptvSource: IptvSource = IptvSource.COUNTRIES,
+    onSelectIptvSource: (IptvSource) -> Unit = {},
     onSelect: (NavSection) -> Unit
 ) {
     var railHasFocus by remember { mutableStateOf(false) }
+    // IPTV is a drop-down: Countries plus one entry per FAST service
+    var iptvExpanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(selected == NavSection.IPTV) }
     val railAlpha by animateFloatAsState(
         targetValue = if (railHasFocus) 1f else 0.84f,
         animationSpec = tween(160),
@@ -891,10 +911,38 @@ private fun AvpNavRail(
             selected = selected == NavSection.IPTV,
             accent = Color(0xFF9B7BFF),
             modifier = if (selected == NavSection.IPTV && initialFocusRequester != null) Modifier.focusRequester(initialFocusRequester) else Modifier,
-            onClick = { onSelect(NavSection.IPTV) }
+            trailingIcon = if (iptvExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+            onClick = {
+                if (selected != NavSection.IPTV) {
+                    iptvExpanded = true
+                    onSelect(NavSection.IPTV)
+                } else {
+                    iptvExpanded = !iptvExpanded
+                }
+            }
         )
 
-        Spacer(Modifier.weight(1f))
+        if (iptvExpanded) {
+            // Scrolls on its own so a long list of services never pushes Settings off screen
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                IptvSource.entries.forEach { source ->
+                    NavRailSubItem(
+                        label = if (source == IptvSource.COUNTRIES) str(R.string.iptv_source_countries) else source.label,
+                        selected = selected == NavSection.IPTV && iptvSource == source,
+                        accent = Color(0xFF9B7BFF),
+                        onClick = { onSelectIptvSource(source) }
+                    )
+                }
+            }
+        } else {
+            Spacer(Modifier.weight(1f))
+        }
 
         if (pipTitle != null) {
             Column(
@@ -999,6 +1047,7 @@ private fun NavRailItem(
     selected: Boolean,
     accent: Color,
     modifier: Modifier = Modifier,
+    trailingIcon: ImageVector? = null,
     onClick: () -> Unit
 ) {
     Surface(
@@ -1036,7 +1085,62 @@ private fun NavRailItem(
             )
             Text(
                 text = label,
-                style = MaterialTheme.typography.titleMedium
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f)
+            )
+            if (trailingIcon != null) {
+                Icon(
+                    imageVector = trailingIcon,
+                    contentDescription = null,
+                    tint = AvpColors.TextSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
+}
+
+/** A compact entry under an expanded rail item (the IPTV sources). */
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun NavRailSubItem(
+    label: String,
+    selected: Boolean,
+    accent: Color,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.03f),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = if (selected) AvpColors.SurfaceElevated else Color.Transparent,
+            focusedContainerColor = AvpColors.SurfaceFocused,
+            contentColor = if (selected) Color.White else AvpColors.TextSecondary,
+            focusedContentColor = Color.White
+        ),
+        border = ClickableSurfaceDefaults.border(
+            focusedBorder = Border(BorderStroke(2.dp, AvpColors.Primary))
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(if (selected) accent else AvpColors.TextSecondary.copy(alpha = 0.35f))
+            )
+            Text(
+                text = label,
+                fontSize = 13.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
             )
         }
     }

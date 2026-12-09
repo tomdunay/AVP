@@ -312,6 +312,10 @@
     <!-- IptvScreen.kt -->
     <string name="all_countries">All Countries</string>
     <string name="live_iptv">Live IPTV</string>
+    <string name="iptv_source_countries">Countries</string>
+    <string name="iptv_group_other">Other</string>
+    <string name="iptv_source_sub">Groups: %1$d  •  Channels: %2$d  •  Hold OK to pin</string>
+    <string name="iptv_source_loading">Loading %1$s channels…</string>
     <string name="auto_updating">Auto-updating...</string>
     <string name="auto_updated_recently">Auto-updated recently</string>
     <string name="auto_updated_hours">Auto-updated %1$d h ago</string>

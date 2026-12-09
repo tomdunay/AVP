@@ -8,6 +8,12 @@ import android.util.Log
 import androidx.compose.runtime.Immutable
 import com.avp.tv.data.model.FileFormatUtils
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -169,6 +175,75 @@ class IptvRepository(private val context: Context) {
         }
     }
 
+    private val sourceCache = ConcurrentHashMap<IptvSource, List<IptvCountryGroup>>()
+
+    private val servicesCacheDir: File by lazy {
+        // Separate from cacheDir so service lists don't affect the country lists' "is stale" check
+        File(context.cacheDir, "iptv_services").apply { mkdirs() }
+    }
+
+    /**
+     * Loads one FAST service ([IptvSource] other than COUNTRIES): its playlists are fetched in parallel
+     * (disk-cached like the country lists) and grouped by region or genre. Group keys carry the
+     * service label (see [IptvSource.groupKey]); each channel's `country` is its group key.
+     */
+    suspend fun loadSourceGroups(
+        source: IptvSource,
+        forceRefresh: Boolean = false
+    ): Result<List<IptvCountryGroup>> = withContext(Dispatchers.IO) {
+        if (!forceRefresh) {
+            sourceCache[source]?.let { return@withContext Result.success(it) }
+        }
+        runCatching {
+            val startMs = android.os.SystemClock.elapsedRealtime()
+            val semaphore = Semaphore(6)
+            val texts = coroutineScope {
+                source.playlists.mapIndexed { idx, playlist ->
+                    async {
+                        semaphore.withPermit {
+                            playlist to fetchOrReadCache("${source.name.lowercase()}_$idx", playlist.url, forceRefresh, servicesCacheDir)
+                        }
+                    }
+                }.awaitAll()
+            }
+            val other = str(R.string.iptv_group_other)
+            val seenUrls = HashSet<String>()
+            val byGroup = LinkedHashMap<String, MutableList<IptvChannel>>()
+            var anySuccess = false
+            for ((playlist, text) in texts) {
+                if (text.isNullOrBlank()) continue
+                anySuccess = true
+                for (ch in parseM3u(text, defaultCountry = playlist.region.orEmpty(), groupTitleAsCategory = true)) {
+                    if (!seenUrls.add(ch.streamUrl)) continue
+                    val name = playlist.fixedGroup ?: when (source.grouping) {
+                        IptvGrouping.REGION -> playlist.region ?: ch.category.ifBlank { other }
+                        IptvGrouping.GENRE -> ch.category.ifBlank { playlist.region ?: other }
+                    }
+                    val key = source.groupKey(name)
+                    byGroup.getOrPut(key) { ArrayList() }.add(ch.copy(country = key))
+                }
+            }
+            if (!anySuccess) error(str(R.string.err_download_iptv))
+            val groups = byGroup.map { (key, list) ->
+                IptvCountryGroup(
+                    country = key,
+                    channels = list.sortedWith { a, b -> FileFormatUtils.naturalCompare(a.name, b.name) }
+                )
+            }.sortedWith { a, b ->
+                val an = IptvSource.displayName(a.country)
+                val bn = IptvSource.displayName(b.country)
+                when {
+                    an == other && bn != other -> 1
+                    bn == other && an != other -> -1
+                    else -> FileFormatUtils.naturalCompare(an, bn)
+                }
+            }
+            sourceCache[source] = groups
+            Log.i("IptvRepository", "Loaded ${source.label}: ${groups.sumOf { it.channels.size }} channels in ${groups.size} groups in ${android.os.SystemClock.elapsedRealtime() - startMs} ms")
+            groups
+        }
+    }
+
     fun clearMemoryCache() {
         memoryCache = null
     }
@@ -226,8 +301,8 @@ class IptvRepository(private val context: Context) {
         }
     }
 
-    private fun fetchOrReadCache(cacheName: String, urlString: String, forceRefresh: Boolean): String? {
-        val cacheFile = File(cacheDir, "$cacheName.m3u")
+    private fun fetchOrReadCache(cacheName: String, urlString: String, forceRefresh: Boolean, dir: File = cacheDir): String? {
+        val cacheFile = File(dir, "$cacheName.m3u")
         val maxAgeMs = 24L * 60L * 60L * 1000L // 24 hours
         if (!forceRefresh && cacheFile.exists() && (System.currentTimeMillis() - cacheFile.lastModified()) < maxAgeMs) {
             runCatching { return cacheFile.readText() }
@@ -274,7 +349,15 @@ class IptvRepository(private val context: Context) {
         private val TVG_LOGO_REGEX = Regex("""tvg-logo="([^"]*)"""")
         private val TVG_COUNTRY_REGEX = Regex("""tvg-country="([^"]*)"""")
 
-        fun parseM3u(content: String, defaultCountry: String = "International"): List<IptvChannel> {
+        /**
+         * @param groupTitleAsCategory for service playlists: group-title is a genre, not a country. Every
+         *        channel gets [defaultCountry] and the cleaned group-title (or a guessed genre) as category.
+         */
+        fun parseM3u(
+            content: String,
+            defaultCountry: String = "International",
+            groupTitleAsCategory: Boolean = false
+        ): List<IptvChannel> {
             val result = ArrayList<IptvChannel>(1024)
             var pendingName: String? = null
             var pendingCountry: String = defaultCountry
@@ -300,6 +383,11 @@ class IptvRepository(private val context: Context) {
                     val primaryGroup = rawGroup.substringBefore(';').trim()
                     val secondaryGroup = if (rawGroup.contains(';')) rawGroup.substringAfter(';').trim() else ""
 
+                    if (groupTitleAsCategory) {
+                        pendingCountry = defaultCountry
+                        pendingCategory = cleanServiceGroup(rawGroup).ifBlank { inferCategoryFromName(pendingName.orEmpty()) }
+                        return@forEach
+                    }
                     pendingCountry = normalizeCountryName(
                         when {
                             primaryGroup.isNotBlank() -> primaryGroup
@@ -386,6 +474,19 @@ class IptvRepository(private val context: Context) {
                     lower.contains("show") || lower.contains("tv") || lower.contains("entertainment") -> "Entertainment"
                 else -> ""
             }
+        }
+
+        /**
+         * Service playlists label genres in assorted ways: "XUMO🇺🇸: Local News", "🇺🇸 LᴏᴄᴀʟNᴏᴡ: Sports",
+         * "Crime &amp; Mystery", or just the service name. Returns a plain genre, or "" when there is none.
+         */
+        private fun cleanServiceGroup(raw: String): String {
+            var g = raw.replace("&amp;", "&").replace("&#39;", "'").replace("&quot;", "\"").trim()
+            if (g.contains(": ")) g = g.substringAfterLast(": ")
+            g = g.trimStart { !it.isLetterOrDigit() }.trim()
+            if (g.length == 2 && g.all { it.isLetter() }) return "National" // i.mjh.nz "Au" / "Nz"
+            val noise = setOf("undefined", "uncategorized", "other", "vidaa", "freelivesports", "general")
+            return if (g.lowercase() in noise) "" else g
         }
 
         private fun normalizeCountryName(raw: String): String {
