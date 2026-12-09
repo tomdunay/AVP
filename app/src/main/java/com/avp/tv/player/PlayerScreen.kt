@@ -492,6 +492,7 @@ fun PlayerScreen(
             controller.setScaleMode(AspectScaleMode.AUTO)
         }
 
+        controller.currentIsIptv = isIptvStream
         controller.playMedia(
             uriString = uri,
             sidecarSubtitles = session.sidecarSubtitles,

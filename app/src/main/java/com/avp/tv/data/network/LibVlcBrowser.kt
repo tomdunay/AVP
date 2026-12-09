@@ -56,7 +56,8 @@ class LibVlcBrowser(private val context: Context) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val browseMutex = Mutex()
 
-    private fun getLibVlc(): LibVLC {
+    /** Shared with [LanDiscoveryManager] so a LAN scan does not load a whole extra LibVLC. */
+    fun getLibVlc(): LibVLC {
         return libVlc ?: synchronized(this) {
             libVlc ?: LibVLC(
                 context.applicationContext,
@@ -242,7 +243,10 @@ class LibVlcBrowser(private val context: Context) {
  * Discovers SMB (NetBIOS/dsm, mDNS), UPnP/DLNA, and NFS servers on the local network
  * using VLC for Android's own MediaBrowser.discoverNetworkShares() + Android NSD + MulticastLock.
  */
-class LanDiscoveryManager(private val context: Context) {
+class LanDiscoveryManager(
+    private val context: Context,
+    private val sharedLibVlc: () -> LibVLC
+) {
 
     private val _devices = MutableStateFlow<List<DiscoveredDevice>>(emptyList())
     val devices: StateFlow<List<DiscoveredDevice>> = _devices.asStateFlow()
@@ -335,7 +339,7 @@ class LanDiscoveryManager(private val context: Context) {
 
     private fun startLibVlcMediaBrowserDiscovery(gen: Long) {
         runCatching {
-            val vlc = LibVLC(context.applicationContext, arrayListOf())
+            val vlc = sharedLibVlc()
             vlcInstance = vlc
             Log.d(TAG, "Starting MediaBrowser.discoverNetworkShares()")
 
@@ -430,9 +434,7 @@ class LanDiscoveryManager(private val context: Context) {
         if (oldMb != null || oldVlc != null) {
             mainHandler.post {
                 if (oldMb != null) runCatching { oldMb.release() }
-                if (oldVlc != null) {
-                    mainHandler.postDelayed({ runCatching { oldVlc.release() } }, 250)
-                }
+                // oldVlc is the shared browser instance: not ours to release.
             }
         }
         multicastLock?.let { lock ->

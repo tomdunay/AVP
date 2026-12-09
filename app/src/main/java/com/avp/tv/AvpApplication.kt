@@ -38,14 +38,25 @@ class AvpApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        CrashLog.install(this)
+        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            // Debug builds only: flag disk/network work on the main thread (a common cause of stutter).
+            android.os.StrictMode.setThreadPolicy(
+                android.os.StrictMode.ThreadPolicy.Builder().detectDiskReads().detectDiskWrites().detectNetwork().penaltyLog().build()
+            )
+            android.os.StrictMode.setVmPolicy(
+                android.os.StrictMode.VmPolicy.Builder().detectLeakedClosableObjects().detectActivityLeaks().penaltyLog().build()
+            )
+        }
         database = AvpDatabase.getInstance(this)
         settingsRepository = SettingsRepository(this)
         val smbBrowser = SmbBrowser()
+        val libVlcBrowser = LibVlcBrowser(this)
         networkRepository = NetworkRepository(
             smbBrowser = smbBrowser,
-            libVlcBrowser = LibVlcBrowser(this)
+            libVlcBrowser = libVlcBrowser
         )
-        lanDiscoveryManager = LanDiscoveryManager(this)
+        lanDiscoveryManager = LanDiscoveryManager(this) { libVlcBrowser.getLibVlc() }
         iptvRepository = IptvRepository(this)
         multiTvSyncManager = MultiTvSyncManager(
             db = database,
@@ -53,6 +64,11 @@ class AvpApplication : Application() {
             smbBrowser = smbBrowser,
             journalFile = java.io.File(filesDir, "avp_sync_journal.json")
         )
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        com.avp.tv.data.iptv.ChannelLogoCache.trimMemory(level)
     }
 
     override fun onTerminate() {

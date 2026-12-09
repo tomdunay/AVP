@@ -248,6 +248,17 @@ class VlcPlayerController(
     private var lastSubtitles: List<NetworkFileItem> = emptyList()
     @Volatile
     private var isCurrentStreamLive: Boolean = false
+
+    /**
+     * Set by the player screen before [playMedia] when the item is an IPTV channel. Many IPTV HLS
+     * streams report a short sliding-window duration (~60 s), so "duration <= 0" alone misses them
+     * and a dropped channel would end instead of reconnecting.
+     */
+    @Volatile var currentIsIptv: Boolean = false
+
+    /** Live for reconnect / resume purposes: a known IPTV channel, or a network stream with no length. */
+    private fun isEffectivelyLive(): Boolean =
+        isCurrentStreamLive && (currentIsIptv || _uiState.value.durationMs <= 0L)
     private var reconnectAttempts: Int = 0
     private var reconnectRunnable: Runnable? = null
     @Volatile
@@ -289,6 +300,8 @@ class VlcPlayerController(
             "--adaptive-maxbuffer=30000",
             "--adaptive-lowlatency=0",
             "--ipv4-timeout=5000",
+            // Plain HTTP / MPEG-TS IPTV: resume the connection inside LibVLC on a dropped socket
+            "--http-reconnect",
             "--no-stats",
             "--audio-time-stretch"
         )
@@ -401,7 +414,7 @@ class VlcPlayerController(
             }
 
             MediaPlayer.Event.EndReached -> {
-                if (isCurrentStreamLive && _uiState.value.durationMs <= 0L && tryScheduleLiveReconnect()) {
+                if (isEffectivelyLive() && tryScheduleLiveReconnect()) {
                     // Live IPTV server dropped connection — auto-reconnecting silently
                 } else {
                     _uiState.update { it.copy(isPlaying = false, isBuffering = false, isReconnecting = false, hasEnded = true) }
@@ -599,6 +612,7 @@ class VlcPlayerController(
         }
         playerHasInput = true
         lastUriString = uriString
+        com.avp.tv.CrashLog.notePlaying(uriString)
         lastSubtitles = sidecarSubtitles
         isCurrentStreamLive = uriString.startsWith("http://", ignoreCase = true) ||
             uriString.startsWith("https://", ignoreCase = true) ||
@@ -749,7 +763,7 @@ class VlcPlayerController(
         reattachRunnable = null
         if (lastUriString != null && !stoppedForBackground) {
             val state = _uiState.value
-            val isLive = isCurrentStreamLive && state.durationMs <= 0L
+            val isLive = isEffectivelyLive()
             backgroundResumeMs = if (isLive) 0L else currentPositionMs()
             // Already ended or failed: nothing to restart
             backgroundWasPlaying = state.isPlaying || state.isBuffering || state.isReconnecting
@@ -1203,6 +1217,7 @@ class VlcPlayerController(
     fun release() {
         if (released) return
         released = true
+        com.avp.tv.CrashLog.notePlaying(null)
         playGeneration.incrementAndGet()
         cancelPendingReconnect()
         reattachRunnable?.let { mainHandler.removeCallbacks(it) }

@@ -121,6 +121,7 @@ class IptvRepository(private val context: Context) {
         }
 
         runCatching {
+            val loadStartMs = android.os.SystemClock.elapsedRealtime()
             val allChannels = ArrayList<IptvChannel>(4096)
             val seenUrls = HashSet<String>(4096)
             var anySuccess = false
@@ -162,6 +163,7 @@ class IptvRepository(private val context: Context) {
 
             val grouped = groupByCountry(allChannels)
             memoryCache = grouped
+            android.util.Log.i("IptvRepository", "Loaded ${allChannels.size} channels in ${android.os.SystemClock.elapsedRealtime() - loadStartMs} ms (forceRefresh=$forceRefresh)")
             lastUpdatedMs = cacheDir.listFiles()?.maxOfOrNull { it.lastModified() } ?: System.currentTimeMillis()
             grouped
         }

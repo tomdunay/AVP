@@ -18,7 +18,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Lightweight, zero-dependency IPTV channel logo loader with:
- * - In-memory LRU cache (max 180 downsampled bitmaps, ~4-6 MB RAM)
+ * - In-memory LRU cache bounded by bytes (1/32 of the app heap, 4-12 MB), trimmed on low memory
  * - 7-day disk cache in cacheDir/iptv_logos
  * - Bounded concurrency (6 parallel downloads) at background thread priority
  * - Negative cache so broken logo URLs are never retried during a session
@@ -28,7 +28,24 @@ object ChannelLogoCache {
     private const val MAX_DIM_PX = 128
     private const val DISK_TTL_MS = 7L * 24L * 60L * 60L * 1000L
 
-    private val memoryCache = LruCache<String, ImageBitmap>(180)
+    private val memoryCacheBytes: Int = (Runtime.getRuntime().maxMemory() / 32L)
+        .coerceIn(4L * 1024 * 1024, 12L * 1024 * 1024).toInt()
+
+    // Sized by bytes, not count: one 256x256 ARGB logo is 256 KB, so a count of 180 could reach ~46 MB.
+    private val memoryCache = object : LruCache<String, ImageBitmap>(memoryCacheBytes) {
+        override fun sizeOf(key: String, value: ImageBitmap): Int =
+            (value.width * value.height * (if (value.config == androidx.compose.ui.graphics.ImageBitmapConfig.Argb8888) 4 else 2))
+                .coerceAtLeast(1)
+    }
+
+    /** Called from Application.onTrimMemory: drop logos (they reload from the disk cache). */
+    fun trimMemory(level: Int) {
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+            memoryCache.evictAll()
+        } else if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            memoryCache.trimToSize(memoryCacheBytes / 2)
+        }
+    }
     private val failedUrls = ConcurrentHashMap.newKeySet<String>()
     private val downloadSemaphore = Semaphore(permits = 6)
 
