@@ -1,0 +1,6 @@
+# Baseline profile for AVP's own code (merged with the profiles Compose and other AndroidX
+# libraries ship). The app is small, so every AVP class and method is listed: Android then
+# compiles all of it ahead of time instead of interpreting it on weak TV hardware.
+# Installed on sideloaded devices by androidx.profileinstaller.
+Lcom/avp/tv/**;
+HSPLcom/avp/tv/**->**(**)**

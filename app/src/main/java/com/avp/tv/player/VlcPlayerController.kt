@@ -188,7 +188,31 @@ class VlcPlayerController(
 ) {
     private val appContext = context.applicationContext
     private val libVlc: LibVLC
-    private val mediaPlayer: MediaPlayer
+
+    /**
+     * The active player. Replaced by a fresh one on every media change (see [playMedia]): LibVLC's
+     * set_media() closes the previous input synchronously while holding the player lock, and a slow
+     * IPTV server can make that take many seconds. Channel surfing then queued behind it (the video
+     * stopped changing) and the UI thread froze on the same lock (ANRs in libvlc_video_set_track).
+     * Old players are stopped and released on [reaper] threads, where a stuck stream blocks nothing.
+     */
+    @Volatile
+    private var mediaPlayer: MediaPlayer
+
+    /** True once the active player has been given a media (so changing media means closing an input). */
+    private var playerHasInput = false
+
+    /** Bumped when [mediaPlayer] is replaced; PlayerScreen keys its video surface on it. */
+    private val _playerGeneration = MutableStateFlow(0)
+    val playerGeneration: StateFlow<Int> = _playerGeneration.asStateFlow()
+
+    /** Scale applied to the active player, re-applied to each replacement player. */
+    @Volatile
+    private var currentVideoScale: MediaPlayer.ScaleType = AspectScaleMode.BEST_FIT.vlcScale
+
+    private val reaper = Executors.newCachedThreadPool { r ->
+        Thread(r, "avp-vlc-reaper").apply { isDaemon = true }
+    }
 
     @Volatile
     private var currentSettings: AppSettings = initialSettings
@@ -217,6 +241,7 @@ class VlcPlayerController(
     private var attached = false
     private var attachedLayout: VLCVideoLayout? = null
     private var pendingPlayRequest: Triple<String, List<NetworkFileItem>, Long>? = null
+    private var pendingPlayIsRetry = false
     @Volatile
     private var lastUriString: String? = null
     @Volatile
@@ -289,103 +314,112 @@ class VlcPlayerController(
             override fun onProgressUpdate(dialog: Dialog.ProgressDialog) {}
         })
 
-        mediaPlayer = MediaPlayer(libVlc)
-        mediaPlayer.videoScale = AspectScaleMode.BEST_FIT.vlcScale
+        mediaPlayer = createPlayer()
+    }
 
-        mediaPlayer.setEventListener { event ->
-            if (released) return@setEventListener
-            when (event.type) {
-                MediaPlayer.Event.Opening -> {
-                    _uiState.update { it.copy(isBuffering = true, errorMessage = null, hasEnded = false) }
+    private fun createPlayer(): MediaPlayer {
+        val mp = MediaPlayer(libVlc)
+        mp.videoScale = currentVideoScale
+        mp.setEventListener { event ->
+            // Events still in flight from a replaced player are ignored
+            if (released || mp !== mediaPlayer) return@setEventListener
+            onPlayerEvent(event)
+        }
+        return mp
+    }
+
+    private fun onPlayerEvent(event: MediaPlayer.Event) {
+        when (event.type) {
+            MediaPlayer.Event.Opening -> {
+                _uiState.update { it.copy(isBuffering = true, errorMessage = null, hasEnded = false) }
+            }
+
+            MediaPlayer.Event.Buffering -> {
+                val pct = event.buffering
+                _uiState.update {
+                    it.copy(
+                        isBuffering = pct < 99.5f,
+                        bufferingPercent = pct
+                    )
                 }
+            }
 
-                MediaPlayer.Event.Buffering -> {
-                    val pct = event.buffering
-                    _uiState.update {
-                        it.copy(
-                            isBuffering = pct < 99.5f,
-                            bufferingPercent = pct
-                        )
-                    }
+            MediaPlayer.Event.Playing -> {
+                reconnectAttempts = 0
+                cancelPendingReconnect()
+                val gen = playGeneration.get()
+                _uiState.update {
+                    it.copy(
+                        isPlaying = true,
+                        isBuffering = false,
+                        isReconnecting = false,
+                        errorMessage = null,
+                        errorUri = null
+                    )
                 }
-
-                MediaPlayer.Event.Playing -> {
-                    reconnectAttempts = 0
-                    cancelPendingReconnect()
-                    val gen = playGeneration.get()
-                    _uiState.update {
-                        it.copy(
-                            isPlaying = true,
-                            isBuffering = false,
-                            isReconnecting = false,
-                            errorMessage = null,
-                            errorUri = null
-                        )
+                runVlc {
+                    if (playGeneration.get() != gen) return@runVlc
+                    if (pendingSeekMs > 0L) {
+                        val target = pendingSeekMs
+                        pendingSeekMs = 0L
+                        mediaPlayer.setTime(target, true)
                     }
-                    runVlc {
-                        if (playGeneration.get() != gen) return@runVlc
-                        if (pendingSeekMs > 0L) {
-                            val target = pendingSeekMs
-                            pendingSeekMs = 0L
-                            mediaPlayer.setTime(target, true)
-                        }
-                        val targetRate = _uiState.value.playbackRate
-                        if (kotlin.math.abs(mediaPlayer.rate - targetRate) > 0.01f) {
-                            mediaPlayer.rate = targetRate
-                        }
-                        if (vlcVolumePercent != 100) {
-                            mediaPlayer.volume = vlcVolumePercent
-                        }
-                        val len = mediaPlayer.length.coerceAtLeast(0L)
-                        if (len > 0L) {
-                            _uiState.update { it.copy(durationMs = len) }
-                        }
+                    val targetRate = _uiState.value.playbackRate
+                    if (kotlin.math.abs(mediaPlayer.rate - targetRate) > 0.01f) {
+                        mediaPlayer.rate = targetRate
+                    }
+                    if (vlcVolumePercent != 100) {
+                        mediaPlayer.volume = vlcVolumePercent
+                    }
+                    val len = mediaPlayer.length.coerceAtLeast(0L)
+                    if (len > 0L) {
+                        _uiState.update { it.copy(durationMs = len) }
+                    }
+                    refreshTracksBlocking()
+                }
+            }
+
+            MediaPlayer.Event.Paused -> {
+                _uiState.update { it.copy(isPlaying = false, isBuffering = false) }
+            }
+
+            MediaPlayer.Event.TimeChanged -> {
+                _positionMs.value = event.timeChanged.coerceAtLeast(0L)
+            }
+
+            MediaPlayer.Event.LengthChanged -> {
+                _uiState.update { it.copy(durationMs = event.lengthChanged.coerceAtLeast(0L)) }
+            }
+
+            MediaPlayer.Event.ESAdded, MediaPlayer.Event.ESDeleted, MediaPlayer.Event.ESSelected -> {
+                val gen = playGeneration.get()
+                runVlc {
+                    if (playGeneration.get() == gen) {
                         refreshTracksBlocking()
                     }
                 }
+            }
 
-                MediaPlayer.Event.Paused -> {
-                    _uiState.update { it.copy(isPlaying = false, isBuffering = false) }
+            MediaPlayer.Event.EndReached -> {
+                if (isCurrentStreamLive && _uiState.value.durationMs <= 0L && tryScheduleLiveReconnect()) {
+                    // Live IPTV server dropped connection — auto-reconnecting silently
+                } else {
+                    _uiState.update { it.copy(isPlaying = false, isBuffering = false, isReconnecting = false, hasEnded = true) }
                 }
+            }
 
-                MediaPlayer.Event.TimeChanged -> {
-                    _positionMs.value = event.timeChanged.coerceAtLeast(0L)
-                }
-
-                MediaPlayer.Event.LengthChanged -> {
-                    _uiState.update { it.copy(durationMs = event.lengthChanged.coerceAtLeast(0L)) }
-                }
-
-                MediaPlayer.Event.ESAdded, MediaPlayer.Event.ESDeleted, MediaPlayer.Event.ESSelected -> {
-                    val gen = playGeneration.get()
-                    runVlc {
-                        if (playGeneration.get() == gen) {
-                            refreshTracksBlocking()
-                        }
-                    }
-                }
-
-                MediaPlayer.Event.EndReached -> {
-                    if (isCurrentStreamLive && _uiState.value.durationMs <= 0L && tryScheduleLiveReconnect()) {
-                        // Live IPTV server dropped connection — auto-reconnecting silently
-                    } else {
-                        _uiState.update { it.copy(isPlaying = false, isBuffering = false, isReconnecting = false, hasEnded = true) }
-                    }
-                }
-
-                MediaPlayer.Event.EncounteredError -> {
-                    if (isCurrentStreamLive && tryScheduleLiveReconnect()) {
-                        // Live IPTV stream error — auto-reconnecting silently
-                    } else {
-                        _uiState.update {
-                            it.copy(
-                                isPlaying = false,
-                                isBuffering = false,
-                                isReconnecting = false,
-                                errorMessage = str(R.string.playback_failed),
-                                errorUri = lastUriString
-                            )
-                        }
+            MediaPlayer.Event.EncounteredError -> {
+                if (isCurrentStreamLive && tryScheduleLiveReconnect()) {
+                    // Live IPTV stream error — auto-reconnecting silently
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            isPlaying = false,
+                            isBuffering = false,
+                            isReconnecting = false,
+                            errorMessage = str(R.string.playback_failed),
+                            errorUri = lastUriString
+                        )
                     }
                 }
             }
@@ -395,6 +429,7 @@ class VlcPlayerController(
     fun attachView(videoLayout: VLCVideoLayout) {
         if (released) return
         if (attached) {
+            if (attachedLayout === videoLayout) return
             mediaPlayer.detachViews()
         }
         attachedLayout = videoLayout
@@ -402,8 +437,41 @@ class VlcPlayerController(
         attached = true
         pendingPlayRequest?.let { (uri, subs, startMs) ->
             pendingPlayRequest = null
-            playMedia(uri, subs, startMs)
+            playMedia(uri, subs, startMs, isRetry = pendingPlayIsRetry)
             schedulePauseAfterBackgroundReload()
+        }
+    }
+
+    /**
+     * Swaps in a fresh [MediaPlayer] and hands the current one to a [reaper] thread to stop and
+     * release. Only non-blocking calls touch the old player here (listener, detach), so a stream
+     * that takes seconds to close can neither freeze the UI nor hold up the next channel.
+     *
+     * [newSurface]: also move to a new video surface (PlayerScreen re-keys its VLCVideoLayout on
+     * [playerGeneration]). Needed while the old surface is on screen, because the old player's
+     * decoder keeps it until its stop() completes.
+     */
+    private fun retireActivePlayer(newSurface: Boolean) {
+        val old = mediaPlayer
+        playGeneration.incrementAndGet() // queued commands for the old player are skipped
+        runCatching { old.setEventListener(null) }
+        if (attached) {
+            runCatching { old.detachViews() }
+            attached = false
+        }
+        if (newSurface) attachedLayout = null
+        mediaPlayer = createPlayer()
+        playerHasInput = false
+        val renderer = synchronized(rendererLock) { activeRenderer }
+        if (renderer != null) {
+            runVlc { runCatching { mediaPlayer.setRenderer(renderer) } }
+        }
+        if (newSurface) _playerGeneration.update { it + 1 }
+        runCatching {
+            reaper.execute {
+                runCatching { old.stop() }
+                runCatching { old.release() }
+            }
         }
     }
 
@@ -414,7 +482,12 @@ class VlcPlayerController(
         mainHandler.postDelayed({ if (!released) pause() }, 350L)
     }
 
-    fun detachView() {
+    /**
+     * [videoLayout] is leaving the screen. When the player was replaced, the new surface may already
+     * be attached by the time the old one is released, so only detach if this is still the layout in use.
+     */
+    fun detachView(videoLayout: VLCVideoLayout) {
+        if (attachedLayout !== videoLayout) return
         if (!released && attached) {
             mediaPlayer.detachViews()
             attached = false
@@ -510,14 +583,21 @@ class VlcPlayerController(
         isRetry: Boolean = false
     ) {
         if (released) return
+        if (attached && playerHasInput) {
+            // Never set_media() on a player that already has a stream: start this one on a fresh
+            // player + surface, and let the old one close its stream on a reaper thread.
+            retireActivePlayer(newSurface = true)
+        }
         if (!attached) {
             pendingPlayRequest = Triple(uriString, sidecarSubtitles, startPositionMs)
+            pendingPlayIsRetry = isRetry
             return
         }
         cancelPendingReconnect()
         if (!isRetry) {
             reconnectAttempts = 0
         }
+        playerHasInput = true
         lastUriString = uriString
         lastSubtitles = sidecarSubtitles
         isCurrentStreamLive = uriString.startsWith("http://", ignoreCase = true) ||
@@ -675,9 +755,12 @@ class VlcPlayerController(
             backgroundWasPlaying = state.isPlaying || state.isBuffering || state.isReconnecting
             stoppedForBackground = !state.hasEnded && state.errorMessage == null
             cancelPendingReconnect()
-            playGeneration.incrementAndGet()
             _uiState.update { it.copy(isPlaying = false, isBuffering = false, isReconnecting = false) }
-            runVlc { runCatching { mediaPlayer.stop() } }
+            if (attached) detachedForBackground = true
+            // Retire the player rather than stop() it: stopping closes the stream under the player
+            // lock, and reattaching on return would wait on that lock (ANR) if the stream is slow.
+            // The surface is destroyed while away anyway, so the layout itself can be kept.
+            retireActivePlayer(newSurface = false)
         }
         // Android destroys the SurfaceView's surface while AVP is off screen. If LibVLC stays
         // attached to it, its video output is left on a dead surface and comes back as a black
@@ -708,6 +791,7 @@ class VlcPlayerController(
                 } else {
                     // Queued: attachView() starts it once the new surface is ready
                     pendingPlayRequest = Triple(uri, lastSubtitles, startMs)
+                    pendingPlayIsRetry = false
                 }
             }
         }
@@ -898,6 +982,7 @@ class VlcPlayerController(
     fun setScaleMode(mode: AspectScaleMode, autoLabel: String? = null) {
         if (released) return
         _uiState.update { it.copy(scaleMode = mode, autoDetectedScaleLabel = autoLabel) }
+        currentVideoScale = mode.vlcScale
         runVlc { mediaPlayer.videoScale = mode.vlcScale }
     }
 
@@ -913,6 +998,7 @@ class VlcPlayerController(
         }
         runVlc {
             if (_uiState.value.scaleMode == AspectScaleMode.AUTO) {
+                currentVideoScale = effectiveMode.vlcScale
                 mediaPlayer.videoScale = effectiveMode.vlcScale
             }
         }
@@ -1151,5 +1237,7 @@ class VlcPlayerController(
             }
             vlcExecutor.shutdown()
         }
+        // Retired players still closing their streams finish on their own; then the pool empties
+        runCatching { reaper.shutdown() }
     }
 }

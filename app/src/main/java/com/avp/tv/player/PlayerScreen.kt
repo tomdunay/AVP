@@ -83,6 +83,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -1022,20 +1023,25 @@ fun PlayerScreen(
                     }
                 )
         ) {
-        // Native Hardware-Accelerated LibVLC Video Surface (VLCVideoLayout)
-        AndroidView(
-            factory = { ctx ->
-                VLCVideoLayout(ctx).apply {
-                    keepScreenOn = true
-                    controller.attachView(this)
-                }
-            },
-            update = { layout ->
-                applySurfaceOverlayMode(layout, isPipMode)
-            },
-            onRelease = { controller.detachView() },
-            modifier = Modifier.fillMaxSize()
-        )
+        // Native Hardware-Accelerated LibVLC Video Surface (VLCVideoLayout).
+        // A fresh surface per player: the controller swaps players on every channel change, and the
+        // previous player's decoder holds the old surface until it has finished closing its stream.
+        val playerGeneration by controller.playerGeneration.collectAsState()
+        key(playerGeneration) {
+            AndroidView(
+                factory = { ctx ->
+                    VLCVideoLayout(ctx).apply {
+                        keepScreenOn = true
+                        controller.attachView(this)
+                    }
+                },
+                update = { layout ->
+                    applySurfaceOverlayMode(layout, isPipMode)
+                },
+                onRelease = { layout -> controller.detachView(layout) },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
         // Touch layer over native VLC surface (tablet/touchscreen):
         // - Tap toggles HUD (or expands PiP), double-tap toggles play/pause

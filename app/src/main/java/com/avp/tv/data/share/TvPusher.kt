@@ -118,6 +118,10 @@ class TvPusher(context: Context) {
             } catch (e: IOException) {
                 throw IOException(friendlyInstallError(e.message.orEmpty()), e)
             }
+            // A sideloaded app is not precompiled (Play Store installs are): until Android gets to it,
+            // the UI runs interpreted and D-pad navigation stutters on TV hardware. Compile it now.
+            // Best effort: the app is installed either way.
+            runCatching { dadb.shell("cmd package compile -m speed -f $PACKAGE_NAME") }
             model
         }
         return result
@@ -197,6 +201,7 @@ class TvPusher(context: Context) {
     }
 
     companion object {
+        private const val PACKAGE_NAME = "com.avp.tv"
         private const val CONNECT_TIMEOUT_MS = 4_000
         private const val READ_TIMEOUT_MS = 120_000
         /** 256 KB packets: tested reliable and fast on a Fire OS 7 stick, which drops 1 MB ones. */

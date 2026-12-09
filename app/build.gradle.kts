@@ -7,7 +7,7 @@ plugins {
 
 android {
     namespace = "com.avp.tv"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.avp.tv"
@@ -93,6 +93,11 @@ dependencies {
     ksp(libs.androidx.room.compiler)
 
     implementation(libs.androidx.datastore.preferences)
+
+    // Installs the baseline profile (Compose's + src/main/baseline-prof.txt) on sideloaded installs,
+    // so Android precompiles the UI instead of interpreting it. Without it the BRAVIA ran AVP
+    // fully interpreted (status=verify): ~29 ms frames during D-pad navigation vs ~13 ms compiled.
+    implementation(libs.androidx.profileinstaller)
     implementation(libs.kotlinx.coroutines.android)
 
     // VLC for Android playback engine (LAN / SMB / IPTV / all codecs)
