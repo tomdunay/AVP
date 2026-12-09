@@ -206,6 +206,8 @@ class VlcPlayerController(
     private var reconnectRunnable: Runnable? = null
     @Volatile
     private var released = false
+    /** Live stream stopped because AVP went to the background; restarted at the live edge on return. */
+    private var stoppedForBackground = false
     @Volatile
     private var vlcVolumePercent: Int = 100
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -445,7 +447,7 @@ class VlcPlayerController(
 
     private fun tryScheduleLiveReconnect(): Boolean {
         val uri = lastUriString ?: return false
-        if (released || reconnectAttempts >= 3) return false
+        if (released || stoppedForBackground || reconnectAttempts >= 3) return false
         reconnectAttempts++
         cancelPendingReconnect()
         _uiState.update {
@@ -616,6 +618,34 @@ class VlcPlayerController(
                 mediaPlayer.pause()
             }
         }
+    }
+
+    /**
+     * AVP left the screen (Home pressed, another app opened). Without this LibVLC keeps decoding
+     * in the background, and on a Fire TV the throttled background process produces choppy audio.
+     * Files are paused in place; live streams are stopped (a paused live stream goes stale) and
+     * restarted at the live edge by [onAppForegrounded]. Casting is left alone: it plays on the TV.
+     */
+    fun onAppBackgrounded() {
+        if (released || _uiState.value.activeCastDeviceName != null) return
+        val isLive = isCurrentStreamLive && _uiState.value.durationMs <= 0L
+        if (isLive) {
+            stoppedForBackground = true
+            cancelPendingReconnect()
+            playGeneration.incrementAndGet()
+            _uiState.update { it.copy(isPlaying = false, isBuffering = false, isReconnecting = false) }
+            runVlc { runCatching { mediaPlayer.stop() } }
+        } else {
+            pause()
+        }
+    }
+
+    /** AVP is back on screen: restart a live stream that [onAppBackgrounded] stopped. */
+    fun onAppForegrounded() {
+        if (released || !stoppedForBackground) return
+        stoppedForBackground = false
+        val uri = lastUriString ?: return
+        playMedia(uri, lastSubtitles, 0L)
     }
 
     fun capturePreviewFrame(onCaptured: (ImageBitmap?) -> Unit) {

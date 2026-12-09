@@ -77,6 +77,9 @@ import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -641,6 +644,24 @@ fun PlayerScreen(
                 onExit()
             }
         }
+    }
+
+    // Pause (files) or stop (live IPTV) when AVP leaves the screen, e.g. Home on a Fire TV remote
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, controller) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> {
+                    val dur = controller.currentDurationMs()
+                    if (dur > 0L) onSaveProgress(controller.currentPositionMs(), dur)
+                    controller.onAppBackgrounded()
+                }
+                Lifecycle.Event.ON_START -> controller.onAppForegrounded()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     DisposableEffect(controller) {
