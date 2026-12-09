@@ -471,12 +471,20 @@ fun PlayerScreen(
         val uri = session.currentItem.fullUri
         autoDetectCompletedUri = null
         if (isIptvStream) {
-            val savedMode = withContext(Dispatchers.IO) { IptvAspectCache.get(context, uri) }
+            val (savedMode, detectedMode) = withContext(Dispatchers.IO) {
+                IptvAspectCache.get(context, uri) to IptvAspectCache.getDetected(context, uri)
+            }
             if (savedMode != null) {
+                // The user picked this mode by hand for this channel
                 controller.setScaleMode(savedMode)
-                autoDetectCompletedUri = uri // Cached IPTV channel — skip Stage 2 completely!
+                autoDetectCompletedUri = uri
             } else {
                 controller.setScaleMode(AspectScaleMode.AUTO)
+                if (detectedMode != null) {
+                    // Stay in Auto, reuse last detection — skip Stage 2 completely!
+                    controller.applyAutoDetectedScale(detectedMode, null)
+                    autoDetectCompletedUri = uri
+                }
             }
         } else {
             // Non-IPTV videos always start fresh in Auto mode (never persisted per file)
@@ -522,7 +530,7 @@ fun PlayerScreen(
             controller.applyAutoDetectedScale(AspectScaleMode.BEST_FIT, label)
             autoDetectCompletedUri = uri
             if (isIptvStream) {
-                withContext(Dispatchers.IO) { IptvAspectCache.put(context, uri, AspectScaleMode.BEST_FIT) }
+                withContext(Dispatchers.IO) { IptvAspectCache.putDetected(context, uri, AspectScaleMode.BEST_FIT) }
             }
             return@LaunchedEffect
         }
@@ -584,7 +592,7 @@ fun PlayerScreen(
         }
         autoDetectCompletedUri = uri
         if (isIptvStream && validSamples > 0) {
-            withContext(Dispatchers.IO) { IptvAspectCache.put(context, uri, detectedMode) }
+            withContext(Dispatchers.IO) { IptvAspectCache.putDetected(context, uri, detectedMode) }
         }
     }
 

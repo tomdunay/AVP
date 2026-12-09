@@ -69,7 +69,10 @@ enum class AspectScaleMode(@androidx.annotation.StringRes val labelRes: Int, val
  * so returning to a channel applies its ideal framing immediately (0ms) without re-running Stage 2.
  */
 object IptvAspectCache {
-    private const val FILE_NAME = "iptv_aspect_modes.json"
+    // v2: v1 stored Auto's detected framing as if the user had picked it (so channels reopened in
+    // "Best Fit" instead of Auto). Detected results now live under AUTO_PREFIX keys instead.
+    private const val FILE_NAME = "iptv_aspect_modes_v2.json"
+    private const val AUTO_PREFIX = "auto|"
     private val lock = Any()
     private var loaded = false
     private val cache = LinkedHashMap<String, AspectScaleMode>()
@@ -93,9 +96,27 @@ object IptvAspectCache {
         }
     }
 
+    /** Mode the user picked by hand for this channel, if any. */
     fun get(context: Context, streamUrl: String): AspectScaleMode? = synchronized(lock) {
         ensureLoaded(context)
         cache[streamUrl]
+    }
+
+    /** Framing Auto detected for this channel last time (the channel still opens in Auto). */
+    fun getDetected(context: Context, streamUrl: String): AspectScaleMode? = synchronized(lock) {
+        ensureLoaded(context)
+        cache[AUTO_PREFIX + streamUrl]
+    }
+
+    fun putDetected(context: Context, streamUrl: String, mode: AspectScaleMode) {
+        if (mode == AspectScaleMode.AUTO) return
+        synchronized(lock) {
+            ensureLoaded(context)
+            val key = AUTO_PREFIX + streamUrl
+            if (cache[key] == mode) return
+            cache[key] = mode
+            persistLocked(context)
+        }
     }
 
     fun put(context: Context, streamUrl: String, mode: AspectScaleMode) {
@@ -208,6 +229,12 @@ class VlcPlayerController(
     private var released = false
     /** Live stream stopped because AVP went to the background; restarted at the live edge on return. */
     private var stoppedForBackground = false
+    /** Video views were detached when AVP went to the background (its surface is destroyed then). */
+    private var detachedForBackground = false
+    private var reattachRunnable: Runnable? = null
+    private var backgroundResumeMs = 0L
+    private var backgroundWasPlaying = false
+    private var pauseAfterBackgroundReload = false
     @Volatile
     private var vlcVolumePercent: Int = 100
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -376,7 +403,15 @@ class VlcPlayerController(
         pendingPlayRequest?.let { (uri, subs, startMs) ->
             pendingPlayRequest = null
             playMedia(uri, subs, startMs)
+            schedulePauseAfterBackgroundReload()
         }
+    }
+
+    /** Re-pause a reload made by [onAppForegrounded] for media the user had paused before leaving. */
+    private fun schedulePauseAfterBackgroundReload() {
+        if (!pauseAfterBackgroundReload) return
+        pauseAfterBackgroundReload = false
+        mainHandler.postDelayed({ if (!released) pause() }, 350L)
     }
 
     fun detachView() {
@@ -623,29 +658,84 @@ class VlcPlayerController(
     /**
      * AVP left the screen (Home pressed, another app opened). Without this LibVLC keeps decoding
      * in the background, and on a Fire TV the throttled background process produces choppy audio.
-     * Files are paused in place; live streams are stopped (a paused live stream goes stale) and
-     * restarted at the live edge by [onAppForegrounded]. Casting is left alone: it plays on the TV.
+     * Playback is stopped and [onAppForegrounded] reloads it on the new video surface: live streams
+     * at the live edge, everything else at the saved position. Reloading (instead of un-pausing)
+     * is what guarantees a picture: LibVLC's old video output died with the old surface.
+     * Casting is left alone: it plays on the TV.
      */
     fun onAppBackgrounded() {
         if (released || _uiState.value.activeCastDeviceName != null) return
-        val isLive = isCurrentStreamLive && _uiState.value.durationMs <= 0L
-        if (isLive) {
-            stoppedForBackground = true
+        reattachRunnable?.let { mainHandler.removeCallbacks(it) }
+        reattachRunnable = null
+        if (lastUriString != null && !stoppedForBackground) {
+            val state = _uiState.value
+            val isLive = isCurrentStreamLive && state.durationMs <= 0L
+            backgroundResumeMs = if (isLive) 0L else currentPositionMs()
+            // Already ended or failed: nothing to restart
+            backgroundWasPlaying = state.isPlaying || state.isBuffering || state.isReconnecting
+            stoppedForBackground = !state.hasEnded && state.errorMessage == null
             cancelPendingReconnect()
             playGeneration.incrementAndGet()
             _uiState.update { it.copy(isPlaying = false, isBuffering = false, isReconnecting = false) }
             runVlc { runCatching { mediaPlayer.stop() } }
-        } else {
-            pause()
+        }
+        // Android destroys the SurfaceView's surface while AVP is off screen. If LibVLC stays
+        // attached to it, its video output is left on a dead surface and comes back as a black
+        // screen (with or without audio). Detach now; reattach to the new surface on return.
+        if (attached) {
+            runCatching { mediaPlayer.detachViews() }
+            attached = false
+            detachedForBackground = true
         }
     }
 
-    /** AVP is back on screen: restart a live stream that [onAppBackgrounded] stopped. */
+    /**
+     * AVP is back on screen: reattach the video views once the new surface exists, then reload
+     * what [onAppBackgrounded] stopped so it plays again. If the user had paused it before leaving,
+     * it is reloaded at the same spot and paused again, so the frame shows instead of black.
+     */
     fun onAppForegrounded() {
-        if (released || !stoppedForBackground) return
-        stoppedForBackground = false
-        val uri = lastUriString ?: return
-        playMedia(uri, lastSubtitles, 0L)
+        if (released) return
+        if (stoppedForBackground) {
+            stoppedForBackground = false
+            val uri = lastUriString
+            if (uri != null) {
+                val startMs = backgroundResumeMs
+                pauseAfterBackgroundReload = !backgroundWasPlaying && startMs > 0L
+                if (attached) {
+                    playMedia(uri, lastSubtitles, startMs)
+                    schedulePauseAfterBackgroundReload()
+                } else {
+                    // Queued: attachView() starts it once the new surface is ready
+                    pendingPlayRequest = Triple(uri, lastSubtitles, startMs)
+                }
+            }
+        }
+        if (detachedForBackground) {
+            detachedForBackground = false
+            reattachWhenSurfaceReady(attempt = 0)
+        }
+    }
+
+    private fun reattachWhenSurfaceReady(attempt: Int) {
+        reattachRunnable?.let { mainHandler.removeCallbacks(it) }
+        val r = Runnable {
+            reattachRunnable = null
+            if (released || attached) return@Runnable
+            val layout = attachedLayout ?: return@Runnable
+            val surfaceView = findVideoSurfaceView(layout)
+            // No SurfaceView yet means LibVLC creates one on attach: nothing to wait for
+            val ready = surfaceView == null || (surfaceView.holder.surface.isValid &&
+                surfaceView.width > 0 && surfaceView.height > 0)
+            // Stop waiting after ~3s and attach anyway so playback is never stuck
+            if (ready || attempt >= 60) {
+                attachView(layout)
+            } else {
+                reattachWhenSurfaceReady(attempt + 1)
+            }
+        }
+        reattachRunnable = r
+        mainHandler.postDelayed(r, if (attempt == 0) 0L else 50L)
     }
 
     fun capturePreviewFrame(onCaptured: (ImageBitmap?) -> Unit) {
@@ -1029,6 +1119,8 @@ class VlcPlayerController(
         released = true
         playGeneration.incrementAndGet()
         cancelPendingReconnect()
+        reattachRunnable?.let { mainHandler.removeCallbacks(it) }
+        reattachRunnable = null
         _isScanningCast.value = false
         // Clear listener and detach views immediately on main thread (<1ms, no native input lock)
         runCatching { mediaPlayer.setEventListener(null) }
