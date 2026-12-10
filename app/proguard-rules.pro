@@ -26,3 +26,4 @@
 
 # Share AVP: TvPusher reads dadb's stream internals by reflection to add per-packet flow control
 -keep class dadb.AdbStreamImpl { *; }
+-keep class dadb.AdbWriter { *; }

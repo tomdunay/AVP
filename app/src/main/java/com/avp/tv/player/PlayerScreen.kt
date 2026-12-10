@@ -88,6 +88,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -1029,19 +1034,24 @@ fun PlayerScreen(
         // previous player's decoder holds the old surface until it has finished closing its stream.
         val playerGeneration by controller.playerGeneration.collectAsState()
         key(playerGeneration) {
-            AndroidView(
-                factory = { ctx ->
-                    VLCVideoLayout(ctx).apply {
-                        keepScreenOn = true
-                        controller.attachView(this)
-                    }
-                },
-                update = { layout ->
-                    applySurfaceOverlayMode(layout, isPipMode)
-                },
-                onRelease = { layout -> controller.detachView(layout) },
-                modifier = Modifier.fillMaxSize()
-            )
+            if (VideoLayoutBoundary.needed && activity != null) {
+                // Android 8.1 and older: LibVLC's view lives in the window, outside Compose
+                WindowVideoHost(activity, controller, isPipMode)
+            } else {
+                AndroidView(
+                    factory = { ctx ->
+                        VLCVideoLayout(ctx).apply {
+                            keepScreenOn = true
+                            controller.attachView(this)
+                        }
+                    },
+                    update = { layout ->
+                        applySurfaceOverlayMode(layout, isPipMode)
+                    },
+                    onRelease = { layout -> controller.detachView(layout) },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
         }
 
         // Touch layer over native VLC surface (tablet/touchscreen):
@@ -2549,6 +2559,55 @@ private fun UpNextCornerCard(
             }
         }
     }
+}
+
+/**
+ * Android 8.1 and older: shows LibVLC's video view as a plain window view behind the Compose
+ * content instead of inside an AndroidView. LibVLC resizes its views from inside the layout pass;
+ * inside Compose 1.7 on Android 7 that stalls the window's drawing for good, both when the player
+ * opens and when it closes (frozen controls, IPTV video never sized, app hangs on Back).
+ *
+ * The view follows this placeholder's bounds (full screen, or the mini player in its corner), and
+ * the placeholder clears its pixels so the video shows through, as a SurfaceView inside Compose does.
+ */
+@Composable
+private fun WindowVideoHost(activity: Activity, controller: VlcPlayerController, isPipMode: Boolean) {
+    val host = remember {
+        VideoLayoutBoundary(activity).apply {
+            keepScreenOn = true
+            isFocusable = false
+            descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        }
+    }
+    DisposableEffect(host) {
+        val root = activity.findViewById<ViewGroup>(android.R.id.content)
+        // Index 0: behind the ComposeView
+        root.addView(host, 0, android.widget.FrameLayout.LayoutParams(0, 0))
+        controller.attachView(host.videoLayout)
+        onDispose {
+            controller.detachView(host.videoLayout)
+            root.removeView(host)
+        }
+    }
+    SideEffect { applySurfaceOverlayMode(host, isPipMode) }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { coords ->
+                val bounds = coords.boundsInRoot()
+                val lp = host.layoutParams ?: return@onGloballyPositioned
+                val w = bounds.width.roundToInt()
+                val h = bounds.height.roundToInt()
+                if (lp.width != w || lp.height != h) {
+                    lp.width = w
+                    lp.height = h
+                    host.layoutParams = lp
+                }
+                host.translationX = bounds.left
+                host.translationY = bounds.top
+            }
+            .drawBehind { drawRect(Color.Transparent, blendMode = BlendMode.Clear) }
+    )
 }
 
 private fun applySurfaceOverlayMode(view: View, mediaOverlay: Boolean) {

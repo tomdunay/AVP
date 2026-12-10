@@ -159,9 +159,24 @@ class TvPusher(context: Context) {
         val maxPayloadField = runCatching {
             streamClass.getDeclaredField("maxPayloadSize").apply { isAccessible = true }
         }.getOrNull() ?: return false
+        // Packets are written straight through dadb's AdbWriter rather than the stream's sink:
+        // the sink passes its whole 256 KB buffer to the writer, which checksums the entire array
+        // instead of just the bytes sent. Android 9+ ignores the checksum, but older adbd builds
+        // (Fire OS 6 / Android 7.1 sticks) verify it and drop the connection ("broken pipe").
+        val writerField = runCatching { streamClass.getDeclaredField("adbWriter").apply { isAccessible = true } }.getOrNull() ?: return false
+        val localIdField = runCatching { streamClass.getDeclaredField("localId").apply { isAccessible = true } }.getOrNull() ?: return false
+        val remoteIdField = runCatching { streamClass.getDeclaredField("remoteId").apply { isAccessible = true } }.getOrNull() ?: return false
+        val int = Int::class.javaPrimitiveType
+        val writeWrite = runCatching {
+            Class.forName("dadb.AdbWriter").getDeclaredMethod("writeWrite", int, int, ByteArray::class.java, int, int)
+                .apply { isAccessible = true }
+        }.getOrNull() ?: return false
 
         dadb.open("exec:cmd package install -S $total -r").use { stream ->
             if (!streamClass.isInstance(stream)) return false
+            val writer = writerField.get(stream)
+            val localId = localIdField.getInt(stream)
+            val remoteId = remoteIdField.getInt(stream)
             val chunk = minOf(MAX_CHUNK, maxPayloadField.getInt(stream))
             val buf = ByteArray(chunk)
             var remaining = total
@@ -175,9 +190,10 @@ class TvPusher(context: Context) {
                     if (r <= 0) throw IOException("APK ended early")
                     filled += r
                 }
-                stream.sink.write(buf, 0, n)
-                stream.sink.flush()
+                // The array must be exactly the packet's size: the writer checksums all of it
+                val packet = if (n == buf.size) buf else buf.copyOf(n)
                 try {
+                    writeWrite.invoke(writer, localId, remoteId, packet, 0, n)
                     nextMessage.invoke(stream, CMD_OKAY)
                 } catch (e: java.lang.reflect.InvocationTargetException) {
                     throw (e.targetException as? IOException) ?: IOException(e.targetException.message, e.targetException)
