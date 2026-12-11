@@ -132,6 +132,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -158,6 +160,7 @@ fun PlayerScreen(
     onPlayPrevious: () -> Boolean,
     onJumpToLastChannel: () -> Boolean = { false },
     onReportDeadIptvChannel: (String) -> Unit = {},
+    isLocked: Boolean = false,
     onExit: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -263,9 +266,9 @@ fun PlayerScreen(
         controller.updateEnhancements(settings)
     }
 
-    // Auto Frame-Rate Matching (HDMI Display.Mode switching)
-    LaunchedEffect(settings.autoFrameRateMatch, uiState.videoFps) {
-        if (settings.autoFrameRateMatch && uiState.videoFps > 10f) {
+    // Auto Frame-Rate Matching (HDMI Display.Mode switching): reset to default during PiP or casting
+    LaunchedEffect(settings.autoFrameRateMatch, uiState.videoFps, isPipMode, uiState.activeCastDeviceName) {
+        if (settings.autoFrameRateMatch && uiState.videoFps > 10f && !isPipMode && uiState.activeCastDeviceName == null) {
             FrameRateMatcher.applyForVideoFps(activity, uiState.videoFps)
         } else {
             FrameRateMatcher.resetToDefault(activity)
@@ -515,6 +518,7 @@ fun PlayerScreen(
     // For IPTV streams only, persists the detected result per channel URL so returning skips Stage 2.
     LaunchedEffect(
         session.currentItem.fullUri,
+        uiState.activeMediaUri,
         uiState.isPlaying,
         uiState.isBuffering,
         uiState.scaleMode,
@@ -524,6 +528,7 @@ fun PlayerScreen(
         autoDetectRetryToken
     ) {
         val uri = session.currentItem.fullUri
+        if (uiState.activeMediaUri != uri) return@LaunchedEffect
         if (uiState.scaleMode != AspectScaleMode.AUTO) return@LaunchedEffect
         if (autoDetectCompletedUri == uri) return@LaunchedEffect
         if (!uiState.isPlaying || uiState.isBuffering || isPipMode || uiState.activeCastDeviceName != null) {
@@ -546,6 +551,7 @@ fun PlayerScreen(
         delay(1800L)
         if (!isActive || uiState.scaleMode != AspectScaleMode.AUTO || autoDetectCompletedUri == uri) return@LaunchedEffect
 
+        val reusablePixels = IntArray(160 * 90)
         suspend fun runSamplePass(): Pair<Int, Int> {
             var cropVotes = 0
             var validSamples = 0
@@ -558,7 +564,7 @@ fun PlayerScreen(
                     }
                 } ?: return@repeat
                 val verdict = try {
-                    withContext(Dispatchers.Default) { analyzeFrameBlackBars(bmp) }
+                    withContext(Dispatchers.Default) { analyzeFrameBlackBars(bmp, reusablePixels) }
                 } finally {
                     bmp.recycle()
                 }
@@ -627,8 +633,8 @@ fun PlayerScreen(
     // pressing Left/Right/Down immediately enters the HUD button row on the very first try!
     var isRootFocused by remember { mutableStateOf(false) }
 
-    LaunchedEffect(showControls, isPipMode) {
-        if (isPipMode) return@LaunchedEffect
+    LaunchedEffect(showControls, isPipMode, isLocked) {
+        if (isPipMode || isLocked) return@LaunchedEffect
         if (showControls && hasTouchscreen) {
             volumePercent = readEffectiveVolumePercent()
         }
@@ -661,8 +667,10 @@ fun PlayerScreen(
         }
     }
 
-    // Pause (files) or stop (live IPTV) when AVP leaves the screen, e.g. Home on a Fire TV remote
+    // Pause (files) or stop (live IPTV) when AVP leaves the screen, e.g. Home on a Fire TV remote.
+    // While password-locked, keep playback backgrounded until the user unlocks the app.
     val lifecycleOwner = LocalLifecycleOwner.current
+    val currentIsLocked by rememberUpdatedState(isLocked)
     DisposableEffect(lifecycleOwner, controller) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -671,12 +679,22 @@ fun PlayerScreen(
                     if (dur > 0L) onSaveProgress(controller.currentPositionMs(), dur)
                     controller.onAppBackgrounded()
                 }
-                Lifecycle.Event.ON_START -> controller.onAppForegrounded()
+                Lifecycle.Event.ON_START -> {
+                    if (!currentIsLocked) {
+                        controller.onAppForegrounded()
+                    }
+                }
                 else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(isLocked) {
+        if (!isLocked) {
+            controller.onAppForegrounded()
+        }
     }
 
     DisposableEffect(controller) {
@@ -703,7 +721,7 @@ fun PlayerScreen(
         }
     }
 
-    BackHandler(enabled = !isPipMode) {
+    BackHandler(enabled = !isPipMode && !isLocked) {
         when {
             showAudioSyncOverlay -> {
                 showAudioSyncOverlay = false
@@ -827,7 +845,7 @@ fun PlayerScreen(
                 .fillMaxWidth()
                 .background(Color.Black)
                 .then(
-                    if (!isPipMode) {
+                    if (!isPipMode && !isLocked) {
                         Modifier
                             .focusRequester(rootFocusRequester)
                             .onFocusChanged { isRootFocused = it.isFocused }
@@ -836,10 +854,20 @@ fun PlayerScreen(
                 val native = keyEvent.nativeKeyEvent
                 val code = native.keyCode
 
+                // Sync VLC software mute/volume whenever hardware volume buttons are pressed
+                if (native.action == KeyEvent.ACTION_UP && (
+                        code == KeyEvent.KEYCODE_VOLUME_UP ||
+                            code == KeyEvent.KEYCODE_VOLUME_DOWN ||
+                            code == KeyEvent.KEYCODE_VOLUME_MUTE
+                        )
+                ) {
+                    volumePercent = readEffectiveVolumePercent()
+                }
+
                 // Handle single-press BACK directly in preview so HUD/overlays ALWAYS dismiss in 1 click!
                 if (code == KeyEvent.KEYCODE_BACK && !showAudioDialog && !showSubtitleDialog && !showCastDialog) {
                     if (native.action == KeyEvent.ACTION_DOWN) {
-                        if (native.repeatCount == 0 && (showAudioSyncOverlay || isScrubbing || showControls)) {
+                        if (native.repeatCount == 0 && uiState.errorMessage == null && (showAudioSyncOverlay || isScrubbing || showControls)) {
                             consumedBackDown = true
                             if (showAudioSyncOverlay) {
                                 showAudioSyncOverlay = false
@@ -1033,24 +1061,26 @@ fun PlayerScreen(
         // A fresh surface per player: the controller swaps players on every channel change, and the
         // previous player's decoder holds the old surface until it has finished closing its stream.
         val playerGeneration by controller.playerGeneration.collectAsState()
-        key(playerGeneration) {
-            if (VideoLayoutBoundary.needed && activity != null) {
-                // Android 8.1 and older: LibVLC's view lives in the window, outside Compose
-                WindowVideoHost(activity, controller, isPipMode)
-            } else {
-                AndroidView(
-                    factory = { ctx ->
-                        VLCVideoLayout(ctx).apply {
-                            keepScreenOn = true
-                            controller.attachView(this)
-                        }
-                    },
-                    update = { layout ->
-                        applySurfaceOverlayMode(layout, isPipMode)
-                    },
-                    onRelease = { layout -> controller.detachView(layout) },
-                    modifier = Modifier.fillMaxSize()
-                )
+        if (!isLocked) {
+            key(playerGeneration) {
+                if (VideoLayoutBoundary.needed && activity != null) {
+                    // Android 8.1 and older: LibVLC's view lives in the window, outside Compose
+                    WindowVideoHost(activity, controller, isPipMode)
+                } else {
+                    AndroidView(
+                        factory = { ctx ->
+                            VLCVideoLayout(ctx).apply {
+                                keepScreenOn = true
+                                controller.attachView(this)
+                            }
+                        },
+                        update = { layout ->
+                            applySurfaceOverlayMode(layout, isPipMode)
+                        },
+                        onRelease = { layout -> controller.detachView(layout) },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
             }
         }
 
@@ -1062,7 +1092,7 @@ fun PlayerScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .then(
-                    if (hasTouchscreen) {
+                    if (hasTouchscreen && !isLocked) {
                         Modifier
                             .pointerInput(isPipMode) {
                                 detectTapGestures(
@@ -1253,11 +1283,7 @@ fun PlayerScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))
-                        )
-                    )
+                    .background(ScrubOverlayScrimBrush)
                     .padding(horizontal = 42.dp, vertical = 28.dp)
             ) {
                 InteractiveScrubBar(
@@ -1278,7 +1304,7 @@ fun PlayerScreen(
 
         // --- Full TV On-Screen Display (HUD) ---
         androidx.compose.animation.AnimatedVisibility(
-            visible = !isPipMode && showControls,
+            visible = !isPipMode && !isLocked && showControls && uiState.errorMessage == null,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize()
@@ -1289,15 +1315,7 @@ fun PlayerScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.TopCenter)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    Color.Black.copy(alpha = 0.86f),
-                                    Color.Black.copy(alpha = 0.42f),
-                                    Color.Transparent
-                                )
-                            )
-                        )
+                        .background(HudTopScrimBrush)
                         .padding(horizontal = 36.dp, vertical = 24.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -1335,7 +1353,6 @@ fun PlayerScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         if (session.playlist.size > 1) {
-                            val itemWord = if (session.isIptv) "Channel" else "Video"
                             Text(
                                 text = if (session.isIptv) str(R.string.channel_x_of_y, session.currentIndex + 1, session.playlist.size) else str(R.string.video_x_of_y, session.currentIndex + 1, session.playlist.size),
                                 style = MaterialTheme.typography.bodyMedium,
@@ -1356,15 +1373,7 @@ fun PlayerScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.BottomCenter)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    Color.Transparent,
-                                    Color.Black.copy(alpha = 0.55f),
-                                    Color.Black.copy(alpha = 0.92f)
-                                )
-                            )
-                        )
+                        .background(HudBottomScrimBrush)
                         .padding(horizontal = 36.dp, vertical = 24.dp)
                 ) {
                     InteractiveScrubBar(
@@ -1382,6 +1391,12 @@ fun PlayerScreen(
                         onSeekToFraction = { fraction ->
                             if (uiState.durationMs > 0L) {
                                 val targetMs = (fraction.coerceIn(0f, 1f) * uiState.durationMs).toLong()
+                                if (isScrubbing) {
+                                    holdScrubJob?.cancel()
+                                    activeScrubDir = 0
+                                    isScrubbing = false
+                                    previewThumb = null
+                                }
                                 controller.seekTo(targetMs)
                                 lastInteractionMs = System.currentTimeMillis()
                             }
@@ -1417,8 +1432,8 @@ fun PlayerScreen(
                                 contentDescription = str(R.string.cd_rewind),
                                 onClick = {
                                     pingControls(true)
-                                    startScrubHold(-1)
-                                    stopScrubHold()
+                                    if (isScrubbing) cancelScrub()
+                                    controller.seekBy(-baseSkipMs)
                                 }
                             )
                             HudIconButton(
@@ -1440,8 +1455,8 @@ fun PlayerScreen(
                                 contentDescription = str(R.string.cd_fast_forward),
                                 onClick = {
                                     pingControls(true)
-                                    startScrubHold(+1)
-                                    stopScrubHold()
+                                    if (isScrubbing) cancelScrub()
+                                    controller.seekBy(baseSkipMs)
                                 }
                             )
                             if (session.playlist.size > 1) {
@@ -1901,9 +1916,14 @@ private fun UpNextOverlaySlot(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val positionMs by positionFlow.collectAsState()
-    val remainingMs = if (positionMs > 0L) (durationMs - positionMs).coerceAtLeast(0L) else -1L
-    val show = remainingMs in 1_000L..30_000L
+    // Only emit when secondsRemaining actually changes (0 recompositions until final 30s, then 1Hz)
+    val secondsRemaining by remember(positionFlow, durationMs) {
+        positionFlow.map { pos ->
+            val rem = if (pos > 0L) (durationMs - pos).coerceAtLeast(0L) else -1L
+            if (rem in 1_000L..30_000L) ((rem + 999L) / 1000L).toInt().coerceAtLeast(1) else null
+        }.distinctUntilChanged()
+    }.collectAsState(initial = null)
+    val show = secondsRemaining != null
     androidx.compose.animation.AnimatedVisibility(
         visible = show,
         enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
@@ -1912,12 +1932,23 @@ private fun UpNextOverlaySlot(
     ) {
         UpNextCornerCard(
             nextTitle = nextTitle,
-            secondsRemaining = ((remainingMs + 999L) / 1000L).toInt().coerceAtLeast(1),
+            secondsRemaining = secondsRemaining ?: 1,
             onPlayNow = onPlayNow,
             onDismiss = onDismiss
         )
     }
 }
+
+private val ScrubFillBrush = Brush.horizontalGradient(listOf(AvpColors.Primary, AvpColors.Secondary))
+private val ScrubOverlayScrimBrush = Brush.verticalGradient(
+    listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))
+)
+private val HudTopScrimBrush = Brush.verticalGradient(
+    listOf(Color.Black.copy(alpha = 0.86f), Color.Black.copy(alpha = 0.42f), Color.Transparent)
+)
+private val HudBottomScrimBrush = Brush.verticalGradient(
+    listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f), Color.Black.copy(alpha = 0.92f))
+)
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -1941,7 +1972,8 @@ private fun InteractiveScrubBar(
     val rawProgress = if (durationMs > 0L) {
         (displayedPosMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
-    val animatedProgress by animateFloatAsState(
+    // Keep animatedProgress as State<Float> so draw/offset lambdas read it without 60fps recomposition!
+    val animatedProgressState = animateFloatAsState(
         targetValue = rawProgress,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
@@ -1978,13 +2010,15 @@ private fun InteractiveScrubBar(
                 val trackWidthPx = constraints.maxWidth.toFloat()
                 val cardWidthDp = if (isScrubbing) 224.dp else 184.dp
                 val cardWidthPx = with(density) { cardWidthDp.toPx() }
-                val rawX = (animatedProgress * trackWidthPx) - (cardWidthPx / 2f)
-                val clampedX = rawX.coerceIn(0f, (trackWidthPx - cardWidthPx).coerceAtLeast(0f))
 
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
-                        .offset { IntOffset(clampedX.roundToInt(), 0) }
+                        .offset {
+                            val rawX = (animatedProgressState.value * trackWidthPx) - (cardWidthPx / 2f)
+                            val clampedX = rawX.coerceIn(0f, (trackWidthPx - cardWidthPx).coerceAtLeast(0f))
+                            IntOffset(clampedX.roundToInt(), 0)
+                        }
                         .width(cardWidthDp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(AvpColors.SurfaceElevated.copy(alpha = 0.96f))
@@ -2125,25 +2159,24 @@ private fun InteractiveScrubBar(
         ) {
             val trackWidthPx = constraints.maxWidth.toFloat()
 
+            val trackColor = Color.White.copy(alpha = if (isFocused || isScrubbing) 0.30f else 0.22f)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(barHeight)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = if (isFocused || isScrubbing) 0.30f else 0.22f))
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(animatedProgress.coerceIn(0f, 1f))
-                        .fillMaxHeight()
-                        .clip(CircleShape)
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(AvpColors.Primary, AvpColors.Secondary)
+                    .drawBehind {
+                        drawRect(color = trackColor)
+                        val fillWidth = size.width * animatedProgressState.value.coerceIn(0f, 1f)
+                        if (fillWidth > 0f) {
+                            drawRoundRect(
+                                brush = ScrubFillBrush,
+                                size = androidx.compose.ui.geometry.Size(fillWidth, size.height),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2f)
                             )
-                        )
-                )
-            }
+                        }
+                    }
+            )
 
             if (isScrubbing && durationMs > 0L) {
                 Box(
@@ -2158,11 +2191,13 @@ private fun InteractiveScrubBar(
 
             if (thumbSize > 0.dp) {
                 val thumbPx = with(density) { thumbSize.toPx() }
-                val thumbOffsetX = ((animatedProgress * trackWidthPx) - (thumbPx / 2f))
-                    .coerceIn(0f, (trackWidthPx - thumbPx).coerceAtLeast(0f))
                 Box(
                     modifier = Modifier
-                        .offset { IntOffset(thumbOffsetX.roundToInt(), 0) }
+                        .offset {
+                            val thumbOffsetX = ((animatedProgressState.value * trackWidthPx) - (thumbPx / 2f))
+                                .coerceIn(0f, (trackWidthPx - thumbPx).coerceAtLeast(0f))
+                            IntOffset(thumbOffsetX.roundToInt(), 0)
+                        }
                         .size(thumbSize)
                         .clip(CircleShape)
                         .background(Color.White)
@@ -2589,7 +2624,7 @@ private fun WindowVideoHost(activity: Activity, controller: VlcPlayerController,
             root.removeView(host)
         }
     }
-    SideEffect { applySurfaceOverlayMode(host, isPipMode) }
+    LaunchedEffect(host, isPipMode) { applySurfaceOverlayMode(host, isPipMode) }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -2611,13 +2646,12 @@ private fun WindowVideoHost(activity: Activity, controller: VlcPlayerController,
 }
 
 private fun applySurfaceOverlayMode(view: View, mediaOverlay: Boolean) {
-    if (view is SurfaceView) {
-        view.setZOrderMediaOverlay(mediaOverlay)
-        view.setZOrderOnTop(false)
-    } else if (view is ViewGroup) {
-        for (i in 0 until view.childCount) {
-            applySurfaceOverlayMode(view.getChildAt(i), mediaOverlay)
-        }
+    // Only adjust the video SurfaceView; never touch LibVLC's surface_subtitles which must stay
+    // above surface_video (setZOrderMediaOverlay(true)) so subtitles aren't obscured behind video.
+    val videoSurface = view.findViewById<View>(org.videolan.R.id.surface_video) as? SurfaceView
+    if (videoSurface != null) {
+        videoSurface.setZOrderMediaOverlay(mediaOverlay)
+        videoSurface.setZOrderOnTop(false)
     }
 }
 
@@ -2631,12 +2665,13 @@ private enum class BarVerdict {
  * Fast (<1ms) Stage 2 pixel analysis on a 160x90 frame to detect burned-in black bars
  * (letterboxed, pillarboxed, or windowboxed) while ignoring dark/fade-in scenes.
  */
-private fun analyzeFrameBlackBars(bitmap: Bitmap): BarVerdict {
+private fun analyzeFrameBlackBars(bitmap: Bitmap, reusableBuffer: IntArray? = null): BarVerdict {
     val w = bitmap.width
     val h = bitmap.height
     if (w < 32 || h < 32) return BarVerdict.TOO_DARK
 
-    val pixels = IntArray(w * h)
+    val needed = w * h
+    val pixels = if (reusableBuffer != null && reusableBuffer.size >= needed) reusableBuffer else IntArray(needed)
     bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
 
     fun luma(px: Int): Int {

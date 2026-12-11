@@ -10,6 +10,7 @@ class DirectoryLruCache(private val maxEntries: Int = 64) {
 
     data class CachedDirectory(
         val items: List<NetworkFileItem>,
+        val subtitles: List<NetworkFileItem> = items.filter { it.isSubtitle },
         val timestampMs: Long = System.currentTimeMillis()
     )
 
@@ -24,12 +25,24 @@ class DirectoryLruCache(private val maxEntries: Int = 64) {
 
     @Synchronized
     fun put(key: String, items: List<NetworkFileItem>) {
-        map[key] = CachedDirectory(items = items, timestampMs = System.currentTimeMillis())
+        map[key] = CachedDirectory(
+            items = items,
+            subtitles = items.filter { it.isSubtitle },
+            timestampMs = System.currentTimeMillis()
+        )
     }
 
     @Synchronized
     fun invalidate(key: String) {
         map.remove(key)
+    }
+
+    @Synchronized
+    fun invalidateWhere(predicate: (String) -> Boolean) {
+        val it = map.keys.iterator()
+        while (it.hasNext()) {
+            if (predicate(it.next())) it.remove()
+        }
     }
 
     @Synchronized

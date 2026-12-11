@@ -16,22 +16,39 @@ private const val NB_TAG = "AVP_NETBIOS"
  */
 object NetBiosResolver {
 
-    private val ipCache = ConcurrentHashMap<String, String>()
+    private data class CachedIp(val ip: String, val cachedAtMs: Long)
+
+    private const val CACHE_TTL_MS = 5L * 60L * 1000L
+    private val ipCache = ConcurrentHashMap<String, CachedIp>()
     private val ipv4Regex = Regex("""^\d{1,3}(\.\d{1,3}){3}$""")
+
+    fun invalidate(host: String) {
+        val clean = host.trim().removePrefix("smb://").trimEnd('/')
+        if (clean.isNotBlank()) {
+            ipCache.remove(clean.uppercase(Locale.US))
+        }
+    }
 
     fun resolveHost(host: String): String {
         val clean = host.trim().removePrefix("smb://").trimEnd('/')
         if (clean.isBlank() || ipv4Regex.matches(clean)) return clean
 
         val key = clean.uppercase(Locale.US)
-        ipCache[key]?.let { return it }
+        val now = System.currentTimeMillis()
+        ipCache[key]?.let { cached ->
+            if (now - cached.cachedAtMs < CACHE_TTL_MS) {
+                return cached.ip
+            } else {
+                ipCache.remove(key, cached)
+            }
+        }
 
         // 1. Try standard DNS first
         runCatching {
             val addr = InetAddress.getByName(clean)
             val ip = addr.hostAddress
             if (!ip.isNullOrBlank()) {
-                ipCache[key] = ip
+                ipCache[key] = CachedIp(ip, now)
                 return ip
             }
         }
@@ -40,7 +57,7 @@ object NetBiosResolver {
         val resolved = queryNetBios(key)
         if (resolved != null) {
             Log.d(NB_TAG, "Resolved NetBIOS '$clean' -> $resolved")
-            ipCache[key] = resolved
+            ipCache[key] = CachedIp(resolved, now)
             return resolved
         }
 
@@ -59,7 +76,7 @@ object NetBiosResolver {
                 val buf = ByteArray(512)
                 val resp = DatagramPacket(buf, buf.size)
                 socket.receive(resp)
-                parseIpFromResponse(buf, resp.length) ?: resp.address?.hostAddress
+                parseIpFromResponse(buf, resp.length, resp.address?.hostAddress)
             }
         }.onFailure {
             Log.d(NB_TAG, "NetBIOS query for '$netBiosName' did not resolve: ${it.message}")
@@ -98,15 +115,33 @@ object NetBiosResolver {
         return packet
     }
 
-    private fun parseIpFromResponse(buf: ByteArray, length: Int): String? {
-        // Positive Name Query Response ends with [NB_FLAGS(2 bytes)][IP(4 bytes)]
+    private fun parseIpFromResponse(buf: ByteArray, length: Int, senderIp: String?): String? {
+        // RFC 1002 Positive Name Query Response: 12-byte header + 34-byte name + 10-byte RR header + N*6-byte RDATA
         if (length < 62) return null
-        val ipOffset = length - 4
-        val b0 = buf[ipOffset].toInt() and 0xFF
-        val b1 = buf[ipOffset + 1].toInt() and 0xFF
-        val b2 = buf[ipOffset + 2].toInt() and 0xFF
-        val b3 = buf[ipOffset + 3].toInt() and 0xFF
-        if (b0 == 0 && b1 == 0 && b2 == 0 && b3 == 0) return null
-        return "$b0.$b1.$b2.$b3"
+        // Validate Transaction ID (0x1337), Response bit (0x80), RCODE == 0, ANCOUNT >= 1
+        if (buf[0] != 0x13.toByte() || buf[1] != 0x37.toByte()) return null
+        val isResponse = (buf[2].toInt() and 0x80) != 0
+        val rcode = buf[3].toInt() and 0x0F
+        val anCount = ((buf[6].toInt() and 0xFF) shl 8) or (buf[7].toInt() and 0xFF)
+        if (!isResponse || rcode != 0 || anCount < 1) return null
+
+        // Standard NB answer RDATA starts at offset 56: repeated [NB_FLAGS(2)][IP(4)]
+        val rdataLen = ((buf[54].toInt() and 0xFF) shl 8) or (buf[55].toInt() and 0xFF)
+        val end = minOf(length, 56 + rdataLen)
+        var firstValid: String? = null
+        var offset = 56
+        while (offset + 6 <= end) {
+            val b0 = buf[offset + 2].toInt() and 0xFF
+            val b1 = buf[offset + 3].toInt() and 0xFF
+            val b2 = buf[offset + 4].toInt() and 0xFF
+            val b3 = buf[offset + 5].toInt() and 0xFF
+            if (b0 != 0 || b1 != 0 || b2 != 0 || b3 != 0) {
+                val candidate = "$b0.$b1.$b2.$b3"
+                if (candidate == senderIp) return candidate
+                if (firstValid == null) firstValid = candidate
+            }
+            offset += 6
+        }
+        return firstValid
     }
 }

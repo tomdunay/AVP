@@ -148,7 +148,7 @@ fun NetworkScreen(
         }
 
         if (servers.isEmpty()) {
-            item {
+            item(key = "no_saved_servers", contentType = "empty") {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -164,7 +164,7 @@ fun NetworkScreen(
                 }
             }
         } else {
-            items(servers, key = { "srv_${it.id}" }) { server ->
+            items(servers, key = { "srv_${it.id}" }, contentType = { "saved_server" }) { server ->
                 SavedServerRow(
                     server = server,
                     onOpen = { onOpenServer(server) },
@@ -178,7 +178,7 @@ fun NetworkScreen(
         }
 
         // --- Discovered LAN Devices ---
-        item {
+        item(key = "lan_header", contentType = "section_header") {
             Spacer(Modifier.height(12.dp))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -201,7 +201,7 @@ fun NetworkScreen(
         }
 
         if (discoveredDevices.isEmpty()) {
-            item {
+            item(key = "no_lan_devices", contentType = "empty") {
                 Text(
                     text = if (isScanning) str(R.string.searching_lan)
                     else str(R.string.no_local_servers),
@@ -211,7 +211,7 @@ fun NetworkScreen(
                 )
             }
         } else {
-            items(discoveredDevices, key = { "lan_${it.protocol}_${it.uri}" }) { dev ->
+            items(discoveredDevices, key = { "lan_${it.protocol}_${it.uri}" }, contentType = { "discovered_device" }) { dev ->
                 DiscoveredDeviceRow(
                     device = dev,
                     onBrowseNow = { onOpenDiscoveredDevice(dev) },
@@ -385,11 +385,13 @@ private fun DiscoveredDeviceRow(
                 )
             }
         }
-        SmallIconBtn(
-            icon = Icons.Rounded.Edit,
-            contentDescription = str(R.string.save_with_credentials),
-            onClick = onSaveWithCreds
-        )
+        if (device.protocol != NetworkProtocol.UPNP) {
+            SmallIconBtn(
+                icon = Icons.Rounded.Edit,
+                contentDescription = str(R.string.save_with_credentials),
+                onClick = onSaveWithCreds
+            )
+        }
     }
 }
 
@@ -468,17 +470,20 @@ private fun AddEditServerDialog(
 
     val scope = rememberCoroutineScope()
 
-    fun buildCandidate(): NetworkServer = NetworkServer(
-        id = initial?.id ?: 0L,
-        name = name.ifBlank { host.ifBlank { str(R.string.my_server) } },
-        protocol = protocol,
-        host = host.trim(),
-        port = port.toIntOrNull() ?: protocol.defaultPort,
-        shareName = if (protocol == NetworkProtocol.SMB) shareName.trim() else "",
-        username = username.trim(),
-        password = password,
-        domain = domain.trim()
-    )
+    fun buildCandidate(): NetworkServer {
+        val parsedPort = port.toIntOrNull()?.takeIf { it in 1..65535 } ?: protocol.defaultPort
+        return NetworkServer(
+            id = initial?.id ?: 0L,
+            name = name.ifBlank { host.ifBlank { str(R.string.my_server) } },
+            protocol = protocol,
+            host = host.trim(),
+            port = parsedPort,
+            shareName = if (protocol == NetworkProtocol.SMB) shareName.trim() else "",
+            username = username.trim(),
+            password = password,
+            domain = domain.trim()
+        )
+    }
 
     Dialog(onDismissRequest = onDismiss) {
         Column(
@@ -552,7 +557,7 @@ private fun AddEditServerDialog(
                 )
                 OutlinedTextField(
                     value = port,
-                    onValueChange = { port = it.filter { ch -> ch.isDigit() } },
+                    onValueChange = { port = it.filter { ch -> ch.isDigit() }.take(5) },
                     label = { Text(str(R.string.field_port)) },
                     singleLine = true,
                     colors = fieldColors,

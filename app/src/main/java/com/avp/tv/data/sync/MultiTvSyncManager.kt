@@ -2,7 +2,9 @@ package com.avp.tv.data.sync
 
 import com.avp.tv.i18n.str
 import com.avp.tv.R
+import android.net.Uri
 import android.util.Log
+import androidx.room.withTransaction
 import com.avp.tv.data.db.AvpDatabase
 import com.avp.tv.data.db.FavoriteEntity
 import com.avp.tv.data.db.WatchHistoryEntity
@@ -11,6 +13,7 @@ import com.avp.tv.data.model.NetworkServer
 import com.avp.tv.data.network.SmbBrowser
 import com.avp.tv.data.prefs.AppSettings
 import com.avp.tv.data.prefs.SettingsRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
@@ -112,9 +115,52 @@ class MultiTvSyncManager(
         } ?: smbServers.first()
     }
 
+    /**
+     * Remaps a remote TV's auto-increment serverId to this TV's matching local server by
+     * protocol + host (+ shareName when present), so synced items never point at the wrong server.
+     */
+    private fun remapLocalServerId(
+        uriString: String,
+        remoteServerId: Long,
+        localServers: List<NetworkServer>
+    ): Long {
+        if (remoteServerId <= 0L) return remoteServerId
+        val parsed = runCatching { Uri.parse(uriString) }.getOrNull() ?: return -1L
+        val scheme = parsed.scheme?.lowercase() ?: return -1L
+        val host = parsed.host?.lowercase() ?: return -1L
+        val proto = when (scheme) {
+            "smb" -> NetworkProtocol.SMB
+            "ftp" -> NetworkProtocol.FTP
+            "sftp" -> NetworkProtocol.SFTP
+            "upnp" -> NetworkProtocol.UPNP
+            "http", "https" -> NetworkProtocol.HTTP
+            else -> return 0L
+        }
+        val firstSeg = parsed.path?.trim('/')?.substringBefore('/')?.lowercase().orEmpty()
+        val hostMatches = localServers.filter { srv ->
+            val protoMatches = if (proto == NetworkProtocol.HTTP) {
+                srv.protocol == NetworkProtocol.HTTP || srv.protocol == NetworkProtocol.WEBDAV
+            } else {
+                srv.protocol == proto
+            }
+            val srvHost = srv.host.trim()
+                .replace(SCHEME_REGEX, "")
+                .trimEnd('/')
+                .lowercase()
+            protoMatches && srvHost == host
+        }
+        if (hostMatches.isEmpty()) return -1L
+        if (firstSeg.isNotBlank()) {
+            hostMatches.firstOrNull {
+                it.shareName.trim('/', '\\').substringBefore('/').lowercase() == firstSeg
+            }?.let { return it.id }
+        }
+        return hostMatches.first().id
+    }
+
     suspend fun syncNow(settings: AppSettings): Result<SyncSummary> = syncMutex.withLock {
         withContext(Dispatchers.IO) {
-            runCatching {
+            try {
                 val server = resolveSyncServer(settings)
                     ?: error(str(R.string.sync_no_smb_server))
 
@@ -124,13 +170,17 @@ class MultiTvSyncManager(
                 // 1. Read remote avp_sync.json (null if first time). A damaged file (e.g. from an
                 // interrupted write by an older app version) is replaced instead of failing every sync.
                 val remoteJson = smbBrowser.readTextFile(server, relativeFilePath).getOrThrow()
+                var remoteNeedsWrite = remoteJson.isNullOrBlank()
                 val remote = if (remoteJson.isNullOrBlank()) {
                     SyncPayload()
                 } else {
                     try {
-                        parsePayload(remoteJson)
+                        parsePayload(remoteJson).also {
+                            if (it.version != PAYLOAD_VERSION) remoteNeedsWrite = true
+                        }
                     } catch (e: JSONException) {
                         Log.w(SYNC_TAG, "Remote $relativeFilePath is not valid JSON, rebuilding it: ${e.message}")
+                        remoteNeedsWrite = true
                         SyncPayload()
                     }
                 }
@@ -139,6 +189,7 @@ class MultiTvSyncManager(
                 val freshSettings = settingsRepo.settingsFlow.first()
                 val localWatch = db.watchHistoryDao().getAll()
                 val localFavs = db.favoriteDao().getAll()
+                val localServers = db.serverDao().getAll().map { it.toModel() }
                 val journalSnapshot = journal.snapshot()
 
                 val local = SyncPayload(
@@ -160,74 +211,163 @@ class MultiTvSyncManager(
                 // 3. Merge local + remote
                 val merged = mergePayloads(local, remote)
 
-                // 4. Write merged JSON back to SMB share
-                val serialized = serializePayload(merged)
-                smbBrowser.writeTextFile(server, relativeFilePath, serialized).getOrThrow()
-
-                // 5. Apply merged state to local DB & DataStore
-                val mergedWatchUris = merged.watchHistory.map { it.uri }.toSet()
-                for (localEntry in localWatch) {
-                    if (localEntry.uri !in mergedWatchUris) {
-                        db.watchHistoryDao().deleteByUri(localEntry.uri)
-                    }
-                }
-                for (entry in merged.watchHistory) {
-                    db.watchHistoryDao().upsert(entry)
+                // 4. Write merged JSON back to SMB share ONLY if remote was missing/corrupt or changed
+                if (remoteNeedsWrite || hasMeaningfulDiff(remote, merged)) {
+                    val serialized = serializePayload(merged)
+                    smbBrowser.writeTextFile(server, relativeFilePath, serialized).getOrThrow()
                 }
 
-                val existingLocalFavsByUri = localFavs.associateBy { it.fullUri }
-                val mergedFavUris = merged.favorites.map { it.fullUri }.toSet()
+                // 5. Apply merged state atomically to local DB & DataStore, re-merging against
+                // any local edits that happened while writeTextFile was in flight.
+                val liveJournal = journal.snapshot()
+                val finalMerged = db.withTransaction {
+                    val liveWatch = db.watchHistoryDao().getAll()
+                    val liveFavs = db.favoriteDao().getAll()
+                    val liveLocal = SyncPayload(
+                        updatedAtMs = System.currentTimeMillis(),
+                        watchHistory = liveWatch,
+                        deletedWatchHistory = liveJournal.deletedWatchHistory,
+                        favorites = liveFavs,
+                        deletedFavorites = liveJournal.deletedFavorites,
+                        pinnedIptvCountries = freshSettings.pinnedIptvCountries,
+                        pinnedIptvChannels = freshSettings.pinnedIptvChannels,
+                        hiddenIptvChannels = freshSettings.hiddenIptvChannels,
+                        customIptvUrls = freshSettings.customIptvUrls,
+                        setOps = liveJournal.setOps,
+                        passwordProtectEnabled = freshSettings.passwordProtectEnabled,
+                        appPassword = freshSettings.appPassword,
+                        passwordUpdatedAtMs = freshSettings.passwordUpdatedAtMs
+                    )
+                    val reconciled = mergePayloads(liveLocal, merged)
 
-                // Remove favorites deleted on another TV
-                for (localFav in localFavs) {
-                    if (localFav.fullUri !in mergedFavUris) {
-                        db.favoriteDao().deleteByUri(localFav.fullUri)
-                    }
-                }
-                // Insert favorites added on another TV, and apply renames/reorders made on another TV
-                for (fav in merged.favorites) {
-                    val localFav = existingLocalFavsByUri[fav.fullUri]
-                    if (localFav == null) {
-                        db.favoriteDao().insert(fav.copy(id = 0))
-                    } else {
-                        // Server ids are assigned per TV, so keep this TV's own id and serverId
-                        val updated = fav.copy(id = localFav.id, serverId = localFav.serverId)
-                        if (updated != localFav) {
-                            db.favoriteDao().update(updated)
+                    val existingLiveWatchByUri = liveWatch.associateBy { it.uri }
+                    val reconciledWatchUris = reconciled.watchHistory.map { it.uri }.toSet()
+                    val existingLiveFavsByUri = liveFavs.associateBy { it.fullUri }
+                    val reconciledFavUris = reconciled.favorites.map { it.fullUri }.toSet()
+
+                    for (localEntry in liveWatch) {
+                        if (localEntry.uri !in reconciledWatchUris) {
+                            db.watchHistoryDao().deleteByUri(localEntry.uri)
                         }
                     }
+                    for (entry in reconciled.watchHistory) {
+                        val localEntry = existingLiveWatchByUri[entry.uri]
+                        val resolvedServerId = localEntry?.serverId
+                            ?: remapLocalServerId(entry.uri, entry.serverId, localServers)
+                        val updated = entry.copy(serverId = resolvedServerId)
+                        if (updated != localEntry) {
+                            db.watchHistoryDao().upsert(updated)
+                        }
+                    }
+
+                    // Remove favorites deleted on another TV
+                    for (localFav in liveFavs) {
+                        if (localFav.fullUri !in reconciledFavUris) {
+                            db.favoriteDao().deleteByUri(localFav.fullUri)
+                        }
+                    }
+                    // Insert favorites added on another TV, and apply renames/reorders made on another TV
+                    for (fav in reconciled.favorites) {
+                        val localFav = existingLiveFavsByUri[fav.fullUri]
+                        if (localFav == null) {
+                            val resolvedServerId = remapLocalServerId(fav.fullUri, fav.serverId, localServers)
+                            db.favoriteDao().insert(fav.copy(id = 0, serverId = resolvedServerId))
+                        } else {
+                            // Server ids are assigned per TV, so keep this TV's own id and serverId
+                            val updated = fav.copy(id = localFav.id, serverId = localFav.serverId)
+                            if (updated != localFav) {
+                                db.favoriteDao().update(updated)
+                            }
+                        }
+                    }
+                    reconciled
                 }
 
-                settingsRepo.applySyncedSets(
-                    pinnedCountries = merged.pinnedIptvCountries,
-                    pinnedChannels = merged.pinnedIptvChannels,
-                    hiddenChannels = merged.hiddenIptvChannels,
-                    customIptvUrls = merged.customIptvUrls
+                // Re-merge DataStore sets & password against latest settings so in-flight edits aren't lost
+                val liveSettings = settingsRepo.settingsFlow.first()
+                val liveSetsLocal = SyncPayload(
+                    pinnedIptvCountries = liveSettings.pinnedIptvCountries,
+                    pinnedIptvChannels = liveSettings.pinnedIptvChannels,
+                    hiddenIptvChannels = liveSettings.hiddenIptvChannels,
+                    customIptvUrls = liveSettings.customIptvUrls,
+                    setOps = journal.snapshot().setOps,
+                    passwordProtectEnabled = liveSettings.passwordProtectEnabled,
+                    appPassword = liveSettings.appPassword,
+                    passwordUpdatedAtMs = liveSettings.passwordUpdatedAtMs
                 )
-                if (merged.passwordUpdatedAtMs > 0L) {
+                val finalSettings = mergePayloads(liveSetsLocal, merged)
+
+                if (finalSettings.pinnedIptvCountries != liveSettings.pinnedIptvCountries ||
+                    finalSettings.pinnedIptvChannels != liveSettings.pinnedIptvChannels ||
+                    finalSettings.hiddenIptvChannels != liveSettings.hiddenIptvChannels ||
+                    finalSettings.customIptvUrls != liveSettings.customIptvUrls
+                ) {
+                    settingsRepo.applySyncedSets(
+                        pinnedCountries = finalSettings.pinnedIptvCountries,
+                        pinnedChannels = finalSettings.pinnedIptvChannels,
+                        hiddenChannels = finalSettings.hiddenIptvChannels,
+                        customIptvUrls = finalSettings.customIptvUrls
+                    )
+                }
+                if (finalSettings.passwordUpdatedAtMs > 0L && (
+                        finalSettings.passwordProtectEnabled != liveSettings.passwordProtectEnabled ||
+                            finalSettings.appPassword != liveSettings.appPassword ||
+                            finalSettings.passwordUpdatedAtMs != liveSettings.passwordUpdatedAtMs
+                        )
+                ) {
                     settingsRepo.applySyncedPassword(
-                        enabled = merged.passwordProtectEnabled,
-                        password = merged.appPassword,
-                        updatedAtMs = merged.passwordUpdatedAtMs
+                        enabled = finalSettings.passwordProtectEnabled,
+                        password = finalSettings.appPassword,
+                        updatedAtMs = finalSettings.passwordUpdatedAtMs
                     )
                 }
                 settingsRepo.setLastSyncMs(System.currentTimeMillis())
 
                 Log.d(
                     SYNC_TAG,
-                    "Synced with ${server.name}/$relativeFilePath: ${merged.watchHistory.size} history, ${merged.favorites.size} favs"
+                    "Synced with ${server.name}/$relativeFilePath: ${finalMerged.watchHistory.size} history, ${finalMerged.favorites.size} favs"
                 )
-                SyncSummary(
-                    watchHistoryCount = merged.watchHistory.size,
-                    favoritesCount = merged.favorites.size,
-                    pinnedCount = merged.pinnedIptvCountries.size + merged.pinnedIptvChannels.size,
-                    serverName = server.name
+                Result.success(
+                    SyncSummary(
+                        watchHistoryCount = finalMerged.watchHistory.size,
+                        favoritesCount = finalMerged.favorites.size,
+                        pinnedCount = finalSettings.pinnedIptvCountries.size + finalSettings.pinnedIptvChannels.size,
+                        serverName = server.name
+                    )
                 )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Result.failure(e)
             }
         }
     }
 
     companion object {
+        private val SCHEME_REGEX = Regex("^(smb|ftp|sftp|http|https|upnp)://", RegexOption.IGNORE_CASE)
+
+        /** Compares two payloads ignoring updatedAtMs, Room auto-ids, and TV-local serverIds. */
+        fun hasMeaningfulDiff(a: SyncPayload, b: SyncPayload): Boolean {
+            if (a.pinnedIptvCountries != b.pinnedIptvCountries ||
+                a.pinnedIptvChannels != b.pinnedIptvChannels ||
+                a.hiddenIptvChannels != b.hiddenIptvChannels ||
+                a.customIptvUrls != b.customIptvUrls ||
+                a.deletedWatchHistory != b.deletedWatchHistory ||
+                a.deletedFavorites != b.deletedFavorites ||
+                a.setOps != b.setOps ||
+                a.passwordProtectEnabled != b.passwordProtectEnabled ||
+                a.appPassword != b.appPassword ||
+                a.passwordUpdatedAtMs != b.passwordUpdatedAtMs
+            ) return true
+            if (a.watchHistory.size != b.watchHistory.size || a.favorites.size != b.favorites.size) return true
+            val normWatchA = a.watchHistory.associate { it.uri to it.copy(serverId = 0L) }
+            val normWatchB = b.watchHistory.associate { it.uri to it.copy(serverId = 0L) }
+            if (normWatchA != normWatchB) return true
+            val normFavA = a.favorites.associate { it.fullUri to it.copy(id = 0L, serverId = 0L) }
+            val normFavB = b.favorites.associate { it.fullUri to it.copy(id = 0L, serverId = 0L) }
+            return normFavA != normFavB
+        }
+
         fun mergePayloads(local: SyncPayload, remote: SyncPayload): SyncPayload {
             // Merge watch history: keep newest lastPlayedMs per URI
             // Merge tombstones for deleted watch history (keep newest deletion timestamp, prune >30 days old)
@@ -256,7 +396,8 @@ class MultiTvSyncManager(
                     if (existing == null ||
                         item.lastPlayedMs > existing.lastPlayedMs ||
                         (item.lastPlayedMs == existing.lastPlayedMs &&
-                            (item.completed && !existing.completed || item.positionMs > existing.positionMs))
+                            ((item.completed && !existing.completed) ||
+                                (item.completed == existing.completed && item.positionMs > existing.positionMs)))
                     ) {
                         watchMap[item.uri] = item
                     }

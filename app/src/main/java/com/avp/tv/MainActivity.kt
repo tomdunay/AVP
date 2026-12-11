@@ -82,6 +82,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
@@ -158,6 +159,9 @@ private fun AvpRootApp(viewModel: MainViewModel) {
     val isIptvCountryOpen by remember(viewModel) {
         viewModel.iptvState.map { it.selectedCountry != null }.distinctUntilChanged()
     }.collectAsState(initial = false)
+    val iptvSource by remember(viewModel) {
+        viewModel.iptvState.map { it.source }.distinctUntilChanged()
+    }.collectAsState(initial = IptvSource.COUNTRIES)
 
     val isNavRailHidden = settings.navRailHidden
     var isNavRailPeeking by remember { mutableStateOf(false) }
@@ -218,6 +222,9 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                     }
                 }
                 if (native.action == KeyEvent.ACTION_DOWN && native.repeatCount == 0) {
+                    val lockedNow = settingsLoaded && settings.passwordProtectEnabled &&
+                        settings.appPassword.isNotBlank() && !isAppUnlocked
+                    if (lockedNow) return@onPreviewKeyEvent false
                     if (isPipMode && playbackSession != null && native.keyCode == KeyEvent.KEYCODE_MENU) {
                         viewModel.exitPipMode()
                         return@onPreviewKeyEvent true
@@ -236,13 +243,10 @@ private fun AvpRootApp(viewModel: MainViewModel) {
     ) {
         if (!settingsLoaded) {
             // Brief blank obsidian backdrop while DataStore loads lock state (<15ms)
-        } else if (settings.passwordProtectEnabled && settings.appPassword.isNotBlank() && !isAppUnlocked) {
-            PasswordLockScreen(
-                onUnlockAttempt = viewModel::tryUnlockApp
-            )
         } else {
+            val isLocked = settings.passwordProtectEnabled && settings.appPassword.isNotBlank() && !isAppUnlocked
             val activeSession = playbackSession
-            val showMainApp = activeSession == null || isPipMode
+            val showMainApp = !isLocked && (activeSession == null || isPipMode)
 
             LaunchedEffect(isNavRailHidden) {
                 if (!isNavRailHidden) {
@@ -291,7 +295,7 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                                 },
                                 onExpandPip = viewModel::exitPipMode,
                                 onClosePip = viewModel::closePlayer,
-                                iptvSource = viewModel.iptvState.collectAsState().value.source,
+                                iptvSource = iptvSource,
                                 onSelectIptvSource = { src ->
                                     viewModel.selectIptvSource(src)
                                     viewModel.selectSection(NavSection.IPTV)
@@ -339,28 +343,30 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                             animationSpec = tween(durationMillis = 120),
                             label = "paneTransition"
                         ) { pane ->
-                            if (pane == "BROWSER" && isBrowserOpen) {
-                                val browserState by viewModel.browserState.collectAsState()
-                                val favoriteUris by viewModel.favoriteUris.collectAsState()
-                                val watchHistoryMap by viewModel.watchHistoryMap.collectAsState()
-                                FileBrowserScreen(
-                                    state = browserState,
-                                    favoriteUris = favoriteUris,
-                                    watchHistoryMap = watchHistoryMap,
-                                    showAlphabetOverlay = settings.showAlphabetOverlay,
-                                    onNavigateUp = { viewModel.navigateUp() },
-                                    onNavigateToBreadcrumb = viewModel::navigateToBreadcrumb,
-                                    onOpenDirectory = viewModel::openDirectory,
-                                    onPlayVideo = viewModel::playVideoFromBrowser,
-                                    onTogglePinCurrentFolder = viewModel::togglePinCurrentFolder,
-                                    onToggleFavoriteItem = viewModel::toggleFavoriteItem,
-                                    onMarkWatched = viewModel::markItemWatched,
-                                    onDeleteItem = viewModel::deleteNetworkItem,
-                                    onCycleSortOrder = viewModel::cycleSortOrder,
-                                    onToggleViewMode = viewModel::toggleViewMode,
-                                    onRefresh = viewModel::refreshCurrentDirectory,
-                                    onSearchQueryChange = viewModel::updateSearchQuery
-                                )
+                            if (pane == "BROWSER") {
+                                if (isBrowserOpen) {
+                                    val browserState by viewModel.browserState.collectAsState()
+                                    val favoriteUris by viewModel.favoriteUris.collectAsState()
+                                    val watchHistoryMap by viewModel.watchHistoryMap.collectAsState()
+                                    FileBrowserScreen(
+                                        state = browserState,
+                                        favoriteUris = favoriteUris,
+                                        watchHistoryMap = watchHistoryMap,
+                                        showAlphabetOverlay = settings.showAlphabetOverlay,
+                                        onNavigateUp = { viewModel.navigateUp() },
+                                        onNavigateToBreadcrumb = viewModel::navigateToBreadcrumb,
+                                        onOpenDirectory = viewModel::openDirectory,
+                                        onPlayVideo = viewModel::playVideoFromBrowser,
+                                        onTogglePinCurrentFolder = viewModel::togglePinCurrentFolder,
+                                        onToggleFavoriteItem = viewModel::toggleFavoriteItem,
+                                        onMarkWatched = viewModel::markItemWatched,
+                                        onDeleteItem = viewModel::deleteNetworkItem,
+                                        onCycleSortOrder = viewModel::cycleSortOrder,
+                                        onToggleViewMode = viewModel::toggleViewMode,
+                                        onRefresh = viewModel::refreshCurrentDirectory,
+                                        onSearchQueryChange = viewModel::updateSearchQuery
+                                    )
+                                }
                             } else {
                                 val targetSection = NavSection.entries.firstOrNull { it.name == pane } ?: selectedSection
                                 when (targetSection) {
@@ -534,7 +540,7 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                                 .focusGroup()
                                 .focusProperties {
                                     @Suppress("DEPRECATION")
-                                    exit = { FocusRequester.Cancel }
+                                    exit = { if (isNavRailPeeking) FocusRequester.Cancel else FocusRequester.Default }
                                 }
                         ) {
                             AvpNavRail(
@@ -551,7 +557,7 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                                     viewModel.exitPipMode()
                                 },
                                 onClosePip = viewModel::closePlayer,
-                                iptvSource = viewModel.iptvState.collectAsState().value.source,
+                                iptvSource = iptvSource,
                                 onSelectIptvSource = { src ->
                                     dismissPeekRail()
                                     viewModel.selectIptvSource(src)
@@ -570,6 +576,14 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                             )
                         }
                     }
+                }
+            }
+
+            LaunchedEffect(isPipMode, activeSession != null) {
+                if (!isPipMode || activeSession == null) {
+                    pipDragX = 0f
+                    pipDragY = 0f
+                    isDraggingPip = false
                 }
             }
 
@@ -594,7 +608,7 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                 val targetX = (cornerX + pipDragX).coerceIn(0f, (rootW - pipW).coerceAtLeast(0f))
                 val targetY = (cornerY + pipDragY).coerceIn(0f, (rootH - pipH).coerceAtLeast(0f))
 
-                val animatedPipX by animateFloatAsState(
+                val animatedPipXState = animateFloatAsState(
                     targetValue = targetX,
                     animationSpec = spring(
                         dampingRatio = Spring.DampingRatioNoBouncy,
@@ -602,7 +616,7 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                     ),
                     label = "pipX"
                 )
-                val animatedPipY by animateFloatAsState(
+                val animatedPipYState = animateFloatAsState(
                     targetValue = targetY,
                     animationSpec = spring(
                         dampingRatio = Spring.DampingRatioNoBouncy,
@@ -610,8 +624,6 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                     ),
                     label = "pipY"
                 )
-                val displayPipX = if (isDraggingPip) targetX else animatedPipX
-                val displayPipY = if (isDraggingPip) targetY else animatedPipY
 
                 PlayerScreen(
                     session = activeSession,
@@ -621,8 +633,10 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                     onExitPip = viewModel::exitPipMode,
                     onPipDrag = { dx, dy ->
                         isDraggingPip = true
-                        pipDragX += dx
-                        pipDragY += dy
+                        val maxX = (rootW - pipW).coerceAtLeast(0f) - cornerX
+                        val maxY = (rootH - pipH).coerceAtLeast(0f) - cornerY
+                        pipDragX = (pipDragX + dx).coerceIn(-cornerX, maxX)
+                        pipDragY = (pipDragY + dy).coerceIn(-cornerY, maxY)
                     },
                     onPipDragEnd = { totalDx, totalDy ->
                         val dropCenterX = (cornerX + pipDragX) + (pipW / 2f)
@@ -652,16 +666,27 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                     onPlayPrevious = viewModel::playPreviousInPlaylist,
                     onJumpToLastChannel = viewModel::jumpToLastChannel,
                     onReportDeadIptvChannel = viewModel::reportDeadIptvChannel,
+                    isLocked = isLocked,
                     onExit = viewModel::closePlayer,
                     modifier = if (isPipMode) {
                         Modifier
                             .align(Alignment.TopStart)
-                            .offset { IntOffset(displayPipX.roundToInt(), displayPipY.roundToInt()) }
+                            .offset {
+                                val x = if (isDraggingPip) targetX else animatedPipXState.value
+                                val y = if (isDraggingPip) targetY else animatedPipYState.value
+                                IntOffset(x.roundToInt(), y.roundToInt())
+                            }
                             .width(320.dp)
                             .height(206.dp)
                     } else {
                         Modifier.fillMaxSize()
                     }
+                )
+            }
+
+            if (isLocked) {
+                PasswordLockScreen(
+                    onUnlockAttempt = viewModel::tryUnlockApp
                 )
             }
         }
@@ -709,23 +734,39 @@ private fun AvpToastOverlay(
     }
 }
 
-@OptIn(ExperimentalTvMaterial3Api::class)
+@OptIn(ExperimentalTvMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
 private fun PasswordLockScreen(
     onUnlockAttempt: (String) -> Boolean
 ) {
     var password by remember { mutableStateOf("") }
     var showError by remember { mutableStateOf(false) }
+    val passwordFocus = remember { FocusRequester() }
 
-    var pipCorner by remember { mutableStateOf(PipCorner.BOTTOM_END) }
-    var pipDragX by remember { mutableFloatStateOf(0f) }
-    var pipDragY by remember { mutableFloatStateOf(0f) }
-    var isDraggingPip by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(50)
+        runCatching { passwordFocus.requestFocus() }
+    }
+
+    // Consume Back presses while locked so they cannot interact with any underlying PlayerScreen
+    BackHandler(enabled = true) {}
 
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(AvpColors.AmbientBackdrop),
+            .background(AvpColors.AmbientBackdrop)
+            .focusGroup()
+            .focusProperties {
+                @Suppress("DEPRECATION")
+                exit = { FocusRequester.Cancel }
+            }
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent().changes.forEach { it.consume() }
+                    }
+                }
+            },
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -782,7 +823,9 @@ private fun PasswordLockScreen(
                     unfocusedLabelColor = AvpColors.TextSecondary,
                     cursorColor = AvpColors.Primary
                 ),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(passwordFocus)
             )
 
             if (showError) {
@@ -835,7 +878,7 @@ private fun AvpNavRail(
     var railHasFocus by remember { mutableStateOf(false) }
     // IPTV is a drop-down: Countries plus one entry per FAST service
     var iptvExpanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(selected == NavSection.IPTV) }
-    val railAlpha by animateFloatAsState(
+    val railAlphaState = animateFloatAsState(
         targetValue = if (railHasFocus) 1f else 0.84f,
         animationSpec = tween(160),
         label = "railAlpha"
@@ -847,7 +890,7 @@ private fun AvpNavRail(
             .fillMaxHeight()
             .background(AvpColors.SurfaceGlass)
             .onFocusChanged { railHasFocus = it.hasFocus }
-            .alpha(railAlpha)
+            .graphicsLayer { alpha = railAlphaState.value }
             .padding(horizontal = 14.dp, vertical = 22.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {

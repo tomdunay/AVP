@@ -2,9 +2,11 @@ package com.avp.tv.data.prefs
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -20,9 +22,14 @@ import com.avp.tv.data.model.SharpeningLevel
 import com.avp.tv.data.model.SortOrder
 import com.avp.tv.data.model.ViewMode
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import java.io.IOException
 
-private val Context.avpDataStore: DataStore<Preferences> by preferencesDataStore(name = "avp_settings")
+private val Context.avpDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "avp_settings",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
+)
 
 @Immutable
 data class AppSettings(
@@ -114,7 +121,11 @@ class SettingsRepository(private val context: Context) {
         val NAV_RAIL_HIDDEN = booleanPreferencesKey("ui_nav_rail_hidden")
     }
 
-    val settingsFlow: Flow<AppSettings> = context.avpDataStore.data.map { prefs ->
+    val settingsFlow: Flow<AppSettings> = context.avpDataStore.data
+        .catch { err ->
+            if (err is IOException) emit(emptyPreferences()) else throw err
+        }
+        .map { prefs ->
         AppSettings(
             hwDecodingMode = HwDecodingMode.fromName(prefs[Keys.HW_DECODING] ?: HwDecodingMode.AUTO.name),
             networkCacheMs = prefs[Keys.NETWORK_CACHE_MS] ?: 1500,

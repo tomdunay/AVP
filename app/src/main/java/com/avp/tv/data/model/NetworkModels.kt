@@ -178,8 +178,12 @@ data class NetworkFileItem(
             return if (ch in 'A'..'Z') ch else '#'
         }
 
-    val qualityBadges: List<String> = if (isDirectory) emptyList() else FileFormatUtils.extractQualityBadges(name)
-    val formattedSize: String = FileFormatUtils.formatFileSize(sizeBytes)
+    val qualityBadges: List<String> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        if (isDirectory) emptyList() else FileFormatUtils.extractQualityBadges(name)
+    }
+    val formattedSize: String by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        FileFormatUtils.formatFileSize(sizeBytes)
+    }
     val extensionLabel: String get() = if (isDirectory) str(R.string.badge_folder) else FileFormatUtils.extensionOf(name).uppercase(Locale.US)
 }
 
@@ -241,16 +245,18 @@ object FileFormatUtils {
         return badges
     }
 
+    private val SIZE_UNITS = arrayOf("B", "KB", "MB", "GB", "TB")
+    private val SCHEME_PREFIX_REGEX = Regex("^(smb|ftp|sftp|http|https|upnp)://", RegexOption.IGNORE_CASE)
+
     fun formatFileSize(bytes: Long): String {
         if (bytes <= 0L) return ""
-        val units = arrayOf("B", "KB", "MB", "GB", "TB")
         var value = bytes.toDouble()
         var unitIdx = 0
-        while (value >= 1024.0 && unitIdx < units.lastIndex) {
+        while (value >= 1024.0 && unitIdx < SIZE_UNITS.lastIndex) {
             value /= 1024.0
             unitIdx++
         }
-        return if (unitIdx == 0) "${bytes} B" else String.format(Locale.US, "%.1f %s", value, units[unitIdx])
+        return if (unitIdx == 0) "$bytes B" else String.format(Locale.US, "%.1f %s", value, SIZE_UNITS[unitIdx])
     }
 
     fun formatDuration(ms: Long): String {
@@ -267,7 +273,7 @@ object FileFormatUtils {
     }
 
     /**
-     * Natural alphanumeric comparator so "Episode 2" sorts before "Episode 10".
+     * Zero-allocation natural alphanumeric comparator so "Episode 2" sorts before "Episode 10".
      */
     fun naturalCompare(a: String, b: String): Int {
         var i = 0
@@ -277,19 +283,24 @@ object FileFormatUtils {
         while (i < lenA && j < lenB) {
             val ca = a[i]
             val cb = b[j]
-            if (ca.isDigit() && cb.isDigit()) {
-                val startA = i
-                while (i < lenA && a[i].isDigit()) i++
-                val startB = j
-                while (j < lenB && b[j].isDigit()) j++
+            if (ca in '0'..'9' && cb in '0'..'9') {
+                var nzA = i
+                while (i < lenA && a[i] in '0'..'9') i++
+                while (nzA < i && a[nzA] == '0') nzA++
 
-                val numA = a.substring(startA, i).trimStart('0')
-                val numB = b.substring(startB, j).trimStart('0')
-                if (numA.length != numB.length) {
-                    return numA.length.compareTo(numB.length)
+                var nzB = j
+                while (j < lenB && b[j] in '0'..'9') j++
+                while (nzB < j && b[nzB] == '0') nzB++
+
+                val sigLenA = i - nzA
+                val sigLenB = j - nzB
+                if (sigLenA != sigLenB) {
+                    return sigLenA.compareTo(sigLenB)
                 }
-                val cmp = numA.compareTo(numB)
-                if (cmp != 0) return cmp
+                for (k in 0 until sigLenA) {
+                    val cmp = a[nzA + k].compareTo(b[nzB + k])
+                    if (cmp != 0) return cmp
+                }
             } else {
                 val cmp = ca.lowercaseChar().compareTo(cb.lowercaseChar())
                 if (cmp != 0) return cmp
@@ -317,10 +328,18 @@ object FileFormatUtils {
             return relativePath
         }
 
-        val scheme = server.protocol.scheme
-        val cleanHost = server.host.trim().removePrefix("smb://").removePrefix("ftp://")
-            .removePrefix("sftp://").removePrefix("http://").removePrefix("https://")
+        val rawHost = server.host.trim()
+        val isHttps = (server.protocol == NetworkProtocol.HTTP || server.protocol == NetworkProtocol.WEBDAV) &&
+            (rawHost.startsWith("https://", ignoreCase = true) || server.port == 443)
+        val scheme = if (isHttps) "https" else server.protocol.scheme
+        val strippedHost = rawHost
+            .replace(SCHEME_PREFIX_REGEX, "")
             .trimEnd('/')
+        val cleanHost = if (strippedHost.count { it == ':' } > 1 && !strippedHost.startsWith("[")) {
+            "[$strippedHost]"
+        } else {
+            strippedHost
+        }
 
         val userInfo = if (server.username.isNotBlank()) {
             val userPart = if (server.domain.isNotBlank() && server.protocol == NetworkProtocol.SMB) {
@@ -337,7 +356,8 @@ object FileFormatUtils {
             ""
         }
 
-        val portPart = if (server.port > 0 && server.port != server.protocol.defaultPort) {
+        val defaultPort = if (isHttps) 443 else server.protocol.defaultPort
+        val portPart = if (server.port > 0 && server.port != defaultPort) {
             ":${server.port}"
         } else {
             ""

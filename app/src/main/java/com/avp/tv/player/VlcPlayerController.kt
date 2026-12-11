@@ -75,7 +75,16 @@ object IptvAspectCache {
     private const val AUTO_PREFIX = "auto|"
     private val lock = Any()
     private var loaded = false
-    private val cache = LinkedHashMap<String, AspectScaleMode>()
+    // LRU-capped at 500 channels so channel surfing never grows the JSON file unboundedly;
+    // disk writes are offloaded to a single background thread outside synchronized(lock).
+    private const val MAX_ENTRIES = 500
+    private val cache = object : LinkedHashMap<String, AspectScaleMode>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, AspectScaleMode>?): Boolean =
+            size > MAX_ENTRIES
+    }
+    private val persistExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "avp-aspect-cache").apply { isDaemon = true }
+    }
 
     private fun ensureLoaded(context: Context) {
         if (loaded) return
@@ -142,18 +151,24 @@ object IptvAspectCache {
     }
 
     private fun persistLocked(context: Context) {
+        val snapshot = LinkedHashMap(cache)
+        val appCtx = context.applicationContext
         runCatching {
-            val root = JSONObject()
-            for ((url, mode) in cache) {
-                root.put(url, mode.name)
-            }
-            val dir = context.applicationContext.filesDir
-            val target = File(dir, FILE_NAME)
-            val tmp = File(dir, "$FILE_NAME.tmp")
-            tmp.writeText(root.toString())
-            if (!tmp.renameTo(target)) {
-                target.writeText(root.toString())
-                tmp.delete()
+            persistExecutor.execute {
+                runCatching {
+                    val root = JSONObject()
+                    for ((url, mode) in snapshot) {
+                        root.put(url, mode.name)
+                    }
+                    val dir = appCtx.filesDir
+                    val target = File(dir, FILE_NAME)
+                    val tmp = File(dir, "$FILE_NAME.tmp")
+                    tmp.writeText(root.toString())
+                    if (!tmp.renameTo(target)) {
+                        target.writeText(root.toString())
+                        tmp.delete()
+                    }
+                }
             }
         }
     }
@@ -161,6 +176,7 @@ object IptvAspectCache {
 
 @Immutable
 data class PlayerUiState(
+    val activeMediaUri: String? = null,
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = true,
     val isReconnecting: Boolean = false,
@@ -210,9 +226,16 @@ class VlcPlayerController(
     @Volatile
     private var currentVideoScale: MediaPlayer.ScaleType = AspectScaleMode.BEST_FIT.vlcScale
 
-    private val reaper = Executors.newCachedThreadPool { r ->
+    // Bounded to 4 concurrent teardowns so rapid channel surfing never exhausts hardware MediaCodec slots
+    private val reaper = java.util.concurrent.ThreadPoolExecutor(
+        4,
+        4,
+        30L,
+        java.util.concurrent.TimeUnit.SECONDS,
+        java.util.concurrent.LinkedBlockingQueue()
+    ) { r ->
         Thread(r, "avp-vlc-reaper").apply { isDaemon = true }
-    }
+    }.apply { allowCoreThreadTimeOut(true) }
 
     @Volatile
     private var currentSettings: AppSettings = initialSettings
@@ -261,6 +284,7 @@ class VlcPlayerController(
         isCurrentStreamLive && (currentIsIptv || _uiState.value.durationMs <= 0L)
     private var reconnectAttempts: Int = 0
     private var reconnectRunnable: Runnable? = null
+    private var trackRefreshRunnable: Runnable? = null
     @Volatile
     private var released = false
     /** Live stream stopped because AVP went to the background; restarted at the live edge on return. */
@@ -287,6 +311,33 @@ class VlcPlayerController(
                     runCatching { block() }
                 }
             }
+        }
+    }
+
+    /**
+     * Runs [block] on [vlcExecutor] with [mp] retained via LibVLC's atomic refcount so a concurrent
+     * [retireActivePlayer] on the reaper thread can never free [mp]'s native handle mid-call.
+     * Skips [block] if [mp] has already been replaced by a newer player.
+     */
+    private inline fun runVlcOnPlayer(
+        mp: MediaPlayer = mediaPlayer,
+        crossinline block: (MediaPlayer) -> Unit
+    ) {
+        if (released) return
+        if (!mp.retain()) return
+        val submitted = runCatching {
+            vlcExecutor.execute {
+                try {
+                    if (!released && mp === mediaPlayer) {
+                        runCatching { block(mp) }
+                    }
+                } finally {
+                    runCatching { mp.release() }
+                }
+            }
+        }.isSuccess
+        if (!submitted) {
+            runCatching { mp.release() }
         }
     }
 
@@ -349,11 +400,14 @@ class VlcPlayerController(
 
             MediaPlayer.Event.Buffering -> {
                 val pct = event.buffering
-                _uiState.update {
-                    it.copy(
-                        isBuffering = pct < 99.5f,
-                        bufferingPercent = pct
-                    )
+                val newBuffering = pct < 99.5f
+                val roundedPct = pct.toInt().coerceIn(0, 100).toFloat()
+                _uiState.update { cur ->
+                    if (cur.isBuffering == newBuffering && (!newBuffering || cur.bufferingPercent == roundedPct)) {
+                        cur
+                    } else {
+                        cur.copy(isBuffering = newBuffering, bufferingPercent = roundedPct)
+                    }
                 }
             }
 
@@ -370,25 +424,25 @@ class VlcPlayerController(
                         errorUri = null
                     )
                 }
-                runVlc {
-                    if (playGeneration.get() != gen) return@runVlc
+                runVlcOnPlayer { mp ->
+                    if (playGeneration.get() != gen) return@runVlcOnPlayer
                     if (pendingSeekMs > 0L) {
                         val target = pendingSeekMs
                         pendingSeekMs = 0L
-                        mediaPlayer.setTime(target, true)
+                        mp.setTime(target, true)
                     }
                     val targetRate = _uiState.value.playbackRate
-                    if (kotlin.math.abs(mediaPlayer.rate - targetRate) > 0.01f) {
-                        mediaPlayer.rate = targetRate
+                    if (kotlin.math.abs(mp.rate - targetRate) > 0.01f) {
+                        mp.rate = targetRate
                     }
                     if (vlcVolumePercent != 100) {
-                        mediaPlayer.volume = vlcVolumePercent
+                        mp.volume = vlcVolumePercent
                     }
-                    val len = mediaPlayer.length.coerceAtLeast(0L)
-                    if (len > 0L) {
-                        _uiState.update { it.copy(durationMs = len) }
+                    val len = mp.length.coerceAtLeast(0L)
+                    if (len > 0L && playGeneration.get() == gen) {
+                        _uiState.update { if (playGeneration.get() == gen) it.copy(durationMs = len) else it }
                     }
-                    refreshTracksBlocking()
+                    refreshTracksBlocking(mp, gen)
                 }
             }
 
@@ -405,12 +459,8 @@ class VlcPlayerController(
             }
 
             MediaPlayer.Event.ESAdded, MediaPlayer.Event.ESDeleted, MediaPlayer.Event.ESSelected -> {
-                val gen = playGeneration.get()
-                runVlc {
-                    if (playGeneration.get() == gen) {
-                        refreshTracksBlocking()
-                    }
-                }
+                // Coalesce bursty ES events (5-15 fired back-to-back on stream start) into one JNI query
+                scheduleTrackRefresh(playGeneration.get())
             }
 
             MediaPlayer.Event.EndReached -> {
@@ -473,11 +523,16 @@ class VlcPlayerController(
             attached = false
         }
         if (newSurface) attachedLayout = null
-        mediaPlayer = createPlayer()
+        val fresh = createPlayer()
+        mediaPlayer = fresh
         playerHasInput = false
-        val renderer = synchronized(rendererLock) { activeRenderer }
-        if (renderer != null) {
-            runVlc { runCatching { mediaPlayer.setRenderer(renderer) } }
+        // Read activeRenderer inside vlcExecutor where renderer mutations/releases are serialized,
+        // avoiding a UAF if selectCastDevice() or release() runs before this task executes.
+        runVlcOnPlayer(fresh) { mp ->
+            val renderer = synchronized(rendererLock) { activeRenderer }
+            if (renderer != null) {
+                runCatching { mp.setRenderer(renderer) }
+            }
         }
         if (newSurface) _playerGeneration.update { it + 1 }
         runCatching {
@@ -538,12 +593,12 @@ class VlcPlayerController(
     }
 
     private fun applyAudioEnhancement(enabled: Boolean) {
-        runVlc {
-            applyAudioEnhancementBlocking(enabled)
+        runVlcOnPlayer { mp ->
+            applyAudioEnhancementBlocking(mp, enabled)
         }
     }
 
-    private fun applyAudioEnhancementBlocking(enabled: Boolean) {
+    private fun applyAudioEnhancementBlocking(mp: MediaPlayer, enabled: Boolean) {
         runCatching {
             if (enabled) {
                 val eq = MediaPlayer.Equalizer.create()
@@ -554,11 +609,26 @@ class VlcPlayerController(
                 eq.setAmp(4, 2.5f)  // 1kHz (voice)
                 eq.setAmp(5, 3.0f)  // 3kHz (clarity)
                 eq.setAmp(6, 2.0f)  // 6kHz
-                mediaPlayer.setEqualizer(eq)
+                mp.setEqualizer(eq)
             } else {
-                mediaPlayer.setEqualizer(null)
+                mp.setEqualizer(null)
             }
         }
+    }
+
+    private fun scheduleTrackRefresh(gen: Long) {
+        trackRefreshRunnable?.let { mainHandler.removeCallbacks(it) }
+        val r = Runnable {
+            trackRefreshRunnable = null
+            if (released || playGeneration.get() != gen) return@Runnable
+            runVlcOnPlayer { mp ->
+                if (playGeneration.get() == gen) {
+                    refreshTracksBlocking(mp, gen)
+                }
+            }
+        }
+        trackRefreshRunnable = r
+        mainHandler.postDelayed(r, 70L)
     }
 
     private fun cancelPendingReconnect() {
@@ -596,33 +666,19 @@ class VlcPlayerController(
         isRetry: Boolean = false
     ) {
         if (released) return
-        if (attached && playerHasInput) {
-            // Never set_media() on a player that already has a stream: start this one on a fresh
-            // player + surface, and let the old one close its stream on a reaper thread.
-            retireActivePlayer(newSurface = true)
-        }
-        if (!attached) {
-            pendingPlayRequest = Triple(uriString, sidecarSubtitles, startPositionMs)
-            pendingPlayIsRetry = isRetry
-            return
-        }
+        // Cancel any in-flight reconnect for a previous channel before retiring/queuing so a
+        // stale timer can't overwrite pendingPlayRequest before the new surface attaches.
         cancelPendingReconnect()
         if (!isRetry) {
             reconnectAttempts = 0
         }
-        playerHasInput = true
-        lastUriString = uriString
-        com.avp.tv.CrashLog.notePlaying(uriString)
-        lastSubtitles = sidecarSubtitles
-        isCurrentStreamLive = uriString.startsWith("http://", ignoreCase = true) ||
-            uriString.startsWith("https://", ignoreCase = true) ||
-            uriString.startsWith("rtsp://", ignoreCase = true) ||
-            uriString.startsWith("rtmp://", ignoreCase = true)
-        pendingSeekMs = startPositionMs.coerceAtLeast(0L)
-
+        // Reset UI state immediately (even before an early return on !attached) so Stage 1 auto
+        // aspect detection never observes the previous channel's DAR or isPlaying=true.
         _positionMs.value = startPositionMs.coerceAtLeast(0L)
         _uiState.update {
             it.copy(
+                activeMediaUri = uriString,
+                isPlaying = false,
                 isBuffering = true,
                 isReconnecting = isRetry,
                 bufferingPercent = 0f,
@@ -637,16 +693,36 @@ class VlcPlayerController(
                 hasEnded = false
             )
         }
+        if (attached && playerHasInput) {
+            // Never set_media() on a player that already has a stream: start this one on a fresh
+            // player + surface, and let the old one close its stream on a reaper thread.
+            retireActivePlayer(newSurface = true)
+        }
+        if (!attached) {
+            pendingPlayRequest = Triple(uriString, sidecarSubtitles, startPositionMs)
+            pendingPlayIsRetry = isRetry
+            return
+        }
+        playerHasInput = true
+        lastUriString = uriString
+        com.avp.tv.CrashLog.notePlaying(uriString)
+        lastSubtitles = sidecarSubtitles
+        isCurrentStreamLive = uriString.startsWith("http://", ignoreCase = true) ||
+            uriString.startsWith("https://", ignoreCase = true) ||
+            uriString.startsWith("rtsp://", ignoreCase = true) ||
+            uriString.startsWith("rtmp://", ignoreCase = true)
+        pendingSeekMs = startPositionMs.coerceAtLeast(0L)
         val gen = playGeneration.incrementAndGet()
         val live = isCurrentStreamLive
         val s = currentSettings
 
         // Run blocking LibVLC teardown + open + play off the Main Thread so switching channels/videos
         // while another stream is buffering NEVER hangs the UI!
-        runVlc {
-            if (playGeneration.get() != gen) return@runVlc
+        val targetPlayer = mediaPlayer
+        runVlcOnPlayer(targetPlayer) { mp ->
+            if (playGeneration.get() != gen) return@runVlcOnPlayer
 
-            runCatching { mediaPlayer.setAudioDelay(0L) }
+            runCatching { mp.setAudioDelay(0L) }
             val media = Media(libVlc, Uri.parse(uriString))
 
             val filters = mutableListOf<String>()
@@ -709,42 +785,42 @@ class VlcPlayerController(
                 )
             }
 
-            if (playGeneration.get() != gen) {
+            if (playGeneration.get() != gen || mp !== mediaPlayer) {
                 media.release()
-                return@runVlc
+                return@runVlcOnPlayer
             }
 
-            applyAudioEnhancementBlocking(s.debandingEnabled)
-            mediaPlayer.media = media
+            applyAudioEnhancementBlocking(mp, s.debandingEnabled)
+            mp.media = media
             media.release()
-            if (playGeneration.get() == gen) {
-                mediaPlayer.play()
+            if (playGeneration.get() == gen && mp === mediaPlayer) {
+                mp.play()
             }
         }
     }
 
     fun togglePlayPause() {
-        runVlc {
-            if (mediaPlayer.isPlaying) {
-                mediaPlayer.pause()
+        runVlcOnPlayer { mp ->
+            if (mp.isPlaying) {
+                mp.pause()
             } else {
-                mediaPlayer.play()
+                mp.play()
             }
         }
     }
 
     fun play() {
-        runVlc {
-            if (!mediaPlayer.isPlaying) {
-                mediaPlayer.play()
+        runVlcOnPlayer { mp ->
+            if (!mp.isPlaying) {
+                mp.play()
             }
         }
     }
 
     fun pause() {
-        runVlc {
-            if (mediaPlayer.isPlaying) {
-                mediaPlayer.pause()
+        runVlcOnPlayer { mp ->
+            if (mp.isPlaying) {
+                mp.pause()
             }
         }
     }
@@ -821,7 +897,7 @@ class VlcPlayerController(
             reattachRunnable = null
             if (released || attached) return@Runnable
             val layout = attachedLayout ?: return@Runnable
-            val surfaceView = findVideoSurfaceView(layout)
+            val surfaceView = findRawVideoSurfaceView(layout)
             // No SurfaceView yet means LibVLC creates one on attach: nothing to wait for
             val ready = surfaceView == null || (surfaceView.holder.surface.isValid &&
                 surfaceView.width > 0 && surfaceView.height > 0)
@@ -874,13 +950,30 @@ class VlcPlayerController(
         }
     }
 
-    private fun findVideoSurfaceView(view: View): SurfaceView? {
-        if (view is SurfaceView && view.width > 0 && view.height > 0) {
-            return view
-        }
+    /** Finds the video SurfaceView even if its size is still 0x0 (used by surface readiness checks). */
+    private fun findRawVideoSurfaceView(view: View): SurfaceView? {
+        (view.findViewById<View>(org.videolan.R.id.surface_video) as? SurfaceView)?.let { return it }
+        if (view is SurfaceView) return view
         if (view is ViewGroup) {
             for (i in 0 until view.childCount) {
-                val found = findVideoSurfaceView(view.getChildAt(i))
+                val found = findRawVideoSurfaceView(view.getChildAt(i))
+                if (found != null) return found
+            }
+        }
+        return null
+    }
+
+    private fun findVideoSurfaceView(view: View): SurfaceView? {
+        val byId = view.findViewById<View>(org.videolan.R.id.surface_video) as? SurfaceView
+        if (byId != null && byId.width > 0 && byId.height > 0) return byId
+        return findSizedSurfaceViewRecursive(view)
+    }
+
+    private fun findSizedSurfaceViewRecursive(view: View): SurfaceView? {
+        if (view is SurfaceView && view.width > 0 && view.height > 0) return view
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                val found = findSizedSurfaceViewRecursive(view.getChildAt(i))
                 if (found != null) return found
             }
         }
@@ -931,10 +1024,10 @@ class VlcPlayerController(
         val duration = _uiState.value.durationMs.coerceAtLeast(0L)
         val target = (_positionMs.value + deltaMs).coerceIn(0L, if (duration > 0L) duration else Long.MAX_VALUE)
         _positionMs.value = target
-        runVlc {
-            val nativeDur = mediaPlayer.length.coerceAtLeast(duration)
+        runVlcOnPlayer { mp ->
+            val nativeDur = mp.length.coerceAtLeast(duration)
             val clamped = target.coerceIn(0L, if (nativeDur > 0L) nativeDur else Long.MAX_VALUE)
-            mediaPlayer.setTime(clamped, true)
+            mp.setTime(clamped, true)
         }
     }
 
@@ -943,36 +1036,36 @@ class VlcPlayerController(
         val duration = _uiState.value.durationMs.coerceAtLeast(0L)
         val target = positionMs.coerceIn(0L, if (duration > 0L) duration else Long.MAX_VALUE)
         _positionMs.value = target
-        runVlc {
-            val nativeDur = mediaPlayer.length.coerceAtLeast(duration)
+        runVlcOnPlayer { mp ->
+            val nativeDur = mp.length.coerceAtLeast(duration)
             val clamped = target.coerceIn(0L, if (nativeDur > 0L) nativeDur else Long.MAX_VALUE)
-            mediaPlayer.setTime(clamped, true)
+            mp.setTime(clamped, true)
         }
     }
 
     fun setAudioTrack(trackId: Int) {
         if (released) return
         _uiState.update { it.copy(selectedAudioTrackId = trackId) }
-        runVlc { mediaPlayer.audioTrack = trackId }
+        runVlcOnPlayer { mp -> mp.audioTrack = trackId }
     }
 
     fun adjustAudioDelay(deltaMs: Long) {
         if (released) return
         val nextMs = (_uiState.value.audioDelayMs + deltaMs).coerceIn(-10_000L, 10_000L)
         _uiState.update { it.copy(audioDelayMs = nextMs) }
-        runVlc { mediaPlayer.setAudioDelay(nextMs * 1000L) } // LibVLC uses microseconds
+        runVlcOnPlayer { mp -> mp.setAudioDelay(nextMs * 1000L) } // LibVLC uses microseconds
     }
 
     fun resetAudioDelay() {
         if (released) return
         _uiState.update { it.copy(audioDelayMs = 0L) }
-        runVlc { mediaPlayer.setAudioDelay(0L) }
+        runVlcOnPlayer { mp -> mp.setAudioDelay(0L) }
     }
 
     fun setSubtitleTrack(trackId: Int) {
         if (released) return
         _uiState.update { it.copy(selectedSubtitleTrackId = trackId) }
-        runVlc { mediaPlayer.spuTrack = trackId }
+        runVlcOnPlayer { mp -> mp.spuTrack = trackId }
     }
 
     fun cyclePlaybackRate() {
@@ -982,7 +1075,7 @@ class VlcPlayerController(
         val idx = speeds.indexOfFirst { kotlin.math.abs(it - cur) < 0.05f }
         val next = speeds[(idx + 1) % speeds.size]
         _uiState.update { it.copy(playbackRate = next) }
-        runVlc { mediaPlayer.rate = next }
+        runVlcOnPlayer { mp -> mp.rate = next }
     }
 
     fun cycleScaleMode(): AspectScaleMode {
@@ -997,35 +1090,39 @@ class VlcPlayerController(
         if (released) return
         _uiState.update { it.copy(scaleMode = mode, autoDetectedScaleLabel = autoLabel) }
         currentVideoScale = mode.vlcScale
-        runVlc { mediaPlayer.videoScale = mode.vlcScale }
+        runVlcOnPlayer { mp -> mp.videoScale = mode.vlcScale }
     }
 
     /** Applies a Stage 1 / Stage 2 auto-detected scale while keeping the HUD in Auto mode. */
     fun applyAutoDetectedScale(effectiveMode: AspectScaleMode, label: String?) {
         if (released) return
+        var applied = false
         _uiState.update {
             if (it.scaleMode == AspectScaleMode.AUTO) {
+                applied = true
                 it.copy(autoDetectedScaleLabel = label)
             } else {
                 it
             }
         }
-        runVlc {
+        if (!applied) return
+        // Update synchronously so a subsequent retireActivePlayer() inherits the detected scale!
+        currentVideoScale = effectiveMode.vlcScale
+        runVlcOnPlayer { mp ->
             if (_uiState.value.scaleMode == AspectScaleMode.AUTO) {
-                currentVideoScale = effectiveMode.vlcScale
-                mediaPlayer.videoScale = effectiveMode.vlcScale
+                mp.videoScale = effectiveMode.vlcScale
             }
         }
     }
 
-    private fun refreshTracksBlocking() {
-        if (released) return
-        val audio = mediaPlayer.audioTracks?.map { TrackOption(it.id, it.name ?: str(R.string.track_n, it.id)) } ?: emptyList()
-        val subs = mediaPlayer.spuTracks?.map { TrackOption(it.id, it.name ?: str(R.string.subtitle_n, it.id)) } ?: emptyList()
+    private fun refreshTracksBlocking(mp: MediaPlayer, expectedGen: Long) {
+        if (released || playGeneration.get() != expectedGen) return
+        val audio = mp.audioTracks?.map { TrackOption(it.id, it.name ?: str(R.string.track_n, it.id)) } ?: emptyList()
+        val subs = mp.spuTracks?.map { TrackOption(it.id, it.name ?: str(R.string.subtitle_n, it.id)) } ?: emptyList()
         var fps = 0f
         var dar = 0f
         runCatching {
-            val vt = mediaPlayer.currentVideoTrack
+            val vt = mp.currentVideoTrack
             if (vt != null) {
                 if (vt.frameRateDen > 0 && vt.frameRateNum > 0) {
                     fps = vt.frameRateNum.toFloat() / vt.frameRateDen.toFloat()
@@ -1041,17 +1138,31 @@ class VlcPlayerController(
                 }
             }
         }
-        val audioTrack = mediaPlayer.audioTrack
-        val spuTrack = mediaPlayer.spuTrack
-        _uiState.update {
-            it.copy(
-                audioTracks = audio,
-                selectedAudioTrackId = audioTrack,
-                subtitleTracks = subs,
-                selectedSubtitleTrackId = spuTrack,
-                videoFps = if (fps > 0f) fps else it.videoFps,
-                videoAspectRatio = if (dar > 0f) dar else it.videoAspectRatio
-            )
+        val audioTrack = mp.audioTrack
+        val spuTrack = mp.spuTrack
+        if (released || playGeneration.get() != expectedGen) return
+        _uiState.update { cur ->
+            if (playGeneration.get() != expectedGen) return@update cur
+            val nextFps = if (fps > 0f) fps else cur.videoFps
+            val nextDar = if (dar > 0f) dar else cur.videoAspectRatio
+            if (cur.audioTracks == audio &&
+                cur.selectedAudioTrackId == audioTrack &&
+                cur.subtitleTracks == subs &&
+                cur.selectedSubtitleTrackId == spuTrack &&
+                cur.videoFps == nextFps &&
+                cur.videoAspectRatio == nextDar
+            ) {
+                cur
+            } else {
+                cur.copy(
+                    audioTracks = audio,
+                    selectedAudioTrackId = audioTrack,
+                    subtitleTracks = subs,
+                    selectedSubtitleTrackId = spuTrack,
+                    videoFps = nextFps,
+                    videoAspectRatio = nextDar
+                )
+            }
         }
     }
 
@@ -1059,7 +1170,7 @@ class VlcPlayerController(
         if (released) return
         val clamped = percent.coerceIn(0, 100)
         vlcVolumePercent = clamped
-        runVlc { mediaPlayer.volume = clamped }
+        runVlcOnPlayer { mp -> mp.volume = clamped }
     }
 
     fun currentVlcVolumePercent(): Int = vlcVolumePercent
@@ -1101,10 +1212,9 @@ class VlcPlayerController(
                             }
                             RendererDiscoverer.Event.ItemDeleted -> {
                                 synchronized(rendererLock) {
+                                    // rendererItems and activeRenderer hold independent retains
                                     rendererItems.remove(key)?.let { removed ->
-                                        if (removed !== activeRenderer) {
-                                            runCatching { removed.release() }
-                                        }
+                                        runCatching { removed.release() }
                                     }
                                     publishCastDevicesLocked()
                                 }
@@ -1143,10 +1253,9 @@ class VlcPlayerController(
         }
         if (clearDevices) {
             synchronized(rendererLock) {
+                // rendererItems and activeRenderer hold independent retains
                 rendererItems.values.forEach { item ->
-                    if (item !== activeRenderer) {
-                        runCatching { item.release() }
-                    }
+                    runCatching { item.release() }
                 }
                 rendererItems.clear()
                 _castDevices.value = emptyList()
@@ -1178,13 +1287,20 @@ class VlcPlayerController(
                     activeRenderer = null
                     p
                 }
-                runCatching { mediaPlayer.setRenderer(null) }
-                if (prev != null) {
-                    val stillInMap = synchronized(rendererLock) { rendererItems.values.any { it === prev } }
-                    if (!stillInMap) runCatching { prev.release() }
+                val mp = mediaPlayer
+                if (mp.retain()) {
+                    try {
+                        runCatching { mp.setRenderer(null) }
+                    } finally {
+                        runCatching { mp.release() }
+                    }
                 }
-                if (uri != null && attached) {
-                    mainHandler.post { if (!released) playMedia(uri, subs, resumePos) }
+                // activeRenderer holds its own independent retain; always release it
+                if (prev != null) {
+                    runCatching { prev.release() }
+                }
+                if (uri != null) {
+                    mainHandler.post { if (!released && attached) playMedia(uri, subs, resumePos) }
                 }
             }
             return
@@ -1197,20 +1313,37 @@ class VlcPlayerController(
         val displayName = targetItem.displayName.ifBlank { deviceId }
         _uiState.update { it.copy(activeCastDeviceName = displayName, isBuffering = true) }
 
-        runVlc {
-            val prev = synchronized(rendererLock) {
-                val p = activeRenderer
-                activeRenderer = targetItem
-                p
+        val submitted = runCatching {
+            vlcExecutor.execute {
+                if (released) {
+                    runCatching { targetItem.release() }
+                    return@execute
+                }
+                val prev = synchronized(rendererLock) {
+                    val p = activeRenderer
+                    activeRenderer = targetItem
+                    p
+                }
+                val mp = mediaPlayer
+                if (mp.retain()) {
+                    try {
+                        runCatching { mp.setRenderer(targetItem) }
+                    } finally {
+                        runCatching { mp.release() }
+                    }
+                }
+                // activeRenderer holds its own independent retain; always release prev
+                if (prev != null) {
+                    runCatching { prev.release() }
+                }
+                if (uri != null) {
+                    mainHandler.post { if (!released) playMedia(uri, subs, resumePos) }
+                }
             }
-            runCatching { mediaPlayer.setRenderer(targetItem) }
-            if (prev != null && prev !== targetItem) {
-                val stillInMap = synchronized(rendererLock) { rendererItems.values.any { it === prev } }
-                if (!stillInMap) runCatching { prev.release() }
-            }
-            if (uri != null) {
-                mainHandler.post { if (!released) playMedia(uri, subs, resumePos) }
-            }
+        }.isSuccess
+        if (!submitted) {
+            runCatching { targetItem.release() }
+            _uiState.update { it.copy(activeCastDeviceName = null, isBuffering = false) }
         }
     }
 
@@ -1220,6 +1353,8 @@ class VlcPlayerController(
         com.avp.tv.CrashLog.notePlaying(null)
         playGeneration.incrementAndGet()
         cancelPendingReconnect()
+        trackRefreshRunnable?.let { mainHandler.removeCallbacks(it) }
+        trackRefreshRunnable = null
         reattachRunnable?.let { mainHandler.removeCallbacks(it) }
         reattachRunnable = null
         _isScanningCast.value = false

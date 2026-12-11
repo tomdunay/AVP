@@ -41,8 +41,14 @@ class VideoLayoutBoundary(context: Context) : FrameLayout(context) {
 
     override fun requestLayout() {
         val task = relayout
-        // Before the first layout the parent must size us, so let that request through
-        if (task == null || width == 0 || height == 0 || !isAttachedToWindow) {
+        // Let the parent re-measure us before first layout or whenever our LayoutParams size changes
+        // (e.g. entering/exiting PiP via WindowVideoHost's onGloballyPositioned).
+        val lp = layoutParams
+        val sizeChanged = lp != null && (
+            (lp.width > 0 && lp.width != width) ||
+                (lp.height > 0 && lp.height != height)
+            )
+        if (task == null || width == 0 || height == 0 || !isAttachedToWindow || sizeChanged) {
             super.requestLayout()
             return
         }

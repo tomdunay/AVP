@@ -103,6 +103,45 @@ object JcifsFallbackClient {
         throw lastError ?: IllegalStateException("$actionName failed via jCIFS")
     }
 
+    /**
+     * Resolves an SmbFile safely even when a segment contains '#' or '?' (which java.net.URL
+     * would otherwise silently truncate as a URL fragment or query, risking wrong-file deletion).
+     */
+    private fun resolveSmbFile(
+        ctx: CIFSContext,
+        resolvedHost: String,
+        port: Int,
+        shareName: String,
+        targetPath: String,
+        isDir: Boolean
+    ): SmbFile {
+        if ('#' !in targetPath && '?' !in targetPath) {
+            val url = buildSmbUrl(resolvedHost, port, shareName, targetPath, isDir = isDir)
+            return SmbFile(url, ctx)
+        }
+        val segments = targetPath.replace('\\', '/').trim('/').split('/').filter { it.isNotEmpty() }
+        var current = SmbFile(buildSmbUrl(resolvedHost, port, shareName, "", isDir = true), ctx)
+        for (i in segments.indices) {
+            val seg = segments[i]
+            val children = try {
+                current.listFiles() ?: emptyArray()
+            } finally {
+                current.close()
+            }
+            var matched: SmbFile? = null
+            for (child in children) {
+                val childName = child.name.trimEnd('/')
+                if (matched == null && childName == seg) {
+                    matched = child
+                } else {
+                    runCatching { child.close() }
+                }
+            }
+            current = matched ?: throw FileNotFoundException("Target segment '$seg' not found in //$shareName/$targetPath")
+        }
+        return current
+    }
+
     fun deleteItem(
         server: NetworkServer,
         shareName: String,
@@ -110,11 +149,10 @@ object JcifsFallbackClient {
         isDirectory: Boolean
     ) {
         executeWithFallback(server, "delete") { ctx, resolvedHost ->
-            val url = buildSmbUrl(resolvedHost, server.port, shareName, targetPath, isDir = isDirectory)
-            runCatching { Log.d(JCIFS_TAG, "Deleting via jCIFS: $url") }
-            SmbFile(url, ctx).use { file ->
+            runCatching { Log.d(JCIFS_TAG, "Deleting via jCIFS: //$shareName/$targetPath") }
+            resolveSmbFile(ctx, resolvedHost, server.port, shareName, targetPath, isDir = isDirectory).use { file ->
                 if (!file.exists()) {
-                    throw FileNotFoundException("Target does not exist on share: $url")
+                    throw FileNotFoundException("Target does not exist on share: //$shareName/$targetPath")
                 }
                 if (file.isDirectory) {
                     deleteRecursive(file)
@@ -122,7 +160,7 @@ object JcifsFallbackClient {
                     file.delete()
                 }
                 if (file.exists()) {
-                    throw IllegalStateException("File still exists on share after delete: $url")
+                    throw IllegalStateException("File still exists on share after delete: //$shareName/$targetPath")
                 }
             }
         }

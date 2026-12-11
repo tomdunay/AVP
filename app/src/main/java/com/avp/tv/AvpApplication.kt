@@ -12,23 +12,26 @@ import com.avp.tv.data.sync.MultiTvSyncManager
 
 class AvpApplication : Application() {
 
-    lateinit var database: AvpDatabase
-        private set
+    private val smbBrowser: SmbBrowser by lazy { SmbBrowser() }
+    private val libVlcBrowser: LibVlcBrowser by lazy { LibVlcBrowser(this) }
 
-    lateinit var settingsRepository: SettingsRepository
-        private set
-
-    lateinit var networkRepository: NetworkRepository
-        private set
-
-    lateinit var lanDiscoveryManager: LanDiscoveryManager
-        private set
-
-    lateinit var iptvRepository: IptvRepository
-        private set
-
-    lateinit var multiTvSyncManager: MultiTvSyncManager
-        private set
+    val database: AvpDatabase by lazy { AvpDatabase.getInstance(this) }
+    val settingsRepository: SettingsRepository by lazy { SettingsRepository(this) }
+    val networkRepository: NetworkRepository by lazy {
+        NetworkRepository(smbBrowser = smbBrowser, libVlcBrowser = libVlcBrowser)
+    }
+    val lanDiscoveryManager: LanDiscoveryManager by lazy {
+        LanDiscoveryManager(this) { libVlcBrowser.getLibVlc() }
+    }
+    val iptvRepository: IptvRepository by lazy { IptvRepository(this) }
+    val multiTvSyncManager: MultiTvSyncManager by lazy {
+        MultiTvSyncManager(
+            db = database,
+            settingsRepo = settingsRepository,
+            smbBrowser = smbBrowser,
+            journalFile = java.io.File(filesDir, "avp_sync_journal.json")
+        )
+    }
 
     override fun attachBaseContext(base: android.content.Context) {
         val localized = com.avp.tv.i18n.AppLanguage.wrap(base)
@@ -48,27 +51,15 @@ class AvpApplication : Application() {
                 android.os.StrictMode.VmPolicy.Builder().detectLeakedClosableObjects().detectActivityLeaks().penaltyLog().build()
             )
         }
-        database = AvpDatabase.getInstance(this)
-        settingsRepository = SettingsRepository(this)
-        val smbBrowser = SmbBrowser()
-        val libVlcBrowser = LibVlcBrowser(this)
-        networkRepository = NetworkRepository(
-            smbBrowser = smbBrowser,
-            libVlcBrowser = libVlcBrowser
-        )
-        lanDiscoveryManager = LanDiscoveryManager(this) { libVlcBrowser.getLibVlc() }
-        iptvRepository = IptvRepository(this)
-        multiTvSyncManager = MultiTvSyncManager(
-            db = database,
-            settingsRepo = settingsRepository,
-            smbBrowser = smbBrowser,
-            journalFile = java.io.File(filesDir, "avp_sync_journal.json")
-        )
     }
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         com.avp.tv.data.iptv.ChannelLogoCache.trimMemory(level)
+        iptvRepository.trimMemory(level)
+        if (level >= TRIM_MEMORY_BACKGROUND) {
+            networkRepository.directoryCache.clear()
+        }
     }
 
     override fun onTerminate() {

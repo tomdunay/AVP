@@ -5,6 +5,8 @@ import com.avp.tv.i18n.AppLanguage
 import com.avp.tv.R
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -122,6 +124,7 @@ fun SettingsScreen(
         val savedHosts = saved.map { it.host.lowercase() }.toSet()
         val discovered = discoveredDevices
             .filter { it.protocol == NetworkProtocol.SMB && it.host.lowercase() !in savedHosts }
+            .distinctBy { "${it.host.lowercase()}:${it.port}" }
             .map { dev ->
                 NetworkServer(
                     id = 0L,
@@ -678,7 +681,7 @@ private fun BrowseSyncFolderDialog(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.heightIn(max = 280.dp)
                     ) {
-                        items(availableServers, key = { "${it.id}_${it.host}_${it.shareName}" }) { server ->
+                        items(availableServers, key = { "${it.id}_${it.host.lowercase()}_${it.port}_${it.shareName}" }) { server ->
                             Surface(
                                 onClick = {
                                     selectedServer = server
@@ -966,11 +969,16 @@ private fun LanguageDialog(
 ) {
     val initialFocus = remember { FocusRequester() }
     Dialog(onDismissRequest = onDismiss) {
+        LaunchedEffect(Unit) {
+            kotlinx.coroutines.delay(50)
+            runCatching { initialFocus.requestFocus() }
+        }
         Column(
             modifier = Modifier
                 .width(440.dp)
                 .clip(RoundedCornerShape(18.dp))
                 .background(AvpColors.SurfaceElevated)
+                .verticalScroll(rememberScrollState())
                 .padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -1007,7 +1015,6 @@ private fun LanguageDialog(
             }
         }
     }
-    LaunchedEffect(Unit) { runCatching { initialFocus.requestFocus() } }
 }
 
 @OptIn(ExperimentalTvMaterial3Api::class)

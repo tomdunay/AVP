@@ -115,7 +115,7 @@ fun IptvScreen(
     onAddCustomM3uUrl: (String) -> Unit
 ) {
     val activeGroup = state.activeCountryGroup
-    var showSearchBar by remember { mutableStateOf(false) }
+    var showSearchBar by remember { mutableStateOf(state.searchQuery.isNotEmpty()) }
     var showAddM3uDialog by remember { mutableStateOf(false) }
     var contextChannel by remember { mutableStateOf<IptvChannel?>(null) }
     var contextCountry by remember { mutableStateOf<String?>(null) }
@@ -353,7 +353,7 @@ fun IptvScreen(
                                 for (ch in grp.channels) {
                                     if (ch.streamUrl in hiddenChannels) continue
                                     if (ch.name.contains(query, ignoreCase = true) ||
-                                        ch.country.contains(query, ignoreCase = true) ||
+                                        IptvSource.displayName(ch.country).contains(query, ignoreCase = true) ||
                                         ch.category.contains(query, ignoreCase = true)
                                     ) {
                                         matches.add(ch)
@@ -378,7 +378,7 @@ fun IptvScreen(
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                                 modifier = Modifier.fillMaxSize()
                             ) {
-                                item {
+                                item(key = "global_header", contentType = "header") {
                                     Text(
                                         text = str(R.string.matching_channels_all, "${globalResults.size}${if (globalResults.size == 120) "+" else ""}"),
                                         style = MaterialTheme.typography.labelLarge,
@@ -388,7 +388,8 @@ fun IptvScreen(
                                 }
                                 itemsIndexed(
                                     items = globalResults,
-                                    key = { _, ch -> "global_${ch.id}" }
+                                    key = { _, ch -> "global_${ch.id}" },
+                                    contentType = { _, _ -> "global_channel" }
                                 ) { index, channel ->
                                     val isFav = channel.streamUrl in favoriteUris
                                     val isDead = channel.streamUrl in state.deadChannelUrls
@@ -470,7 +471,7 @@ fun IptvScreen(
                     } else {
                     val filteredCountries = remember(state.countries, query, pinnedCountries) {
                         val base = if (query.isEmpty()) state.countries
-                        else state.countries.filter { it.country.contains(query, ignoreCase = true) }
+                        else state.countries.filter { IptvSource.displayName(it.country).contains(query, ignoreCase = true) }
                         if (pinnedCountries.isEmpty()) base
                         else base.sortedByDescending { it.country in pinnedCountries }
                     }
@@ -478,7 +479,7 @@ fun IptvScreen(
                     val restoreCountryFocus = remember { FocusRequester() }
                     val restoreGridIdx = state.savedCountryGridIndex.coerceIn(0, (filteredCountries.size - 1).coerceAtLeast(0))
 
-                    LaunchedEffect(filteredCountries.size, state.savedCountryGridIndex) {
+                    LaunchedEffect(state.source, filteredCountries.size, state.savedCountryGridIndex, showSearchBar) {
                         if (filteredCountries.isNotEmpty() && query.isEmpty() && !showSearchBar) {
                             gridState.scrollToItem(restoreGridIdx)
                             delay(40)
@@ -500,14 +501,14 @@ fun IptvScreen(
                             // First pass: map letters to the normal (unpinned) alphabetical list
                             filteredCountries.forEachIndexed { idx, g ->
                                 if (g.country !in pinnedCountries) {
-                                    val ch = g.country.trimStart().firstOrNull()?.uppercaseChar() ?: '#'
+                                    val ch = IptvSource.displayName(g.country).trimStart().firstOrNull()?.uppercaseChar() ?: '#'
                                     val letter = if (ch in 'A'..'Z') ch else '#'
                                     if (!map.containsKey(letter)) map[letter] = idx
                                 }
                             }
                             // Fallback pass: only if a letter exists exclusively among pinned countries
                             filteredCountries.forEachIndexed { idx, g ->
-                                val ch = g.country.trimStart().firstOrNull()?.uppercaseChar() ?: '#'
+                                val ch = IptvSource.displayName(g.country).trimStart().firstOrNull()?.uppercaseChar() ?: '#'
                                 val letter = if (ch in 'A'..'Z') ch else '#'
                                 if (!map.containsKey(letter)) map[letter] = idx
                             }
@@ -776,6 +777,33 @@ private fun CountryChannelList(
             }
             delay(40)
             runCatching { restoreFocusRequester.requestFocus() }
+        }
+    }
+
+    // Reset scroll to top only when the user actually changes category filter chips (not on initial
+    // composition when returning from playback, which would clobber scrollToItem(restoreIdx)).
+    var previousCategory by remember(group.country) { mutableStateOf(selectedCategory) }
+    LaunchedEffect(selectedCategory) {
+        if (selectedCategory != previousCategory) {
+            previousCategory = selectedCategory
+            if (visibleChannels.isNotEmpty()) {
+                if (isGridView) {
+                    gridState.scrollToItem(0)
+                } else {
+                    listState.scrollToItem(0)
+                }
+            }
+        }
+    }
+
+    // Clear stale category filter if hiding channels removed all items in the selected category
+    LaunchedEffect(selectedCategory, availableCategories, baseUnfilteredChannels) {
+        if (selectedCategory != null && (
+                availableCategories.size < 2 ||
+                    baseUnfilteredChannels.none { it.category.equals(selectedCategory, ignoreCase = true) }
+                )
+        ) {
+            onSelectCategory(null)
         }
     }
 
@@ -1103,6 +1131,8 @@ private fun ChannelLogoBadge(
 
     LaunchedEffect(logoUrl) {
         if (bitmap == null && logoUrl.isNotBlank()) {
+            // Brief settle delay prevents spawning/cancelling dozens of logo loads during fast D-pad scroll
+            delay(80)
             bitmap = ChannelLogoCache.load(context, logoUrl)
         }
     }
@@ -1311,7 +1341,13 @@ private fun AddM3uDialog(
                 }
                 Spacer(Modifier.width(10.dp))
                 Surface(
-                    onClick = { if (url.isNotBlank()) onAdd(url) },
+                    onClick = {
+                        val trimmed = url.trim()
+                        val parsed = runCatching { android.net.Uri.parse(trimmed) }.getOrNull()
+                        if (parsed?.scheme?.lowercase() in setOf("http", "https") && !parsed?.host.isNullOrBlank()) {
+                            onAdd(trimmed)
+                        }
+                    },
                     shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
                     colors = ClickableSurfaceDefaults.colors(
                         containerColor = AvpColors.Primary,

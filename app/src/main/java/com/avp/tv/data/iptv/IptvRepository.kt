@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import java.util.concurrent.ConcurrentHashMap
@@ -64,25 +65,26 @@ class IptvRepository(private val context: Context) {
         File(context.filesDir, "iptv_dead_streams.json")
     }
 
-    fun loadPersistedDeadChannels(maxAgeMs: Long = 24L * 60L * 60L * 1000L): Map<String, Long> {
-        if (!deadCacheFile.exists()) return emptyMap()
-        return runCatching {
-            val now = System.currentTimeMillis()
-            val root = JSONObject(deadCacheFile.readText())
-            val map = HashMap<String, Long>(root.length())
-            val keys = root.keys()
-            while (keys.hasNext()) {
-                val url = keys.next()
-                val ts = root.optLong(url, 0L)
-                if (ts > 0L && (now - ts) < maxAgeMs) {
-                    map[url] = ts
-                }
-            }
-            map
-        }.getOrDefault(emptyMap())
-    }
-
     private val deadFileLock = Any()
+
+    fun loadPersistedDeadChannels(maxAgeMs: Long = 24L * 60L * 60L * 1000L): Map<String, Long> =
+        synchronized(deadFileLock) {
+            if (!deadCacheFile.exists()) return@synchronized emptyMap()
+            runCatching {
+                val now = System.currentTimeMillis()
+                val root = JSONObject(deadCacheFile.readText())
+                val map = HashMap<String, Long>(root.length())
+                val keys = root.keys()
+                while (keys.hasNext()) {
+                    val url = keys.next()
+                    val ts = root.optLong(url, 0L)
+                    if (ts > 0L && (now - ts) < maxAgeMs) {
+                        map[url] = ts
+                    }
+                }
+                map
+            }.getOrDefault(emptyMap())
+        }
 
     fun savePersistedDeadChannels(deadMap: Map<String, Long>, maxAgeMs: Long = 24L * 60L * 60L * 1000L) {
         synchronized(deadFileLock) {
@@ -108,8 +110,22 @@ class IptvRepository(private val context: Context) {
     private var memoryCache: List<IptvCountryGroup>? = null
 
     @Volatile
+    private var cachedCustomUrls: Set<String>? = null
+
+    @Volatile
     var lastUpdatedMs: Long = 0L
         private set
+
+    private fun stableUrlHash(url: String): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(url.toByteArray(Charsets.UTF_8))
+        val chars = CharArray(16)
+        for (i in 0 until 8) {
+            val b = digest[i].toInt() and 0xFF
+            chars[i * 2] = HEX_CHARS[b ushr 4]
+            chars[i * 2 + 1] = HEX_CHARS[b and 0x0F]
+        }
+        return String(chars)
+    }
 
     suspend fun isCacheStale(maxAgeMs: Long = 12L * 60L * 60L * 1000L): Boolean = withContext(Dispatchers.IO) {
         val newestFile = cacheDir.listFiles()?.maxOfOrNull { it.lastModified() } ?: 0L
@@ -122,42 +138,58 @@ class IptvRepository(private val context: Context) {
         customUrls: Set<String> = emptySet(),
         forceRefresh: Boolean = false
     ): Result<List<IptvCountryGroup>> = withContext(Dispatchers.IO) {
-        if (!forceRefresh) {
+        if (!forceRefresh && cachedCustomUrls == customUrls) {
             memoryCache?.let { return@withContext Result.success(it) }
         }
 
-        runCatching {
+        try {
             val loadStartMs = android.os.SystemClock.elapsedRealtime()
-            val allChannels = ArrayList<IptvChannel>(4096)
-            val seenUrls = HashSet<String>(4096)
+            val semaphore = Semaphore(6)
+            val cleanCustomUrls = customUrls.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+
+            // Fetch all default + custom playlists concurrently in one coroutineScope, then merge in deterministic order
+            val (defaultTexts, customTexts) = coroutineScope {
+                val defaultDeferred = defaultPlaylists.map { (cacheName, url) ->
+                    async {
+                        semaphore.withPermit {
+                            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                            fetchOrReadCache(cacheName, url, forceRefresh)
+                        }
+                    }
+                }
+                val customDeferred = cleanCustomUrls.map { cleanUrl ->
+                    async {
+                        semaphore.withPermit {
+                            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                            fetchOrReadCache("custom_${stableUrlHash(cleanUrl)}", cleanUrl, forceRefresh)
+                        }
+                    }
+                }
+                defaultDeferred.awaitAll() to customDeferred.awaitAll()
+            }
+
+            val allChannels = ArrayList<IptvChannel>(16384)
+            val seenUrls = HashSet<String>(16384)
             var anySuccess = false
 
-            // 1. Default curated free-to-air playlists
-            for ((cacheName, url) in defaultPlaylists) {
-                val text = fetchOrReadCache(cacheName, url, forceRefresh)
+            for (text in defaultTexts) {
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 if (!text.isNullOrBlank()) {
                     anySuccess = true
-                    val parsed = parseM3u(text)
-                    for (ch in parsed) {
+                    for (ch in parseM3u(text)) {
                         if (seenUrls.add(ch.streamUrl)) {
                             allChannels.add(ch)
                         }
                     }
                 }
             }
-
-            // 2. User-added custom M3U playlists
-            customUrls.forEachIndexed { idx, url ->
-                val cleanUrl = url.trim()
-                if (cleanUrl.isNotBlank()) {
-                    val text = fetchOrReadCache("custom_${cleanUrl.hashCode()}_$idx", cleanUrl, forceRefresh)
-                    if (!text.isNullOrBlank()) {
-                        anySuccess = true
-                        val parsed = parseM3u(text, defaultCountry = "Custom Playlist")
-                        for (ch in parsed) {
-                            if (seenUrls.add(ch.streamUrl)) {
-                                allChannels.add(ch)
-                            }
+            for (text in customTexts) {
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                if (!text.isNullOrBlank()) {
+                    anySuccess = true
+                    for (ch in parseM3u(text, defaultCountry = "Custom Playlist")) {
+                        if (seenUrls.add(ch.streamUrl)) {
+                            allChannels.add(ch)
                         }
                     }
                 }
@@ -169,13 +201,19 @@ class IptvRepository(private val context: Context) {
 
             val grouped = groupByCountry(allChannels)
             memoryCache = grouped
+            cachedCustomUrls = customUrls.toSet()
             android.util.Log.i("IptvRepository", "Loaded ${allChannels.size} channels in ${android.os.SystemClock.elapsedRealtime() - loadStartMs} ms (forceRefresh=$forceRefresh)")
             lastUpdatedMs = cacheDir.listFiles()?.maxOfOrNull { it.lastModified() } ?: System.currentTimeMillis()
-            grouped
+            Result.success(grouped)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Result.failure(e)
         }
     }
 
-    private val sourceCache = ConcurrentHashMap<IptvSource, List<IptvCountryGroup>>()
+    // Bounded LRU keeps at most 3 FAST services in RAM (disk cache makes reloads instant)
+    private val sourceCache = android.util.LruCache<IptvSource, List<IptvCountryGroup>>(3)
 
     private val servicesCacheDir: File by lazy {
         // Separate from cacheDir so service lists don't affect the country lists' "is stale" check
@@ -194,7 +232,7 @@ class IptvRepository(private val context: Context) {
         if (!forceRefresh) {
             sourceCache[source]?.let { return@withContext Result.success(it) }
         }
-        runCatching {
+        try {
             val startMs = android.os.SystemClock.elapsedRealtime()
             val semaphore = Semaphore(6)
             val texts = coroutineScope {
@@ -238,14 +276,29 @@ class IptvRepository(private val context: Context) {
                     else -> FileFormatUtils.naturalCompare(an, bn)
                 }
             }
-            sourceCache[source] = groups
+            sourceCache.put(source, groups)
             Log.i("IptvRepository", "Loaded ${source.label}: ${groups.sumOf { it.channels.size }} channels in ${groups.size} groups in ${android.os.SystemClock.elapsedRealtime() - startMs} ms")
-            groups
+            Result.success(groups)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Result.failure(e)
         }
     }
 
     fun clearMemoryCache() {
         memoryCache = null
+        cachedCustomUrls = null
+        sourceCache.evictAll()
+    }
+
+    /** Called from Application.onTrimMemory to free cached playlists on low-RAM TV sticks. */
+    fun trimMemory(level: Int) {
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+            clearMemoryCache()
+        } else if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            sourceCache.evictAll()
+        }
     }
 
     /**
@@ -263,20 +316,19 @@ class IptvRepository(private val context: Context) {
         runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
         try {
             runCatching {
-                val conn = (URL(streamUrl).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = 2_500
-                    readTimeout = 2_500
-                    instanceFollowRedirects = true
-                    setRequestProperty("User-Agent", "AVP-TV/1.0")
-                    setRequestProperty("Accept", "*/*")
-                }
+                val conn = openConnectionWithRedirects(
+                    urlString = streamUrl,
+                    connectTimeoutMs = 2_500,
+                    readTimeoutMs = 2_500,
+                    acceptHeader = "*/*"
+                ) ?: return@runCatching false
                 try {
                     val code = conn.responseCode
                     if (code !in 200..299) return@runCatching false
 
                     val contentType = conn.contentType?.lowercase().orEmpty()
-                    val isPlaylist = streamUrl.contains(".m3u", ignoreCase = true) ||
+                    val finalUrl = conn.url?.toString() ?: streamUrl
+                    val isPlaylist = finalUrl.contains(".m3u", ignoreCase = true) ||
                         contentType.contains("mpegurl") ||
                         contentType.contains("text/")
 
@@ -301,6 +353,36 @@ class IptvRepository(private val context: Context) {
         }
     }
 
+    private fun openConnectionWithRedirects(
+        urlString: String,
+        connectTimeoutMs: Int,
+        readTimeoutMs: Int,
+        acceptHeader: String? = null
+    ): HttpURLConnection? {
+        var currentUrl = urlString
+        for (hop in 0 until 5) {
+            val url = URL(currentUrl)
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = connectTimeoutMs
+                readTimeout = readTimeoutMs
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", "AVP-TV/1.0")
+                if (acceptHeader != null) setRequestProperty("Accept", acceptHeader)
+            }
+            val code = conn.responseCode
+            if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                val loc = conn.getHeaderField("Location")
+                conn.disconnect()
+                if (loc.isNullOrBlank()) return null
+                currentUrl = URL(url, loc).toString()
+                continue
+            }
+            return conn
+        }
+        return null
+    }
+
     private fun fetchOrReadCache(cacheName: String, urlString: String, forceRefresh: Boolean, dir: File = cacheDir): String? {
         val cacheFile = File(dir, "$cacheName.m3u")
         val maxAgeMs = 24L * 60L * 60L * 1000L // 24 hours
@@ -310,7 +392,14 @@ class IptvRepository(private val context: Context) {
 
         val downloaded = downloadText(urlString)
         if (!downloaded.isNullOrBlank()) {
-            runCatching { cacheFile.writeText(downloaded) }
+            runCatching {
+                val tmp = File(dir, "$cacheName.${Thread.currentThread().id}.tmp")
+                tmp.writeText(downloaded)
+                if (!tmp.renameTo(cacheFile)) {
+                    cacheFile.writeText(downloaded)
+                    tmp.delete()
+                }
+            }
             return downloaded
         }
 
@@ -323,12 +412,11 @@ class IptvRepository(private val context: Context) {
 
     private fun downloadText(urlString: String): String? {
         return runCatching {
-            val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 10_000
-                readTimeout = 15_000
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "AVP-TV/1.0")
-            }
+            val conn = openConnectionWithRedirects(
+                urlString = urlString,
+                connectTimeoutMs = 10_000,
+                readTimeoutMs = 15_000
+            ) ?: return@runCatching null
             try {
                 if (conn.responseCode in 200..299) {
                     conn.inputStream.bufferedReader().use { it.readText() }
@@ -345,9 +433,50 @@ class IptvRepository(private val context: Context) {
     }
 
     companion object {
-        private val GROUP_TITLE_REGEX = Regex("""group-title="([^"]*)"""")
-        private val TVG_LOGO_REGEX = Regex("""tvg-logo="([^"]*)"""")
-        private val TVG_COUNTRY_REGEX = Regex("""tvg-country="([^"]*)"""")
+        private val HEX_CHARS = "0123456789abcdef".toCharArray()
+        private val SERVICE_GROUP_NOISE = setOf(
+            "undefined", "uncategorized", "other", "vidaa", "freelivesports", "general"
+        )
+
+        /** Extracts `attr="value"` from the header portion [0, endExclusive) case-insensitively without regex overhead. */
+        private fun extractAttr(line: String, endExclusive: Int, key: String): String {
+            var searchFrom = 0
+            while (searchFrom < endExclusive) {
+                val idx = line.indexOf(key, startIndex = searchFrom, ignoreCase = true)
+                if (idx < 0 || idx >= endExclusive) return ""
+                val boundaryOk = idx == 0 || (!line[idx - 1].isLetterOrDigit() && line[idx - 1] != '-')
+                var pos = idx + key.length
+                if (boundaryOk) {
+                    while (pos < endExclusive && line[pos] == ' ') pos++
+                    if (pos < endExclusive && line[pos] == '=') {
+                        pos++
+                        while (pos < endExclusive && line[pos] == ' ') pos++
+                        if (pos < endExclusive && line[pos] == '"') {
+                            val valStart = pos + 1
+                            val valEnd = line.indexOf('"', valStart)
+                            if (valEnd in valStart..endExclusive) {
+                                return line.substring(valStart, valEnd).trim()
+                            }
+                            return ""
+                        }
+                    }
+                }
+                searchFrom = idx + key.length
+            }
+            return ""
+        }
+
+        /** Finds the first ',' outside double-quoted attribute values so titles with commas stay intact. */
+        private fun findExtinfTitleComma(line: String): Int {
+            var inQuotes = false
+            for (i in line.indices) {
+                when (line[i]) {
+                    '"' -> inQuotes = !inQuotes
+                    ',' -> if (!inQuotes) return i
+                }
+            }
+            return -1
+        }
 
         /**
          * @param groupTitleAsCategory for service playlists: group-title is a genre, not a country. Every
@@ -358,7 +487,7 @@ class IptvRepository(private val context: Context) {
             defaultCountry: String = "International",
             groupTitleAsCategory: Boolean = false
         ): List<IptvChannel> {
-            val result = ArrayList<IptvChannel>(1024)
+            val result = ArrayList<IptvChannel>(2048)
             var pendingName: String? = null
             var pendingCountry: String = defaultCountry
             var pendingCategory: String = ""
@@ -369,25 +498,28 @@ class IptvRepository(private val context: Context) {
                 if (line.isEmpty()) return@forEach
 
                 if (line.startsWith("#EXTINF", ignoreCase = true)) {
-                    val commaIdx = line.lastIndexOf(',')
+                    val commaIdx = findExtinfTitleComma(line)
+                    val attrEnd = if (commaIdx >= 0) commaIdx else line.length
                     pendingName = if (commaIdx >= 0 && commaIdx < line.lastIndex) {
                         line.substring(commaIdx + 1).trim()
                     } else {
                         ""
                     }
 
-                    val rawGroup = GROUP_TITLE_REGEX.find(line)?.groupValues?.getOrNull(1)?.trim().orEmpty()
-                    val rawCountryAttr = TVG_COUNTRY_REGEX.find(line)?.groupValues?.getOrNull(1)?.trim().orEmpty()
-                    pendingLogo = TVG_LOGO_REGEX.find(line)?.groupValues?.getOrNull(1)?.trim().orEmpty()
-
-                    val primaryGroup = rawGroup.substringBefore(';').trim()
-                    val secondaryGroup = if (rawGroup.contains(';')) rawGroup.substringAfter(';').trim() else ""
+                    val rawGroup = extractAttr(line, attrEnd, "group-title")
+                    pendingLogo = extractAttr(line, attrEnd, "tvg-logo")
 
                     if (groupTitleAsCategory) {
                         pendingCountry = defaultCountry
                         pendingCategory = cleanServiceGroup(rawGroup).ifBlank { inferCategoryFromName(pendingName.orEmpty()) }
                         return@forEach
                     }
+
+                    val semi = rawGroup.indexOf(';')
+                    val primaryGroup = if (semi >= 0) rawGroup.substring(0, semi).trim() else rawGroup
+                    val secondaryGroup = if (semi >= 0) rawGroup.substring(semi + 1).trim() else ""
+                    val rawCountryAttr = if (primaryGroup.isBlank()) extractAttr(line, attrEnd, "tvg-country") else ""
+
                     pendingCountry = normalizeCountryName(
                         when {
                             primaryGroup.isNotBlank() -> primaryGroup
@@ -445,35 +577,86 @@ class IptvRepository(private val context: Context) {
                 }
         }
 
+        private val CATEGORY_KEYWORDS: Map<String, String> = mapOf(
+            "news" to "News", "cnn" to "News", "bbc" to "News", "cnbc" to "News",
+            "msnbc" to "News", "bloomberg" to "News", "euronews" to "News",
+            "weather" to "News", "24/7" to "News", "noticias" to "News", "info" to "News",
+            "sport" to "Sports", "sports" to "Sports", "espn" to "Sports", "football" to "Sports",
+            "soccer" to "Sports", "nba" to "Sports", "nfl" to "Sports", "mlb" to "Sports",
+            "nhl" to "Sports", "racing" to "Sports", "golf" to "Sports", "tennis" to "Sports",
+            "fight" to "Sports", "boxing" to "Sports", "wrestling" to "Sports", "cricket" to "Sports",
+            "movie" to "Movies", "movies" to "Movies", "cinema" to "Movies", "film" to "Movies",
+            "films" to "Movies", "cine" to "Movies", "thriller" to "Movies", "horror" to "Movies",
+            "action" to "Movies", "western" to "Movies", "classic" to "Movies",
+            "music" to "Music", "mtv" to "Music", "vh1" to "Music", "hits" to "Music",
+            "rock" to "Music", "jazz" to "Music", "radio" to "Music", "pop" to "Music", "country" to "Music",
+            "kids" to "Kids", "cartoon" to "Kids", "nick" to "Kids", "disney" to "Kids",
+            "junior" to "Kids", "baby" to "Kids", "anime" to "Kids", "toon" to "Kids",
+            "doc" to "Documentary", "docs" to "Documentary", "documentary" to "Documentary",
+            "history" to "Documentary", "nature" to "Documentary", "science" to "Documentary",
+            "discovery" to "Documentary", "travel" to "Documentary", "food" to "Documentary", "cooking" to "Documentary",
+            "comedy" to "Entertainment", "drama" to "Entertainment", "series" to "Entertainment",
+            "show" to "Entertainment", "tv" to "Entertainment", "entertainment" to "Entertainment"
+        )
+
         private fun inferCategoryFromName(name: String): String {
+            if (name.isBlank()) return ""
             val lower = name.lowercase()
-            return when {
-                lower.contains("news") || lower.contains("cnn") || lower.contains("bbc") ||
-                    lower.contains("cnbc") || lower.contains("msnbc") || lower.contains("bloomberg") ||
-                    lower.contains("al jazeera") || lower.contains("euronews") || lower.contains("sky news") ||
-                    lower.contains("fox news") || lower.contains("weather") || lower.contains("24/7") ||
-                    lower.contains("noticias") || lower.contains("info") -> "News"
-                lower.contains("sport") || lower.contains("espn") || lower.contains("football") ||
-                    lower.contains("soccer") || lower.contains("nba") || lower.contains("nfl") ||
-                    lower.contains("mlb") || lower.contains("nhl") || lower.contains("racing") ||
-                    lower.contains("golf") || lower.contains("tennis") || lower.contains("fight") ||
-                    lower.contains("boxing") || lower.contains("wrestling") || lower.contains("cricket") -> "Sports"
-                lower.contains("movie") || lower.contains("cinema") || lower.contains("film") ||
-                    lower.contains("cine") || lower.contains("thriller") || lower.contains("horror") ||
-                    lower.contains("action") || lower.contains("western") || lower.contains("classic") -> "Movies"
-                lower.contains("music") || lower.contains("mtv") || lower.contains("vh1") ||
-                    lower.contains("hits") || lower.contains("rock") || lower.contains("jazz") ||
-                    lower.contains("radio") || lower.contains("pop") || lower.contains("country") -> "Music"
-                lower.contains("kids") || lower.contains("cartoon") || lower.contains("nick") ||
-                    lower.contains("disney") || lower.contains("junior") || lower.contains("baby") ||
-                    lower.contains("anime") || lower.contains("toon") -> "Kids"
-                lower.contains("doc") || lower.contains("history") || lower.contains("nature") ||
-                    lower.contains("science") || lower.contains("discovery") || lower.contains("nat geo") ||
-                    lower.contains("travel") || lower.contains("food") || lower.contains("cooking") -> "Documentary"
-                lower.contains("comedy") || lower.contains("drama") || lower.contains("series") ||
-                    lower.contains("show") || lower.contains("tv") || lower.contains("entertainment") -> "Entertainment"
-                else -> ""
+            if (lower.contains("al jazeera") || lower.contains("sky news") || lower.contains("fox news")) return "News"
+            if (lower.contains("nat geo")) return "Documentary"
+            var bestPriority = Int.MAX_VALUE
+            var bestCat = ""
+
+            fun considerToken(token: String) {
+                val cat = CATEGORY_KEYWORDS[token] ?: return
+                val prio = when (cat) {
+                    "News" -> 0
+                    "Sports" -> 1
+                    "Movies" -> 2
+                    "Music" -> 3
+                    "Kids" -> 4
+                    "Documentary" -> 5
+                    else -> 6
+                }
+                if (prio < bestPriority) {
+                    bestPriority = prio
+                    bestCat = cat
+                }
             }
+
+            var i = 0
+            val len = name.length
+            while (i < len) {
+                while (i < len && !name[i].isLetterOrDigit() && name[i] != '/') i++
+                val start = i
+                while (i < len && (name[i].isLetterOrDigit() || name[i] == '/')) i++
+                if (i > start) {
+                    val fullToken = lower.substring(start, i)
+                    val prevBest = bestPriority
+                    considerToken(fullToken)
+                    if (bestPriority == 0) return bestCat
+                    // Also split letter<->digit and CamelCase transitions (e.g. "ESPN2", "BBC1", "SkySports", "Movies4U")
+                    if (bestPriority == prevBest) {
+                        var subStart = start
+                        for (k in start + 1 until i) {
+                            val prev = name[k - 1]
+                            val cur = name[k]
+                            val boundary = (prev.isLetter() != cur.isLetter()) ||
+                                (prev.isLowerCase() && cur.isUpperCase())
+                            if (boundary) {
+                                considerToken(lower.substring(subStart, k))
+                                if (bestPriority == 0) return bestCat
+                                subStart = k
+                            }
+                        }
+                        if (subStart > start) {
+                            considerToken(lower.substring(subStart, i))
+                            if (bestPriority == 0) return bestCat
+                        }
+                    }
+                }
+            }
+            return bestCat
         }
 
         /**
@@ -481,12 +664,15 @@ class IptvRepository(private val context: Context) {
          * "Crime &amp; Mystery", or just the service name. Returns a plain genre, or "" when there is none.
          */
         private fun cleanServiceGroup(raw: String): String {
-            var g = raw.replace("&amp;", "&").replace("&#39;", "'").replace("&quot;", "\"").trim()
+            var g = if (raw.contains('&')) {
+                raw.replace("&amp;", "&").replace("&#39;", "'").replace("&quot;", "\"").trim()
+            } else {
+                raw.trim()
+            }
             if (g.contains(": ")) g = g.substringAfterLast(": ")
             g = g.trimStart { !it.isLetterOrDigit() }.trim()
             if (g.length == 2 && g.all { it.isLetter() }) return "National" // i.mjh.nz "Au" / "Nz"
-            val noise = setOf("undefined", "uncategorized", "other", "vidaa", "freelivesports", "general")
-            return if (g.lowercase() in noise) "" else g
+            return if (g.lowercase() in SERVICE_GROUP_NOISE) "" else g
         }
 
         private fun normalizeCountryName(raw: String): String {

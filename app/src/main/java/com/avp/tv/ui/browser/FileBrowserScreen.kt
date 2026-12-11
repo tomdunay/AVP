@@ -68,6 +68,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.text.font.FontWeight
@@ -117,7 +118,7 @@ fun FileBrowserScreen(
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
 
-    var showSearchBar by remember { mutableStateOf(false) }
+    var showSearchBar by remember { mutableStateOf(state.searchQuery.isNotEmpty()) }
     var hideWatched by remember { mutableStateOf(false) }
     var contextItem by remember { mutableStateOf<NetworkFileItem?>(null) }
 
@@ -161,9 +162,9 @@ fun FileBrowserScreen(
         state.currentDirectUri,
         state.isLoading,
         state.initialScrollIndex,
-        displayedItems.size
+        displayedItems.isNotEmpty()
     ) {
-        if (state.isLoading || displayedItems.isEmpty()) return@LaunchedEffect
+        if (state.isLoading || displayedItems.isEmpty() || showSearchBar || state.searchQuery.isNotBlank()) return@LaunchedEffect
         val target = state.initialScrollIndex.coerceIn(0, (displayedItems.size - 1).coerceAtLeast(0))
         if (state.viewMode == ViewMode.LIST) {
             listState.scrollToItem(target)
@@ -242,7 +243,11 @@ fun FileBrowserScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                itemsIndexed(state.breadcrumbs) { idx, crumb ->
+                itemsIndexed(
+                    items = state.breadcrumbs,
+                    key = { idx, crumb -> "${idx}_$crumb" },
+                    contentType = { _, _ -> "breadcrumb" }
+                ) { idx, crumb ->
                     val isLast = idx == state.breadcrumbs.lastIndex
                     Surface(
                         onClick = { onNavigateToBreadcrumb(idx) },
@@ -861,7 +866,7 @@ private fun FileGridCard(
 @Composable
 private fun ShimmerLoadingList() {
     val infiniteTransition = rememberInfiniteTransition(label = "shimmer")
-    val alpha by infiniteTransition.animateFloat(
+    val alphaState = infiniteTransition.animateFloat(
         initialValue = 0.35f,
         targetValue = 0.72f,
         animationSpec = infiniteRepeatable(
@@ -872,7 +877,10 @@ private fun ShimmerLoadingList() {
     )
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxSize().padding(top = 4.dp, end = 12.dp)
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(top = 4.dp, end = 12.dp)
+            .graphicsLayer { alpha = alphaState.value }
     ) {
         repeat(8) {
             Row(
@@ -880,7 +888,7 @@ private fun ShimmerLoadingList() {
                     .fillMaxWidth()
                     .height(62.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(AvpColors.Surface.copy(alpha = alpha))
+                    .background(AvpColors.Surface)
                     .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -888,7 +896,7 @@ private fun ShimmerLoadingList() {
                     modifier = Modifier
                         .size(38.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(AvpColors.SurfaceElevated.copy(alpha = alpha))
+                        .background(AvpColors.SurfaceElevated)
                 )
                 Spacer(Modifier.width(14.dp))
                 Box(
@@ -896,7 +904,7 @@ private fun ShimmerLoadingList() {
                         .fillMaxWidth(if (it % 2 == 0) 0.55f else 0.42f)
                         .height(16.dp)
                         .clip(RoundedCornerShape(6.dp))
-                        .background(AvpColors.SurfaceElevated.copy(alpha = alpha))
+                        .background(AvpColors.SurfaceElevated)
                 )
             }
         }

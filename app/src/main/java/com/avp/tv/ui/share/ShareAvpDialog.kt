@@ -27,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -97,10 +98,16 @@ fun ShareAvpDialog(onDismiss: () -> Unit) {
     // Run the download server only while this dialog is open
     LaunchedEffect(server, localIp) {
         if (server == null || localIp == null) return@LaunchedEffect
-        server.onDownloadStarted = { client -> lastDownloadFrom = client }
-        runCatching { withContext(Dispatchers.IO) { server.start(localIp) } }
-            .onSuccess { port = it }
-            .onFailure { serverError = it.message ?: str(R.string.share_couldnt_start_generic) }
+        server.onDownloadStarted = { client ->
+            scope.launch(Dispatchers.Main) { lastDownloadFrom = client }
+        }
+        try {
+            port = withContext(Dispatchers.IO) { server.start(localIp) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            serverError = e.message ?: str(R.string.share_couldnt_start_generic)
+        }
     }
     DisposableEffect(server) {
         onDispose { server?.shutdown() }
@@ -116,7 +123,13 @@ fun ShareAvpDialog(onDismiss: () -> Unit) {
 
     val address = if (localIp != null && port != null) "${localIp.hostAddress}:$port" else null
     val downloadUrl = address?.let { "http://$it/AVP.apk" }
-    val qr = remember(downloadUrl) { downloadUrl?.let { qrBitmap(it) } }
+    val qr by produceState<ImageBitmap?>(initialValue = null, key1 = downloadUrl) {
+        value = if (downloadUrl != null) {
+            withContext(Dispatchers.Default) { runCatching { qrBitmap(downloadUrl) }.getOrNull() }
+        } else {
+            null
+        }
+    }
 
     fun startScan() {
         if (isScanning) return
@@ -141,21 +154,29 @@ fun ShareAvpDialog(onDismiss: () -> Unit) {
         if (activePush != null) return
         activePush = target.host
         pushStates[target.host] = PushState.Connecting
+        var pushDone = false
         scope.launch {
             try {
                 val model = pusher.install(target, file) { stage ->
-                    pushStates[target.host] = when (stage) {
+                    val nextState = when (stage) {
                         TvPusher.Stage.Connecting -> PushState.Connecting
                         is TvPusher.Stage.Installing -> PushState.Installing(
                             stage.model,
                             if (stage.totalBytes > 0) ((stage.sentBytes * 100) / stage.totalBytes).toInt() else 0
                         )
                     }
+                    scope.launch { if (!pushDone) pushStates[target.host] = nextState }
                 }
+                pushDone = true
                 pushStates[target.host] = PushState.Done(model)
             } catch (e: CancellationException) {
+                pushDone = true
                 throw e
+            } catch (e: TvPusher.IncompatibleTargetException) {
+                pushDone = true
+                pushStates[target.host] = PushState.Failed(e.message ?: str(R.string.install_failed))
             } catch (e: Exception) {
+                pushDone = true
                 val wasConnecting = pushStates[target.host] is PushState.Connecting
                 pushStates[target.host] = PushState.Failed(
                     if (wasConnecting) {
@@ -165,12 +186,20 @@ fun ShareAvpDialog(onDismiss: () -> Unit) {
                     }
                 )
             } finally {
+                pushDone = true
                 activePush = null
             }
         }
     }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(
+        onDismissRequest = { if (activePush == null) onDismiss() },
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnBackPress = activePush == null,
+            dismissOnClickOutside = activePush == null
+        )
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth(0.94f)
@@ -205,9 +234,10 @@ fun ShareAvpDialog(onDismiss: () -> Unit) {
                                 .padding(8.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            if (qr != null) {
+                            val qrImg = qr
+                            if (qrImg != null) {
                                 Image(
-                                    bitmap = qr,
+                                    bitmap = qrImg,
                                     contentDescription = str(R.string.qr_code_for, downloadUrl.orEmpty()),
                                     filterQuality = FilterQuality.None,
                                     modifier = Modifier.size(174.dp)
@@ -262,7 +292,7 @@ fun ShareAvpDialog(onDismiss: () -> Unit) {
                             TvRow(
                                 target = target,
                                 state = pushStates[target.host],
-                                enabled = activePush == null,
+                                enabled = activePush == null && !isScanning,
                                 onClick = { pushTo(target) }
                             )
                         }
@@ -362,7 +392,7 @@ private fun ErrorText(text: String) {
     Text(text, style = MaterialTheme.typography.bodyMedium, color = AvpColors.Danger)
 }
 
-private fun qrBitmap(content: String, size: Int = 512): ImageBitmap {
+private fun qrBitmap(content: String, size: Int = 256): ImageBitmap {
     val matrix = QRCodeWriter().encode(
         content,
         BarcodeFormat.QR_CODE,

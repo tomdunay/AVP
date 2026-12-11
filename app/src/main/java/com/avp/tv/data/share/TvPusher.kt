@@ -7,13 +7,18 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import dadb.AdbKeyPair
 import dadb.Dadb
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import okio.Buffer
 import okio.BufferedSource
 import okio.ForwardingSource
@@ -38,6 +43,9 @@ class TvPusher(context: Context) {
     private val appContext = context.applicationContext
     private val keyDir = File(appContext.filesDir, "adb_keys")
 
+    /** Thrown when the target TV connected over ADB, but cannot install this ARM APK. */
+    class IncompatibleTargetException(message: String) : IOException(message)
+
     sealed interface Stage {
         data object Connecting : Stage
         data class Installing(val model: String, val sentBytes: Long, val totalBytes: Long) : Stage
@@ -50,12 +58,13 @@ class TvPusher(context: Context) {
         // Never scan more than the local /24, even on larger networks
         val effectivePrefix = maxOf(prefix, 24)
         val hostCount = (1 shl (32 - effectivePrefix)) - 2
+        if (hostCount <= 0) return@withContext emptyList()
         val base = ((bytes[0].toInt() and 0xFF) shl 24) or ((bytes[1].toInt() and 0xFF) shl 16) or
             ((bytes[2].toInt() and 0xFF) shl 8) or (bytes[3].toInt() and 0xFF)
         val network = base and (-1 shl (32 - effectivePrefix))
         val ownHost = own.hostAddress
 
-        val semaphore = Semaphore(48)
+        val semaphore = Semaphore(32)
         coroutineScope {
             (1..hostCount).map { offset ->
                 async {
@@ -63,7 +72,7 @@ class TvPusher(context: Context) {
                     val host = "${(ip ushr 24) and 0xFF}.${(ip ushr 16) and 0xFF}.${(ip ushr 8) and 0xFF}.${ip and 0xFF}"
                     if (host == ownHost) return@async null
                     semaphore.withPermit {
-                        if (isPortOpen(host, ADB_PORT, 600)) AdbTarget(host) else null
+                        if (isPortOpen(host, ADB_PORT, 400)) AdbTarget(host) else null
                     }
                 }
             }.awaitAll().filterNotNull()
@@ -77,52 +86,86 @@ class TvPusher(context: Context) {
     suspend fun install(target: AdbTarget, apk: File, onStage: (Stage) -> Unit): String =
         withContext(Dispatchers.IO) {
             onStage(Stage.Connecting)
-            withFullSpeedWifi { installLocked(target, apk, onStage) }
-        }
-
-    private fun installLocked(target: AdbTarget, apk: File, onStage: (Stage) -> Unit): String {
-        // Generous read timeout: the first connection waits for someone to press Allow on the TV,
-        // and installing a ~100 MB APK on a TV stick can take a while.
-        val result = Dadb.create(target.host, target.port, keyPair(), CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS).use { dadb ->
-            val model = dadb.shell("getprop ro.product.model").output.trim().ifBlank { target.host }
-            val abis = dadb.shell("getprop ro.product.cpu.abilist").output
-            if (!abis.contains("armeabi-v7a") && !abis.contains("arm64-v8a")) {
-                throw IOException(str(R.string.not_arm_device, model, abis.trim()))
-            }
-
-            val total = apk.length()
-            var sent = 0L
-            var lastReported = -1L
-            onStage(Stage.Installing(model, 0L, total))
-            val counting = object : ForwardingSource(apk.source()) {
-                override fun read(sink: Buffer, byteCount: Long): Long {
-                    val n = super.read(sink, byteCount)
-                    if (n > 0) {
-                        sent += n
-                        // Report roughly every 1%
-                        if (sent - lastReported >= total / 100 || sent == total) {
-                            lastReported = sent
-                            onStage(Stage.Installing(model, sent, total))
-                        }
-                    }
-                    return n
+            val activeDadb = AtomicReference<Dadb?>(null)
+            val cancelled = AtomicBoolean(false)
+            val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { cause ->
+                if (cause is CancellationException) {
+                    cancelled.set(true)
+                    runCatching { activeDadb.getAndSet(null)?.close() }
                 }
             }
             try {
-                counting.buffer().use { source ->
-                    if (!flowControlledInstall(dadb, source, total)) {
-                        // Reflection unavailable: fall back to dadb's own (unthrottled) installer
-                        dadb.install(source, total, "-r")
+                withFullSpeedWifi { installLocked(target, apk, onStage, activeDadb, cancelled) }
+            } finally {
+                cancelHandle?.dispose()
+            }
+        }
+
+    private fun installLocked(
+        target: AdbTarget,
+        apk: File,
+        onStage: (Stage) -> Unit,
+        activeDadb: AtomicReference<Dadb?>,
+        cancelled: AtomicBoolean
+    ): String {
+        // Generous read timeout: the first connection waits for someone to press Allow on the TV,
+        // and installing a ~100 MB APK on a TV stick can take a while.
+        val dadb = Dadb.create(target.host, target.port, keyPair(), CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS)
+        activeDadb.set(dadb)
+        if (cancelled.get()) {
+            runCatching { dadb.close() }
+            throw CancellationException("Install cancelled")
+        }
+        val result = dadb.use { conn ->
+            try {
+                val model = conn.shell("getprop ro.product.model").output.trim().ifBlank { target.host }
+                val abis = conn.shell("getprop ro.product.cpu.abilist").output
+                if (!abis.contains("armeabi-v7a") && !abis.contains("arm64-v8a")) {
+                    throw IncompatibleTargetException(str(R.string.not_arm_device, model, abis.trim()))
+                }
+
+                val total = apk.length()
+                var sent = 0L
+                var lastReported = -1L
+                onStage(Stage.Installing(model, 0L, total))
+                val counting = object : ForwardingSource(apk.source()) {
+                    override fun read(sink: Buffer, byteCount: Long): Long {
+                        if (cancelled.get()) throw CancellationException("Install cancelled")
+                        val n = super.read(sink, byteCount)
+                        if (n > 0) {
+                            sent += n
+                            // Report roughly every 1%
+                            if (sent - lastReported >= total / 100 || sent == total) {
+                                lastReported = sent
+                                onStage(Stage.Installing(model, sent, total))
+                            }
+                        }
+                        return n
                     }
                 }
-            } catch (e: IOException) {
-                throw IOException(friendlyInstallError(e.message.orEmpty()), e)
+                try {
+                    counting.buffer().use { source ->
+                        if (!flowControlledInstall(conn, source, total, cancelled)) {
+                            // Reflection unavailable: fall back to dadb's own (unthrottled) installer
+                            conn.install(source, total, "-r")
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: IOException) {
+                    if (cancelled.get()) throw CancellationException("Install cancelled")
+                    throw IOException(friendlyInstallError(e.message.orEmpty()), e)
+                }
+                // A sideloaded app is not precompiled (Play Store installs are): until Android gets to it,
+                // the UI runs interpreted and D-pad navigation stutters on TV hardware. Compile it now.
+                // Best effort: the app is installed either way.
+                if (!cancelled.get()) {
+                    runCatching { conn.shell("cmd package compile -m speed -f $PACKAGE_NAME") }
+                }
+                model
+            } finally {
+                activeDadb.compareAndSet(conn, null)
             }
-            // A sideloaded app is not precompiled (Play Store installs are): until Android gets to it,
-            // the UI runs interpreted and D-pad navigation stutters on TV hardware. Compile it now.
-            // Best effort: the app is installed either way.
-            runCatching { dadb.shell("cmd package compile -m speed -f $PACKAGE_NAME") }
-            model
         }
         return result
     }
@@ -151,26 +194,20 @@ class TvPusher(context: Context) {
      * Android 9 Fire Sticks) can't keep up with: the connection drops with "broken pipe".
      * Returns false if dadb's internals couldn't be reached, so the caller can fall back.
      */
-    private fun flowControlledInstall(dadb: Dadb, source: BufferedSource, total: Long): Boolean {
-        val streamClass = runCatching { Class.forName("dadb.AdbStreamImpl") }.getOrNull() ?: return false
-        val nextMessage = runCatching {
-            streamClass.getDeclaredMethod("nextMessage", Int::class.javaPrimitiveType).apply { isAccessible = true }
-        }.getOrNull() ?: return false
-        val maxPayloadField = runCatching {
-            streamClass.getDeclaredField("maxPayloadSize").apply { isAccessible = true }
-        }.getOrNull() ?: return false
-        // Packets are written straight through dadb's AdbWriter rather than the stream's sink:
-        // the sink passes its whole 256 KB buffer to the writer, which checksums the entire array
-        // instead of just the bytes sent. Android 9+ ignores the checksum, but older adbd builds
-        // (Fire OS 6 / Android 7.1 sticks) verify it and drop the connection ("broken pipe").
-        val writerField = runCatching { streamClass.getDeclaredField("adbWriter").apply { isAccessible = true } }.getOrNull() ?: return false
-        val localIdField = runCatching { streamClass.getDeclaredField("localId").apply { isAccessible = true } }.getOrNull() ?: return false
-        val remoteIdField = runCatching { streamClass.getDeclaredField("remoteId").apply { isAccessible = true } }.getOrNull() ?: return false
-        val int = Int::class.javaPrimitiveType
-        val writeWrite = runCatching {
-            Class.forName("dadb.AdbWriter").getDeclaredMethod("writeWrite", int, int, ByteArray::class.java, int, int)
-                .apply { isAccessible = true }
-        }.getOrNull() ?: return false
+    private fun flowControlledInstall(
+        dadb: Dadb,
+        source: BufferedSource,
+        total: Long,
+        cancelled: AtomicBoolean
+    ): Boolean {
+        val handles = cachedDadbHandles ?: return false
+        val streamClass = handles.streamClass
+        val nextMessage = handles.nextMessage
+        val maxPayloadField = handles.maxPayloadField
+        val writerField = handles.writerField
+        val localIdField = handles.localIdField
+        val remoteIdField = handles.remoteIdField
+        val writeWrite = handles.writeWrite
 
         dadb.open("exec:cmd package install -S $total -r").use { stream ->
             if (!streamClass.isInstance(stream)) return false
@@ -181,6 +218,7 @@ class TvPusher(context: Context) {
             val buf = ByteArray(chunk)
             var remaining = total
             while (remaining > 0) {
+                if (cancelled.get()) throw CancellationException("Install cancelled")
                 // Fill the whole packet first: a BufferedSource read returns at most 8 KB, and
                 // sending 8 KB packets means ~13,000 acknowledged round trips instead of ~400.
                 val n = minOf(chunk.toLong(), remaining).toInt()
@@ -217,6 +255,34 @@ class TvPusher(context: Context) {
     }
 
     companion object {
+        private class DadbReflectionHandles(
+            val streamClass: Class<*>,
+            val nextMessage: java.lang.reflect.Method,
+            val maxPayloadField: java.lang.reflect.Field,
+            val writerField: java.lang.reflect.Field,
+            val localIdField: java.lang.reflect.Field,
+            val remoteIdField: java.lang.reflect.Field,
+            val writeWrite: java.lang.reflect.Method
+        )
+
+        private val cachedDadbHandles: DadbReflectionHandles? by lazy {
+            runCatching {
+                val sc = Class.forName("dadb.AdbStreamImpl")
+                val int = Int::class.javaPrimitiveType
+                DadbReflectionHandles(
+                    streamClass = sc,
+                    nextMessage = sc.getDeclaredMethod("nextMessage", int).apply { isAccessible = true },
+                    maxPayloadField = sc.getDeclaredField("maxPayloadSize").apply { isAccessible = true },
+                    writerField = sc.getDeclaredField("adbWriter").apply { isAccessible = true },
+                    localIdField = sc.getDeclaredField("localId").apply { isAccessible = true },
+                    remoteIdField = sc.getDeclaredField("remoteId").apply { isAccessible = true },
+                    writeWrite = Class.forName("dadb.AdbWriter")
+                        .getDeclaredMethod("writeWrite", int, int, ByteArray::class.java, int, int)
+                        .apply { isAccessible = true }
+                )
+            }.getOrNull()
+        }
+
         private const val PACKAGE_NAME = "com.avp.tv"
         private const val CONNECT_TIMEOUT_MS = 4_000
         private const val READ_TIMEOUT_MS = 120_000

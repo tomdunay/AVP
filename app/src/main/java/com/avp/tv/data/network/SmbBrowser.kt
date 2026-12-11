@@ -32,13 +32,17 @@ import java.util.concurrent.TimeUnit
  */
 class SmbBrowser {
 
-    private val config: SmbConfig = SmbConfig.builder()
-        .withTimeout(3, TimeUnit.SECONDS)
-        .withSoTimeout(6, TimeUnit.SECONDS)
-        .withMultiProtocolNegotiate(true)
-        .build()
+    private val config: SmbConfig by lazy {
+        SmbConfig.builder()
+            .withTimeout(6, TimeUnit.SECONDS)
+            .withSoTimeout(10, TimeUnit.SECONDS)
+            .withReadBufferSize(64 * 1024)
+            .withWriteBufferSize(64 * 1024)
+            .withMultiProtocolNegotiate(true)
+            .build()
+    }
 
-    private val client = SMBClient(config)
+    private val client: SMBClient by lazy { SMBClient(config) }
 
     private data class PooledSession(
         val connection: Connection,
@@ -49,7 +53,7 @@ class SmbBrowser {
     private val sessions = ConcurrentHashMap<String, PooledSession>()
 
     private fun sessionKey(server: NetworkServer): String =
-        "${server.host}:${server.port}:${server.domain}:${server.username}"
+        "${server.host}:${server.port}:${server.domain}:${server.username}:${server.password.hashCode()}"
 
     private fun buildAuthContext(server: NetworkServer): AuthenticationContext {
         return if (server.username.isBlank()) {
@@ -63,44 +67,48 @@ class SmbBrowser {
         }
     }
 
-    private val sessionLock = Any()
+    // Per-server locks so one slow/unreachable NAS never blocks Multi-TV sync or browsing another server
+    private val serverLocks = ConcurrentHashMap<String, Any>()
+    private fun lockForKey(key: String): Any = serverLocks.computeIfAbsent(key) { Any() }
 
-    private fun getOrCreateShare(server: NetworkServer, shareName: String): DiskShare = synchronized(sessionLock) {
+    private fun getOrCreateShare(server: NetworkServer, shareName: String): DiskShare {
         val key = sessionKey(server)
-        val existing = sessions[key]
-        if (existing != null && existing.connection.isConnected) {
-            val cachedShare = existing.shares[shareName]
-            if (cachedShare != null && cachedShare.isConnected) {
-                return@synchronized cachedShare
+        return synchronized(lockForKey(key)) {
+            val existing = sessions[key]
+            if (existing != null && existing.connection.isConnected) {
+                val cachedShare = existing.shares[shareName]
+                if (cachedShare != null && cachedShare.isConnected) {
+                    return@synchronized cachedShare
+                }
+                try {
+                    val share = existing.session.connectShare(shareName) as DiskShare
+                    existing.shares[shareName] = share
+                    return@synchronized share
+                } catch (_: Exception) {
+                    closeSessionLocked(key)
+                }
+            } else if (existing != null) {
+                closeSessionLocked(key)
             }
-            try {
-                val share = existing.session.connectShare(shareName) as DiskShare
-                existing.shares[shareName] = share
-                return@synchronized share
-            } catch (_: Exception) {
-                closeSession(key)
-            }
-        } else if (existing != null) {
-            closeSession(key)
-        }
 
-        val resolvedHost = NetBiosResolver.resolveHost(server.host)
-        val port = if (server.port > 0) server.port else 445
-        val connection = client.connect(resolvedHost, port)
-        try {
-            val session = authenticateWithFallback(connection, server)
-            val share = session.connectShare(shareName) as DiskShare
-            val pooled = PooledSession(connection, session)
-            pooled.shares[shareName] = share
-            sessions.put(key, pooled)?.let { old ->
-                old.shares.values.forEach { runCatching { it.close() } }
-                runCatching { old.session.close() }
-                runCatching { old.connection.close() }
+            val resolvedHost = NetBiosResolver.resolveHost(server.host)
+            val port = if (server.port > 0) server.port else 445
+            val connection = client.connect(resolvedHost, port)
+            try {
+                val session = authenticateWithFallback(connection, server)
+                val share = session.connectShare(shareName) as DiskShare
+                val pooled = PooledSession(connection, session)
+                pooled.shares[shareName] = share
+                sessions.put(key, pooled)?.let { old ->
+                    old.shares.values.forEach { runCatching { it.close() } }
+                    runCatching { old.session.close() }
+                    runCatching { old.connection.close() }
+                }
+                share
+            } catch (t: Throwable) {
+                runCatching { connection.close() }
+                throw t
             }
-            share
-        } catch (t: Throwable) {
-            runCatching { connection.close() }
-            throw t
         }
     }
 
@@ -116,11 +124,15 @@ class SmbBrowser {
         }
     }
 
-    private fun closeSession(key: String) {
+    private fun closeSessionLocked(key: String) {
         val pooled = sessions.remove(key) ?: return
         pooled.shares.values.forEach { runCatching { it.close() } }
         runCatching { pooled.session.close() }
         runCatching { pooled.connection.close() }
+    }
+
+    private fun closeSession(key: String) {
+        synchronized(lockForKey(key)) { closeSessionLocked(key) }
     }
 
     /**
@@ -182,7 +194,7 @@ class SmbBrowser {
         server: NetworkServer,
         item: NetworkFileItem
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
+        try {
             val (shareName, targetPath) = resolveShareAndPathForItem(server, item)
             require(shareName.isNotBlank()) { "Cannot delete a top-level SMB share root" }
             require(targetPath.isNotBlank()) { "Cannot delete a top-level SMB share root" }
@@ -228,7 +240,11 @@ class SmbBrowser {
                 )
                 runCatching { Log.d("AVP_SMB_DELETE", "Deleted via jCIFS: //$shareName/$targetPath") }
             }
-            Unit
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Result.failure(e)
         }
     }
 
@@ -278,34 +294,43 @@ class SmbBrowser {
     }
 
     suspend fun testConnection(server: NetworkServer): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
+        try {
             val resolvedHost = NetBiosResolver.resolveHost(server.host)
             val port = if (server.port > 0) server.port else 445
-            client.connect(resolvedHost, port).use { conn ->
+            val (topShare, _) = resolveShareAndPath(server, "")
+            val msg = client.connect(resolvedHost, port).use { conn ->
                 authenticateWithFallback(conn, server).use { session ->
-                    if (server.shareName.isNotBlank()) {
-                        (session.connectShare(server.shareName) as DiskShare).use { share ->
+                    if (topShare.isNotBlank()) {
+                        (session.connectShare(topShare) as DiskShare).use { share ->
                             share.list("")
                         }
-                        str(R.string.connected_to, "//${resolvedHost}/${server.shareName}")
+                        str(R.string.connected_to, "//${resolvedHost}/${topShare}")
                     } else {
                         str(R.string.authenticated_with, resolvedHost)
                     }
                 }
             }
+            Result.success(msg)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Result.failure(e)
         }
     }
 
     fun resolveShareAndPath(server: NetworkServer, relativePath: String): Pair<String, String> {
-        val cleaned = relativePath.trim('/', '\\')
-        if (server.shareName.isNotBlank()) {
-            return server.shareName.trim('/', '\\') to cleaned
+        val cleanedRel = relativePath.replace('\\', '/').trim('/')
+        val cleanedShare = server.shareName.replace('\\', '/').trim('/')
+        val combined = when {
+            cleanedShare.isBlank() -> cleanedRel
+            cleanedRel.isBlank() -> cleanedShare
+            else -> "$cleanedShare/$cleanedRel"
         }
-        val firstSlash = cleaned.indexOf('/')
+        val firstSlash = combined.indexOf('/')
         return if (firstSlash < 0) {
-            cleaned to ""
+            combined to ""
         } else {
-            cleaned.substring(0, firstSlash) to cleaned.substring(firstSlash + 1)
+            combined.substring(0, firstSlash) to combined.substring(firstSlash + 1)
         }
     }
 
@@ -313,12 +338,12 @@ class SmbBrowser {
         server: NetworkServer,
         relativePath: String
     ): Result<String?> = withContext(Dispatchers.IO) {
-        runCatching {
+        try {
             val (shareName, filePath) = resolveShareAndPath(server, relativePath)
             require(shareName.isNotBlank()) { "Share name is required to read sync file (set Sync Folder to <ShareName>/...)" }
             require(filePath.isNotBlank()) { "File path is required" }
 
-            try {
+            val text = try {
                 val share = try {
                     getOrCreateShare(server, shareName)
                 } catch (_: Exception) {
@@ -328,22 +353,29 @@ class SmbBrowser {
 
                 val smbPath = filePath.replace('/', '\\').trim('\\')
                 if (!share.fileExists(smbPath)) {
-                    return@runCatching null
-                }
-                share.openFile(
-                    smbPath,
-                    EnumSet.of(AccessMask.GENERIC_READ),
-                    null,
-                    SMB2ShareAccess.ALL,
-                    SMB2CreateDisposition.FILE_OPEN,
                     null
-                ).use { file ->
-                    file.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                } else {
+                    share.openFile(
+                        smbPath,
+                        EnumSet.of(AccessMask.GENERIC_READ),
+                        null,
+                        SMB2ShareAccess.ALL,
+                        SMB2CreateDisposition.FILE_OPEN,
+                        null
+                    ).use { file ->
+                        file.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    }
                 }
             } catch (err: Throwable) {
                 if (err is CancellationException) throw err
+                closeSession(sessionKey(server))
                 JcifsFallbackClient.readTextFile(server, shareName, filePath)
             }
+            Result.success(text)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Result.failure(e)
         }
     }
 
@@ -352,7 +384,7 @@ class SmbBrowser {
         relativePath: String,
         content: String
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
+        try {
             val (shareName, filePath) = resolveShareAndPath(server, relativePath)
             require(shareName.isNotBlank()) { "Share name is required to write sync file (set Sync Folder to <ShareName>/...)" }
             require(filePath.isNotBlank()) { "File path is required" }
@@ -400,12 +432,20 @@ class SmbBrowser {
                 }
             } catch (err: Throwable) {
                 if (err is CancellationException) throw err
+                closeSession(sessionKey(server))
                 JcifsFallbackClient.writeTextFile(server, shareName, filePath, content)
             }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Result.failure(e)
         }
     }
 
     fun closeAll() {
-        sessions.keys.toList().forEach { closeSession(it) }
+        for (key in sessions.keys.toList()) {
+            closeSession(key)
+        }
     }
 }

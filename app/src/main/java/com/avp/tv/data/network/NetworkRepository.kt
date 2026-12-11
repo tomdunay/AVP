@@ -25,8 +25,29 @@ class NetworkRepository(
     val directoryCache: DirectoryLruCache = DirectoryLruCache(maxEntries = 128)
 ) {
     // Remembers hosts where SMBJ cannot connect (e.g. NetBIOS-only names like READYSHARE or SMBv1)
-    // so subsequent folder clicks skip SMBJ immediately in 0ms instead of waiting for a timeout!
-    private val smbjUnavailableHosts = ConcurrentHashMap.newKeySet<String>()
+    // with a TTL so subsequent folder clicks skip SMBJ immediately without permanently downgrading
+    // healthy hosts on transient Wi-Fi glitches or per-folder access errors.
+    private val smbjUnavailableHosts = ConcurrentHashMap<String, Long>()
+    private val smbjUnavailableTtlMs = 5L * 60L * 1000L
+
+    private fun isSmbjUnavailable(hostKey: String): Boolean {
+        val failedAt = smbjUnavailableHosts[hostKey] ?: return false
+        if (System.currentTimeMillis() - failedAt > smbjUnavailableTtlMs) {
+            smbjUnavailableHosts.remove(hostKey, failedAt)
+            return false
+        }
+        return true
+    }
+
+    private fun isFolderOrAuthSmbError(err: Throwable): Boolean {
+        val msg = generateSequence(err) { it.cause }
+            .mapNotNull { it.message }
+            .joinToString(" ")
+        return msg.contains("STATUS_ACCESS_DENIED", ignoreCase = true) ||
+            msg.contains("STATUS_OBJECT_NAME_NOT_FOUND", ignoreCase = true) ||
+            msg.contains("STATUS_OBJECT_PATH_NOT_FOUND", ignoreCase = true) ||
+            msg.contains("STATUS_LOGON_FAILURE", ignoreCase = true)
+    }
 
     fun cacheKey(server: NetworkServer, relativePath: String, directUri: String? = null): String =
         if (!directUri.isNullOrBlank()) {
@@ -58,18 +79,22 @@ class NetworkRepository(
             }
         }
 
-        return runCatching {
+        return try {
             val rawItems = when (server.protocol) {
                 NetworkProtocol.SMB -> {
                     val hostKey = "${server.host.trim().lowercase()}:${server.port}"
                     val (shareName, _) = smbBrowser.resolveShareAndPath(server, relativePath)
-                    if (shareName.isNotBlank() && hostKey !in smbjUnavailableHosts) {
-                        runCatching {
+                    if (shareName.isNotBlank() && !isSmbjUnavailable(hostKey)) {
+                        try {
                             smbBrowser.listDirectory(server, relativePath)
-                        }.getOrElse { smbErr ->
+                        } catch (smbErr: Throwable) {
                             if (smbErr is CancellationException) throw smbErr
-                            Log.w(REPO_TAG, "SMBJ failed for $hostKey (${smbErr.message}), remembering LibVLC-only")
-                            smbjUnavailableHosts.add(hostKey)
+                            if (!isFolderOrAuthSmbError(smbErr)) {
+                                Log.w(REPO_TAG, "SMBJ failed for $hostKey (${smbErr.message}), remembering LibVLC-only")
+                                smbjUnavailableHosts[hostKey] = System.currentTimeMillis()
+                            } else {
+                                Log.w(REPO_TAG, "SMBJ folder/auth error for $hostKey (${smbErr.message}), trying LibVLC fallback")
+                            }
                             val fallbackUri = directUri?.takeIf { it.isNotBlank() }
                                 ?: FileFormatUtils.buildVlcUri(server, relativePath)
                             libVlcBrowser.listUri(server, relativePath, fallbackUri)
@@ -90,7 +115,11 @@ class NetworkRepository(
             if (rawItems.isNotEmpty()) {
                 directoryCache.put(key, rawItems)
             }
-            rawItems
+            Result.success(rawItems)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Result.failure(e)
         }
     }
 
@@ -102,7 +131,12 @@ class NetworkRepository(
             NetworkProtocol.SMB -> {
                 val res = smbBrowser.deleteItem(server, item)
                 if (res.isSuccess) {
-                    directoryCache.clear()
+                    // Only invalidate cache entries for this server instead of wiping all 128 cached folders
+                    val serverPrefix = "${server.id}:"
+                    val uriPrefix = "uri:${server.id}:"
+                    directoryCache.invalidateWhere { key ->
+                        key.startsWith(serverPrefix) || key.startsWith(uriPrefix)
+                    }
                 }
                 res
             }
@@ -115,16 +149,24 @@ class NetworkRepository(
             NetworkProtocol.SMB -> {
                 val smbRes = smbBrowser.testConnection(server)
                 if (smbRes.isSuccess) smbRes
-                else runCatching {
+                else try {
                     val uri = FileFormatUtils.buildVlcUri(server, "")
-                    libVlcBrowser.listUri(server, "", uri)
-                    str(R.string.connected_via_libvlc, server.host)
+                    libVlcBrowser.listUri(server, "", uri, throwOnFailure = true)
+                    Result.success(str(R.string.connected_via_libvlc, server.host))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    Result.failure(e)
                 }
             }
-            else -> runCatching {
+            else -> try {
                 val uri = FileFormatUtils.buildVlcUri(server, "")
-                libVlcBrowser.listUri(server, "", uri)
-                str(R.string.connected_to, server.host)
+                libVlcBrowser.listUri(server, "", uri, throwOnFailure = true)
+                Result.success(str(R.string.connected_to, server.host))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Result.failure(e)
             }
         }
     }
@@ -171,10 +213,12 @@ class NetworkRepository(
         videoFileName: String,
         parentDirectUri: String? = null
     ): List<NetworkFileItem> {
-        val allItems = getCached(server, parentPath, parentDirectUri) ?: return emptyList()
-        val videoBase = FileFormatUtils.baseNameOf(videoFileName).lowercase()
-        return allItems.filter { item ->
-            item.isSubtitle && FileFormatUtils.baseNameOf(item.name).lowercase().startsWith(videoBase)
+        val subtitles = getCachedEntry(server, parentPath, parentDirectUri)?.subtitles ?: return emptyList()
+        if (subtitles.isEmpty()) return emptyList()
+        val videoBase = FileFormatUtils.baseNameOf(videoFileName)
+        return subtitles.filter { item ->
+            item.name.startsWith(videoBase, ignoreCase = true) &&
+                FileFormatUtils.baseNameOf(item.name).startsWith(videoBase, ignoreCase = true)
         }
     }
 

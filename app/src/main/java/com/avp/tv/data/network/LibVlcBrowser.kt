@@ -56,7 +56,16 @@ class LibVlcBrowser(private val context: Context) {
     private var activeCreds: Pair<String, String>? = null
 
     @Volatile
+    private var credsAttemptedForCurrentBrowse = false
+
+    @Volatile
     private var guestAttemptedForCurrentBrowse = false
+
+    @Volatile
+    private var authRejectedForCurrentBrowse = false
+
+    @Volatile
+    private var lastDialogError: String? = null
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val browseMutex = Mutex()
@@ -73,19 +82,30 @@ class LibVlcBrowser(private val context: Context) {
             ).also { vlc ->
                 Dialog.setCallbacks(vlc, object : Dialog.Callbacks {
                     override fun onDisplay(dialog: Dialog.ErrorMessage) {
+                        val msg = listOfNotNull(dialog.title?.takeIf { it.isNotBlank() }, dialog.text?.takeIf { it.isNotBlank() })
+                            .joinToString(": ")
+                        if (msg.isNotBlank()) lastDialogError = msg
                         Log.w(TAG, "VLC Dialog Error: ${dialog.title} - ${dialog.text}")
                     }
 
                     override fun onDisplay(dialog: Dialog.LoginDialog) {
                         val creds = activeCreds
                         if (creds != null && creds.first.isNotBlank()) {
-                            Log.d(TAG, "VLC LoginDialog: posting saved credentials for '${creds.first}'")
-                            dialog.postLogin(creds.first, creds.second, false)
+                            if (!credsAttemptedForCurrentBrowse) {
+                                credsAttemptedForCurrentBrowse = true
+                                Log.d(TAG, "VLC LoginDialog: posting saved credentials for '${creds.first}'")
+                                dialog.postLogin(creds.first, creds.second, false)
+                            } else {
+                                authRejectedForCurrentBrowse = true
+                                Log.w(TAG, "VLC LoginDialog: saved credentials rejected, dismissing")
+                                dialog.dismiss()
+                            }
                         } else if (!guestAttemptedForCurrentBrowse) {
                             guestAttemptedForCurrentBrowse = true
                             Log.d(TAG, "VLC LoginDialog: trying Guest login")
                             dialog.postLogin("Guest", "", false)
                         } else {
+                            authRejectedForCurrentBrowse = true
                             Log.w(TAG, "VLC LoginDialog: guest rejected, dismissing")
                             dialog.dismiss()
                         }
@@ -108,7 +128,8 @@ class LibVlcBrowser(private val context: Context) {
     suspend fun listUri(
         server: NetworkServer,
         relativePath: String,
-        targetUri: String
+        targetUri: String,
+        throwOnFailure: Boolean = false
     ): List<NetworkFileItem> = browseMutex.withLock {
         withContext(Dispatchers.IO) {
             val vlc = getLibVlc()
@@ -117,7 +138,10 @@ class LibVlcBrowser(private val context: Context) {
             } else {
                 null
             }
+            credsAttemptedForCurrentBrowse = false
             guestAttemptedForCurrentBrowse = false
+            authRejectedForCurrentBrowse = false
+            lastDialogError = null
 
             val normalizedUri = if (server.protocol == NetworkProtocol.SMB &&
                 !targetUri.endsWith("/") &&
@@ -134,11 +158,14 @@ class LibVlcBrowser(private val context: Context) {
             val collected = ArrayList<NetworkFileItem>()
             val seenUris = HashSet<String>()
             val collectLock = Any()
+            val browserLock = Any()
             val finished = AtomicBoolean(false)
             val activeBrowser = AtomicReference<MediaBrowser?>(null)
+            var browseError: Throwable? = null
+            var completedNormally = false
 
             try {
-                withTimeoutOrNull(9_000L) {
+                val res = withTimeoutOrNull(9_000L) {
                     suspendCancellableCoroutine<Unit> { cont ->
                         val listener = object : MediaBrowser.EventListener {
                             override fun onMediaAdded(index: Int, media: IMedia) {
@@ -196,39 +223,64 @@ class LibVlcBrowser(private val context: Context) {
                         }
 
                         mainHandler.post {
-                            if (finished.get() || !cont.isActive) return@post
-                            runCatching {
-                                val browser = MediaBrowser(vlc, listener, mainHandler)
-                                activeBrowser.set(browser)
-                                if (finished.get()) {
-                                    activeBrowser.getAndSet(null)?.release()
+                            val browserToStart = synchronized(browserLock) {
+                                if (finished.get() || !cont.isActive) return@post
+                                try {
+                                    MediaBrowser(vlc, listener, mainHandler).also { activeBrowser.set(it) }
+                                } catch (err: Throwable) {
+                                    browseError = err
+                                    Log.e(TAG, "MediaBrowser init failed: ${err.message}", err)
+                                    if (cont.isActive) cont.resume(Unit)
                                     return@post
                                 }
-                                browser.browse(Uri.parse(normalizedUri), MediaBrowser.Flag.Interact)
-                            }.onFailure { err ->
-                                Log.e(TAG, "MediaBrowser.browse failed: ${err.message}", err)
-                                if (cont.isActive) cont.resume(Unit)
+                            }
+                            // Run browse() under browserLock so finally cannot release() concurrently
+                            synchronized(browserLock) {
+                                if (finished.get() || activeBrowser.get() !== browserToStart) {
+                                    return@post
+                                }
+                                runCatching {
+                                    browserToStart.browse(Uri.parse(normalizedUri), MediaBrowser.Flag.Interact)
+                                }.onFailure { err ->
+                                    browseError = err
+                                    Log.e(TAG, "MediaBrowser.browse failed: ${err.message}", err)
+                                    if (cont.isActive) cont.resume(Unit)
+                                }
                             }
                         }
                     }
                 }
+                completedNormally = res != null
             } finally {
+                // Always clear credentials so subsequent discovery/browses never leak them
+                activeCreds = null
                 // Always release MediaBrowser BEFORE releasing browseMutex, so the next folder browse never
                 // races with teardown. Off the main thread: release() joins VLC's discovery threads.
-                // so the next folder browse never races with teardown!
-                finished.set(true)
-                val browserToRelease = activeBrowser.getAndSet(null)
+                val browserToRelease = synchronized(browserLock) {
+                    finished.set(true)
+                    activeBrowser.getAndSet(null)
+                }
                 if (browserToRelease != null) {
-                    val latch = java.util.concurrent.CountDownLatch(1)
+                    val done = kotlinx.coroutines.CompletableDeferred<Unit>()
                     browserReleaseExecutor.execute {
                         runCatching { browserToRelease.release() }
-                        latch.countDown()
+                        done.complete(Unit)
                     }
-                    runCatching { latch.await(1500, java.util.concurrent.TimeUnit.MILLISECONDS) }
+                    withTimeoutOrNull(1500L) { done.await() }
                 }
             }
 
             val snapshot = synchronized(collectLock) { ArrayList(collected) }
+            if (throwOnFailure && snapshot.isEmpty()) {
+                browseError?.let { throw it }
+                if (authRejectedForCurrentBrowse) {
+                    throw java.io.IOException("Authentication failed for ${server.host}")
+                }
+                lastDialogError?.let { throw java.io.IOException(it) }
+                if (!completedNormally) {
+                    throw java.io.IOException("Timed out connecting to ${server.host}")
+                }
+            }
             Log.d(TAG, "LibVlcBrowser returning ${snapshot.size} items in ${System.currentTimeMillis() - startMs}ms for $normalizedUri")
             snapshot
         }
@@ -286,7 +338,7 @@ class LanDiscoveryManager(
 
                 acquireMulticastLock()
                 startLibVlcMediaBrowserDiscovery(gen)
-                startNsdDiscovery()
+                startNsdDiscovery(gen)
             }
         }
     }
@@ -303,7 +355,7 @@ class LanDiscoveryManager(
         }
     }
 
-    private fun startNsdDiscovery() {
+    private fun startNsdDiscovery(gen: Long) {
         runCatching {
             val manager = context.applicationContext.getSystemService(Context.NSD_SERVICE) as? NsdManager
                 ?: return
@@ -311,21 +363,24 @@ class LanDiscoveryManager(
             val listener = object : NsdManager.DiscoveryListener {
                 override fun onDiscoveryStarted(regType: String) {}
                 override fun onServiceFound(service: NsdServiceInfo) {
+                    if (discoveryGen.get() != gen) return
                     runCatching {
                         @Suppress("DEPRECATION")
                         manager.resolveService(service, object : NsdManager.ResolveListener {
                             override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {}
                             override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
+                                if (discoveryGen.get() != gen) return
                                 @Suppress("DEPRECATION")
                                 val hostAddr = serviceInfo.host?.hostAddress ?: return
                                 val port = if (serviceInfo.port > 0) serviceInfo.port else 445
+                                val portPart = if (port != 445) ":$port" else ""
                                 addDevice(
                                     DiscoveredDevice(
                                         name = serviceInfo.serviceName.ifBlank { hostAddr },
                                         host = hostAddr,
                                         port = port,
                                         protocol = NetworkProtocol.SMB,
-                                        uri = "smb://$hostAddr/"
+                                        uri = "smb://$hostAddr$portPart/"
                                     )
                                 )
                             }
@@ -364,17 +419,24 @@ class LanDiscoveryManager(
             }
 
             mainHandler.post {
-                if (discoveryGen.get() != gen) return@post
-                runCatching {
-                    val mb = MediaBrowser(vlc, listener, mainHandler)
-                    if (discoveryGen.get() != gen) {
-                        runCatching { mb.release() }
-                        return@post
+                val mbToRelease = synchronized(this@LanDiscoveryManager) {
+                    if (discoveryGen.get() != gen) return@post
+                    try {
+                        val mb = MediaBrowser(vlc, listener, mainHandler)
+                        if (discoveryGen.get() != gen) {
+                            mb
+                        } else {
+                            mediaBrowser = mb
+                            mb.discoverNetworkShares()
+                            null
+                        }
+                    } catch (e: Throwable) {
+                        Log.e(TAG, "MediaBrowser.discoverNetworkShares() failed", e)
+                        null
                     }
-                    mediaBrowser = mb
-                    mb.discoverNetworkShares()
-                }.onFailure {
-                    Log.e(TAG, "MediaBrowser.discoverNetworkShares() failed", it)
+                }
+                if (mbToRelease != null) {
+                    browserReleaseExecutor.execute { runCatching { mbToRelease.release() } }
                 }
             }
         }.onFailure {
@@ -412,6 +474,7 @@ class LanDiscoveryManager(
     private fun addDevice(device: DiscoveredDevice) {
         synchronized(discoveredMap) {
             val key = "${device.protocol.name}:${device.uri.lowercase().trimEnd('/')}"
+            if (discoveredMap[key] == device) return
             discoveredMap[key] = device
             _devices.value = discoveredMap.values.sortedWith { a, b ->
                 FileFormatUtils.naturalCompare(a.name, b.name)

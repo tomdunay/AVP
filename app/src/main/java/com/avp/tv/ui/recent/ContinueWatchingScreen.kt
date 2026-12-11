@@ -336,25 +336,38 @@ private fun HistoryContextDialog(
             )
             Spacer(Modifier.height(4.dp))
 
-            HistoryDialogRow(
-                icon = Icons.Rounded.FolderOpen,
-                label = str(R.string.open_folder),
-                modifier = Modifier.focusRequester(firstFocus),
-                onClick = onOpenFolder
-            )
+            val isIptvStream = entry.serverId <= 0L && (
+                entry.uri.startsWith("http://", ignoreCase = true) ||
+                    entry.uri.startsWith("https://", ignoreCase = true) ||
+                    entry.uri.startsWith("rtsp://", ignoreCase = true) ||
+                    entry.uri.startsWith("rtmp://", ignoreCase = true)
+                )
+            val canOpenFolder = !isIptvStream || entry.parentPath.isNotBlank()
+
+            if (canOpenFolder) {
+                HistoryDialogRow(
+                    icon = Icons.Rounded.FolderOpen,
+                    label = str(R.string.open_folder),
+                    modifier = Modifier.focusRequester(firstFocus),
+                    onClick = onOpenFolder
+                )
+            }
 
             HistoryDialogRow(
                 icon = Icons.Rounded.Close,
                 label = str(R.string.remove_from_continue),
+                modifier = if (!canOpenFolder) Modifier.focusRequester(firstFocus) else Modifier,
                 onClick = onRemoveFromContinue
             )
 
-            HistoryDialogRow(
-                icon = Icons.Rounded.DeleteForever,
-                label = str(R.string.delete_file),
-                danger = true,
-                onClick = onRequestDelete
-            )
+            if (!isIptvStream) {
+                HistoryDialogRow(
+                    icon = Icons.Rounded.DeleteForever,
+                    label = str(R.string.delete_file),
+                    danger = true,
+                    onClick = onRequestDelete
+                )
+            }
         }
     }
 }

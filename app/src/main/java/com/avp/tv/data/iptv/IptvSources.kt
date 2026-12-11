@@ -64,20 +64,22 @@ enum class IptvSource(
         IptvPlaylist("https://i.mjh.nz/nz/raw-tv.m3u8")
     ));
 
+    val keyPrefix: String = if (label.isEmpty()) "" else "$label · "
+
     /** Group keys are "<label> · <name>" so pins, favorites and saved positions never collide across sources. */
-    fun groupKey(name: String): String = if (this == COUNTRIES) name else "$label$KEY_SEPARATOR$name"
+    fun groupKey(name: String): String = if (this == COUNTRIES) name else "$keyPrefix$name"
 
     companion object {
         const val KEY_SEPARATOR = " · "
 
         /** The source a group key belongs to (COUNTRIES for plain country names). */
         fun forGroupKey(key: String): IptvSource =
-            entries.firstOrNull { it != COUNTRIES && key.startsWith(it.label + KEY_SEPARATOR) } ?: COUNTRIES
+            entries.firstOrNull { it != COUNTRIES && key.startsWith(it.keyPrefix) } ?: COUNTRIES
 
         /** What to show on screen for a group key: the part after the source label. */
         fun displayName(key: String): String {
             val src = forGroupKey(key)
-            return if (src == COUNTRIES) key else key.removePrefix(src.label + KEY_SEPARATOR)
+            return if (src == COUNTRIES) key else key.removePrefix(src.keyPrefix)
         }
     }
 }

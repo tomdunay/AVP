@@ -30,6 +30,10 @@ object CrashLog {
     private const val KEY_LAST_EXIT_TS = "last_exit_ts"
 
     @Volatile private var appContext: Context? = null
+    @Volatile private var lastNotedUri: String? = null
+    private val ioExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "avp-crashlog-io").apply { isDaemon = true }
+    }
 
     fun install(context: Context) {
         val app = context.applicationContext
@@ -43,13 +47,21 @@ object CrashLog {
             }
             previous?.uncaughtException(thread, error)
         }
-        Thread { runCatching { logPreviousExit(app) } }.apply { name = "avp-crashlog"; isDaemon = true }.start()
+        ioExecutor.execute { runCatching { logPreviousExit(app) } }
     }
 
-    /** Remember what is playing, so a native crash on the next start can be tied to a stream. */
+    /** Remember what is playing off the main thread so a native crash can be tied to a stream without QueuedWork stalls. */
     fun notePlaying(uri: String?) {
+        if (uri == lastNotedUri) return
+        lastNotedUri = uri
         val ctx = appContext ?: return
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_LAST_STREAM, uri).apply()
+        runCatching {
+            ioExecutor.execute {
+                runCatching {
+                    ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_LAST_STREAM, uri).commit()
+                }
+            }
+        }
     }
 
     private fun lastStream(ctx: Context): String =
