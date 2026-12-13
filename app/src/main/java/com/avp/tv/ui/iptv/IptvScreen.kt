@@ -43,7 +43,6 @@ import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -84,7 +83,7 @@ import com.avp.tv.ui.components.AvpErrorState
 import com.avp.tv.ui.components.AvpIconPill
 import com.avp.tv.ui.components.AvpSearchBar
 import com.avp.tv.ui.components.AvpTextPill
-import com.avp.tv.ui.components.avpOutlinedTextFieldColors
+import com.avp.tv.ui.components.AvpTextField
 import com.avp.tv.ui.theme.AvpColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -1153,14 +1152,7 @@ private fun AddM3uDialog(
 
     AvpDialogContainer(width = 500.dp, verticalSpacing = 14.dp, onDismiss = onDismiss) {
         Text(str(R.string.add_custom_m3u), style = MaterialTheme.typography.headlineMedium, color = AvpColors.TextPrimary)
-        OutlinedTextField(
-            value = url,
-            onValueChange = { url = it },
-            label = { Text(str(R.string.field_m3u_url)) },
-            singleLine = true,
-            colors = avpOutlinedTextFieldColors(),
-            modifier = Modifier.fillMaxWidth()
-        )
+        AvpTextField(url, { url = it }, str(R.string.field_m3u_url))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             AvpDialogButton(label = str(R.string.action_cancel), onClick = onDismiss)
             Spacer(Modifier.width(10.dp))

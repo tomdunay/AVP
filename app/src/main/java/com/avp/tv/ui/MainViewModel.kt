@@ -13,19 +13,18 @@ import com.avp.tv.data.db.WatchHistoryEntity
 import com.avp.tv.data.iptv.IptvChannel
 import com.avp.tv.data.iptv.IptvCountryGroup
 import com.avp.tv.data.iptv.IptvSource
-import com.avp.tv.data.model.ColorPreset
-import com.avp.tv.data.model.DeinterlaceMode
 import com.avp.tv.data.model.DiscoveredDevice
 import com.avp.tv.data.model.FileFormatUtils
-import com.avp.tv.data.model.HwDecodingMode
 import com.avp.tv.data.model.NetworkFileItem
 import com.avp.tv.data.model.NetworkProtocol
 import com.avp.tv.data.model.NetworkServer
 import com.avp.tv.data.model.ResumeMode
-import com.avp.tv.data.model.SharpeningLevel
 import com.avp.tv.data.model.SortOrder
 import com.avp.tv.data.model.ViewMode
 import com.avp.tv.data.prefs.AppSettings
+import com.avp.tv.data.prefs.PrefWriter
+import com.avp.tv.data.prefs.SettingsRepository.Keys
+import androidx.datastore.preferences.core.Preferences
 import com.avp.tv.data.sync.SyncedSet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -56,7 +55,6 @@ enum class NavSection(@androidx.annotation.StringRes val labelRes: Int) {
     SETTINGS(R.string.nav_settings);
 
     val label: String get() = str(labelRes)
-
 }
 
 @Immutable
@@ -146,7 +144,7 @@ data class PlaybackSession(
     val previousChannelItem: NetworkFileItem? = null
 )
 
-class MainViewModel(application: Application) : AndroidViewModel(application) {
+class MainViewModel(application: Application) : AndroidViewModel(application), PrefWriter {
 
     private val app = application as AvpApplication
     private val db = app.database
@@ -660,16 +658,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             rememberIptvChannelIndex(channel.country, clickedIndex)
         }
         val playlist = siblingChannels.ifEmpty { listOf(channel) }.map { ch ->
-            NetworkFileItem(
-                id = ch.streamUrl,
-                name = ch.name,
-                path = ch.country,
-                fullUri = ch.streamUrl,
-                isDirectory = false,
-                isVideo = true,
-                protocol = NetworkProtocol.HTTP,
-                serverId = 0L
-            )
+            NetworkFileItem.video(ch.streamUrl, ch.name, ch.country, NetworkProtocol.HTTP)
         }
         val index = playlist.indexOfFirst { it.fullUri == channel.streamUrl }.coerceAtLeast(0)
         val prev = _playbackSession.value?.takeIf { it.isIptv }?.currentItem
@@ -849,17 +838,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
             if (!favorite.isDirectory) {
-                val item = NetworkFileItem(
-                    id = favorite.fullUri,
-                    name = favorite.alias,
-                    path = favorite.path,
-                    fullUri = favorite.fullUri,
-                    isDirectory = false,
-                    isVideo = true,
-                    protocol = NetworkProtocol.fromName(favorite.protocol),
-                    serverId = favorite.serverId
-                )
-                playDirectItem(item)
+                playDirectItem(NetworkFileItem.video(favorite.fullUri, favorite.alias, favorite.path, NetworkProtocol.fromName(favorite.protocol), favorite.serverId))
                 return@launch
             }
             val server = if (favorite.serverId > 0L) {
@@ -1137,7 +1116,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     0L
                 }
             }
-            val newSession = PlaybackSession(
+            startSession(PlaybackSession(
                 currentItem = item,
                 playlist = if (videoPlaylist.isEmpty()) listOf(item) else videoPlaylist,
                 currentIndex = index,
@@ -1146,9 +1125,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 server = server,
                 parentPath = state.currentPath,
                 parentDirectUri = state.currentDirectUri
-            )
-            lastPlaybackSession = newSession
-            _playbackSession.value = newSession
+            ))
         }
     }
 
@@ -1160,6 +1137,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         else -> NetworkProtocol.SMB
     }
 
+    /** Shows [session] in the player and remembers it for saving progress after the player closes. */
+    private fun startSession(session: PlaybackSession) {
+        lastPlaybackSession = session
+        _playbackSession.value = session
+    }
+
     private suspend fun loadSavedServer(serverId: Long): NetworkServer? =
         if (serverId > 0L) db.serverDao().getById(serverId)?.toModel() else null
 
@@ -1168,23 +1151,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val server = loadSavedServer(entry.serverId)
             val isLiveIptv = server == null && FileFormatUtils.isStreamUri(entry.uri)
-            val item = NetworkFileItem(
-                id = entry.uri,
-                name = entry.title,
-                path = entry.parentPath,
-                fullUri = entry.uri,
-                isDirectory = false,
-                isVideo = true,
-                protocol = server?.protocol ?: inferProtocolFromUri(entry.uri),
-                serverId = entry.serverId
-            )
+            val item = NetworkFileItem.video(entry.uri, entry.title, entry.parentPath, server?.protocol ?: inferProtocolFromUri(entry.uri), entry.serverId)
             val startPos = if (!isLiveIptv && !entry.completed && settings.value.resumeMode != ResumeMode.OFF) {
                 entry.positionMs
             } else {
                 0L
             }
             val parentUri = if (!isLiveIptv) entry.uri.substringBeforeLast('/', "").ifBlank { null } else null
-            val initialSession = PlaybackSession(
+            startSession(PlaybackSession(
                 currentItem = item,
                 playlist = listOf(item),
                 currentIndex = 0,
@@ -1194,9 +1168,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 parentPath = entry.parentPath,
                 parentDirectUri = parentUri,
                 isIptv = isLiveIptv
-            )
-            lastPlaybackSession = initialSession
-            _playbackSession.value = initialSession
+            ))
 
             // Hydrate the sibling folder playlist in the background so Up Next, Auto-Play Next,
             // and Previous/Next episode controls work seamlessly when resuming from Continue Watching.
@@ -1241,17 +1213,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val cleanUrl = url.trim()
         if (cleanUrl.isBlank()) return
         val resolvedTitle = title.ifBlank { cleanUrl.substringAfterLast('/').ifBlank { cleanUrl } }
-        val item = NetworkFileItem(
-            id = cleanUrl,
-            name = resolvedTitle,
-            path = "",
-            fullUri = cleanUrl,
-            isDirectory = false,
-            isVideo = true,
-            protocol = NetworkProtocol.HTTP,
-            serverId = 0L
-        )
-        playDirectItem(item)
+        playDirectItem(NetworkFileItem.video(cleanUrl, resolvedTitle, "", NetworkProtocol.HTTP))
     }
 
     private fun playDirectItem(item: NetworkFileItem) {
@@ -1301,15 +1263,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val subtitles = session.server?.let {
             networkRepo.findSidecarSubtitles(it, session.parentPath, targetItem.name, session.parentDirectUri)
         } ?: emptyList()
-        val updated = session.copy(
+        startSession(session.copy(
             currentItem = targetItem,
             currentIndex = targetIdx,
             sidecarSubtitles = subtitles,
             startPositionMs = 0L,
             previousChannelItem = session.currentItem
-        )
-        lastPlaybackSession = updated
-        _playbackSession.value = updated
+        ))
         return true
     }
 
@@ -1399,17 +1359,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 rawRelativePath
             }
 
-            val item = NetworkFileItem(
-                id = entry.uri,
-                name = entry.title,
-                path = relativeFilePath,
-                fullUri = entry.uri,
-                isDirectory = false,
-                isVideo = true,
-                protocol = server.protocol,
-                serverId = server.id
-            )
-            deleteItemAndCleanup(server, item)
+            deleteItemAndCleanup(server, NetworkFileItem.video(entry.uri, entry.title, relativeFilePath, server.protocol, server.id))
         }
     }
 
@@ -1507,7 +1457,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setSyncEnabled(enabled: Boolean) {
         viewModelScope.launch {
             latestSettings = latestSettings.copy(syncEnabled = enabled)
-            settingsRepo.setSyncEnabled(enabled)
+            settingsRepo.set(Keys.SYNC_ENABLED, enabled)
             if (enabled) {
                 syncNow(silent = false)
             } else {
@@ -1607,27 +1557,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // --- Settings ---
 
-    fun setHwDecodingMode(mode: HwDecodingMode) = viewModelScope.launch { settingsRepo.setHwDecodingMode(mode) }
-    fun setNetworkCacheMs(ms: Int) = viewModelScope.launch { settingsRepo.setNetworkCacheMs(ms) }
-    fun setIptvBufferMs(ms: Int) = viewModelScope.launch { settingsRepo.setIptvBufferMs(ms) }
-    fun setAutoLowerBitrate(enabled: Boolean) = viewModelScope.launch { settingsRepo.setAutoLowerBitrate(enabled) }
-    fun setAudioPassthrough(enabled: Boolean) = viewModelScope.launch { settingsRepo.setAudioPassthrough(enabled) }
-    fun setSkipIntervalSeconds(sec: Int) = viewModelScope.launch { settingsRepo.setSkipIntervalSeconds(sec) }
-    fun setResumeMode(mode: ResumeMode) = viewModelScope.launch { settingsRepo.setResumeMode(mode) }
-    fun setAutoPlayNext(enabled: Boolean) = viewModelScope.launch { settingsRepo.setAutoPlayNext(enabled) }
-    fun setDefaultViewMode(mode: ViewMode) = viewModelScope.launch { settingsRepo.setDefaultViewMode(mode) }
-    fun setDefaultSortOrder(order: SortOrder) = viewModelScope.launch { settingsRepo.setDefaultSortOrder(order) }
-    fun setShowHiddenFiles(show: Boolean) = viewModelScope.launch { settingsRepo.setShowHiddenFiles(show) }
-    fun setShowAlphabetOverlay(show: Boolean) = viewModelScope.launch { settingsRepo.setShowAlphabetOverlay(show) }
-    fun setSharpeningLevel(level: SharpeningLevel) = viewModelScope.launch { settingsRepo.setSharpeningLevel(level) }
-    fun setDebandingEnabled(enabled: Boolean) = viewModelScope.launch { settingsRepo.setDebandingEnabled(enabled) }
-    fun setColorPreset(preset: ColorPreset) = viewModelScope.launch { settingsRepo.setColorPreset(preset) }
-    fun setDeinterlaceMode(mode: DeinterlaceMode) = viewModelScope.launch { settingsRepo.setDeinterlaceMode(mode) }
-    fun setAutoFrameRateMatch(enabled: Boolean) = viewModelScope.launch { settingsRepo.setAutoFrameRateMatch(enabled) }
-    fun setIptvChannelGridView(isGrid: Boolean) = viewModelScope.launch { settingsRepo.setIptvChannelGridView(isGrid) }
-    fun setCustomStartScreenEnabled(enabled: Boolean) = viewModelScope.launch { settingsRepo.setCustomStartScreenEnabled(enabled) }
-    fun setCustomStartScreen(sectionName: String) = viewModelScope.launch { settingsRepo.setCustomStartScreen(sectionName) }
-    fun setNavRailHidden(hidden: Boolean) = viewModelScope.launch { settingsRepo.setNavRailHidden(hidden) }
+    override fun <T> setPref(key: Preferences.Key<T>, value: T) {
+        viewModelScope.launch { settingsRepo.set(key, value) }
+    }
+
     fun setPasswordProtectEnabled(enabled: Boolean) = viewModelScope.launch {
         val now = System.currentTimeMillis()
         latestSettings = latestSettings.copy(passwordProtectEnabled = enabled, passwordUpdatedAtMs = now)

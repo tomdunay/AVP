@@ -29,7 +29,6 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,7 +41,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
@@ -53,23 +51,20 @@ import androidx.tv.material3.MaterialTheme
 import com.avp.tv.ui.theme.Surface
 import androidx.tv.material3.Text
 import com.avp.tv.data.model.ColorPreset
-import com.avp.tv.data.model.DeinterlaceMode
 import com.avp.tv.data.model.DiscoveredDevice
-import com.avp.tv.data.model.HwDecodingMode
 import com.avp.tv.data.model.NetworkFileItem
 import com.avp.tv.data.model.NetworkProtocol
 import com.avp.tv.data.model.NetworkServer
-import com.avp.tv.data.model.ResumeMode
 import com.avp.tv.data.model.SharpeningLevel
-import com.avp.tv.data.model.SortOrder
-import com.avp.tv.data.model.ViewMode
 import com.avp.tv.data.prefs.AppSettings
+import com.avp.tv.data.prefs.PrefWriter
+import com.avp.tv.data.prefs.SettingsRepository.Keys
 import com.avp.tv.data.share.ShareSupport
 import com.avp.tv.ui.NavSection
 import com.avp.tv.ui.share.ShareAvpDialog
 import com.avp.tv.ui.components.AvpDialogButton
 import com.avp.tv.ui.components.AvpDialogContainer
-import com.avp.tv.ui.components.avpOutlinedTextFieldColors
+import com.avp.tv.ui.components.AvpTextField
 import com.avp.tv.ui.theme.AvpColors
 
 private val CACHE_OPTIONS = listOf(500, 1000, 1500, 2500, 4000, 6000)
@@ -86,30 +81,12 @@ fun SettingsScreen(
     syncStatusText: String?,
     onBrowseSyncFolders: suspend (NetworkServer, String, String?) -> Result<List<NetworkFileItem>>,
     onSelectSyncFolder: (NetworkServer, String) -> Unit,
-    onSetHwDecoding: (HwDecodingMode) -> Unit,
-    onSetNetworkCache: (Int) -> Unit,
-    onSetIptvBuffer: (Int) -> Unit,
-    onSetAutoLowerBitrate: (Boolean) -> Unit,
-    onSetAudioPassthrough: (Boolean) -> Unit,
-    onSetSkipInterval: (Int) -> Unit,
-    onSetResumeMode: (ResumeMode) -> Unit,
-    onSetAutoPlayNext: (Boolean) -> Unit,
-    onSetDefaultViewMode: (ViewMode) -> Unit,
-    onSetDefaultSortOrder: (SortOrder) -> Unit,
-    onSetShowHiddenFiles: (Boolean) -> Unit,
-    onSetShowAlphabetOverlay: (Boolean) -> Unit,
+    prefs: PrefWriter,
     onSetPasswordProtectEnabled: (Boolean) -> Unit,
     onSetAppPassword: (String) -> Unit,
     onSetSyncEnabled: (Boolean) -> Unit,
     onSetSyncTarget: (Long, String) -> Unit,
     onSyncNow: () -> Unit,
-    onSetCustomStartScreenEnabled: (Boolean) -> Unit,
-    onSetCustomStartScreen: (String) -> Unit,
-    onSetSharpening: (SharpeningLevel) -> Unit,
-    onSetDebanding: (Boolean) -> Unit,
-    onSetColorPreset: (ColorPreset) -> Unit,
-    onSetDeinterlace: (DeinterlaceMode) -> Unit,
-    onSetAutoFrameRate: (Boolean) -> Unit,
     onResetEnhancements: () -> Unit,
     onClearCache: () -> Unit,
     onClearHistory: () -> Unit
@@ -188,7 +165,7 @@ fun SettingsScreen(
                 title = str(R.string.custom_start_screen),
                 subtitle = str(R.string.custom_start_screen_sub),
                 checked = settings.customStartScreenEnabled,
-                onClick = { onSetCustomStartScreenEnabled(!settings.customStartScreenEnabled) }
+                onClick = { prefs.setPref(Keys.CUSTOM_START_SCREEN_ENABLED, !settings.customStartScreenEnabled) }
             )
         }
 
@@ -201,7 +178,7 @@ fun SettingsScreen(
                     subtitle = str(R.string.start_screen_sub),
                     value = activeStart.label,
                     accent = AvpColors.Secondary,
-                    onClick = { onSetCustomStartScreen(activeStart.nextEntry().name) }
+                    onClick = { prefs.setPref(Keys.CUSTOM_START_SCREEN, activeStart.nextEntry().name) }
                 )
             }
         }
@@ -214,7 +191,7 @@ fun SettingsScreen(
                 title = str(R.string.hw_acceleration),
                 subtitle = str(R.string.hw_acceleration_sub),
                 value = settings.hwDecodingMode.label,
-                onClick = { onSetHwDecoding(settings.hwDecodingMode.nextEntry()) }
+                onClick = { prefs.setPref(Keys.HW_DECODING, settings.hwDecodingMode.nextEntry().name) }
             )
         }
 
@@ -223,7 +200,7 @@ fun SettingsScreen(
                 title = str(R.string.lan_buffer),
                 subtitle = str(R.string.lan_buffer_sub),
                 value = str(R.string.value_ms, settings.networkCacheMs),
-                onClick = { onSetNetworkCache(CACHE_OPTIONS.nextAfter(settings.networkCacheMs, 2)) }
+                onClick = { prefs.setPref(Keys.NETWORK_CACHE_MS, CACHE_OPTIONS.nextAfter(settings.networkCacheMs, 2)) }
             )
         }
 
@@ -232,7 +209,7 @@ fun SettingsScreen(
                 title = str(R.string.iptv_buffer),
                 subtitle = str(R.string.iptv_buffer_sub),
                 value = str(R.string.value_ms, settings.iptvBufferMs),
-                onClick = { onSetIptvBuffer(IPTV_BUFFER_OPTIONS.nextAfter(settings.iptvBufferMs, 2)) }
+                onClick = { prefs.setPref(Keys.IPTV_BUFFER_MS, IPTV_BUFFER_OPTIONS.nextAfter(settings.iptvBufferMs, 2)) }
             )
         }
 
@@ -241,7 +218,7 @@ fun SettingsScreen(
                 title = str(R.string.auto_lower_bitrate),
                 subtitle = str(R.string.auto_lower_bitrate_sub),
                 checked = settings.autoLowerBitrate,
-                onClick = { onSetAutoLowerBitrate(!settings.autoLowerBitrate) }
+                onClick = { prefs.setPref(Keys.AUTO_LOWER_BITRATE, !settings.autoLowerBitrate) }
             )
         }
 
@@ -250,7 +227,7 @@ fun SettingsScreen(
                 title = str(R.string.hdmi_passthrough),
                 subtitle = str(R.string.hdmi_passthrough_sub),
                 checked = settings.audioPassthrough,
-                onClick = { onSetAudioPassthrough(!settings.audioPassthrough) }
+                onClick = { prefs.setPref(Keys.AUDIO_PASSTHROUGH, !settings.audioPassthrough) }
             )
         }
 
@@ -259,7 +236,7 @@ fun SettingsScreen(
                 title = str(R.string.skip_interval),
                 subtitle = str(R.string.skip_interval_sub),
                 value = str(R.string.value_seconds_short, settings.skipIntervalSeconds),
-                onClick = { onSetSkipInterval(SKIP_OPTIONS.nextAfter(settings.skipIntervalSeconds, 1)) }
+                onClick = { prefs.setPref(Keys.SKIP_INTERVAL, SKIP_OPTIONS.nextAfter(settings.skipIntervalSeconds, 1)) }
             )
         }
 
@@ -268,7 +245,7 @@ fun SettingsScreen(
                 title = str(R.string.resume_behavior),
                 subtitle = str(R.string.resume_behavior_sub),
                 value = settings.resumeMode.label,
-                onClick = { onSetResumeMode(settings.resumeMode.nextEntry()) }
+                onClick = { prefs.setPref(Keys.RESUME_MODE, settings.resumeMode.nextEntry().name) }
             )
         }
 
@@ -277,7 +254,7 @@ fun SettingsScreen(
                 title = str(R.string.autoplay_next),
                 subtitle = str(R.string.autoplay_next_sub),
                 checked = settings.autoPlayNext,
-                onClick = { onSetAutoPlayNext(!settings.autoPlayNext) }
+                onClick = { prefs.setPref(Keys.AUTO_PLAY_NEXT, !settings.autoPlayNext) }
             )
         }
 
@@ -290,7 +267,7 @@ fun SettingsScreen(
                 subtitle = str(R.string.sharpening_sub),
                 value = settings.sharpeningLevel.label,
                 accent = if (settings.sharpeningLevel != SharpeningLevel.OFF) AvpColors.Secondary else AvpColors.Primary,
-                onClick = { onSetSharpening(settings.sharpeningLevel.nextEntry()) }
+                onClick = { prefs.setPref(Keys.SHARPENING, settings.sharpeningLevel.nextEntry().name) }
             )
         }
 
@@ -299,7 +276,7 @@ fun SettingsScreen(
                 title = str(R.string.cinema_audio),
                 subtitle = str(R.string.cinema_audio_sub),
                 checked = settings.debandingEnabled,
-                onClick = { onSetDebanding(!settings.debandingEnabled) }
+                onClick = { prefs.setPref(Keys.DEBANDING, !settings.debandingEnabled) }
             )
         }
 
@@ -309,7 +286,7 @@ fun SettingsScreen(
                 subtitle = str(R.string.color_preset_sub),
                 value = settings.colorPreset.label,
                 accent = if (settings.colorPreset != ColorPreset.STANDARD) AvpColors.Secondary else AvpColors.Primary,
-                onClick = { onSetColorPreset(settings.colorPreset.nextEntry()) }
+                onClick = { prefs.setPref(Keys.COLOR_PRESET, settings.colorPreset.nextEntry().name) }
             )
         }
 
@@ -318,7 +295,7 @@ fun SettingsScreen(
                 title = str(R.string.deinterlace_mode),
                 subtitle = str(R.string.deinterlace_mode_sub),
                 value = settings.deinterlaceMode.label,
-                onClick = { onSetDeinterlace(settings.deinterlaceMode.nextEntry()) }
+                onClick = { prefs.setPref(Keys.DEINTERLACE, settings.deinterlaceMode.nextEntry().name) }
             )
         }
 
@@ -327,7 +304,7 @@ fun SettingsScreen(
                 title = str(R.string.auto_frame_rate),
                 subtitle = str(R.string.auto_frame_rate_sub),
                 checked = settings.autoFrameRateMatch,
-                onClick = { onSetAutoFrameRate(!settings.autoFrameRateMatch) }
+                onClick = { prefs.setPref(Keys.AUTO_FPS, !settings.autoFrameRateMatch) }
             )
         }
 
@@ -351,7 +328,7 @@ fun SettingsScreen(
                 title = str(R.string.default_view_mode),
                 subtitle = str(R.string.default_view_mode_sub),
                 value = settings.defaultViewMode.label,
-                onClick = { onSetDefaultViewMode(settings.defaultViewMode.nextEntry()) }
+                onClick = { prefs.setPref(Keys.VIEW_MODE, settings.defaultViewMode.nextEntry().name) }
             )
         }
 
@@ -360,7 +337,7 @@ fun SettingsScreen(
                 title = str(R.string.default_sort_order),
                 subtitle = str(R.string.default_sort_order_sub),
                 value = settings.defaultSortOrder.label,
-                onClick = { onSetDefaultSortOrder(settings.defaultSortOrder.nextEntry()) }
+                onClick = { prefs.setPref(Keys.SORT_ORDER, settings.defaultSortOrder.nextEntry().name) }
             )
         }
 
@@ -369,7 +346,7 @@ fun SettingsScreen(
                 title = str(R.string.fast_scroll_overlay),
                 subtitle = str(R.string.fast_scroll_overlay_sub),
                 checked = settings.showAlphabetOverlay,
-                onClick = { onSetShowAlphabetOverlay(!settings.showAlphabetOverlay) }
+                onClick = { prefs.setPref(Keys.SHOW_ALPHABET_OVERLAY, !settings.showAlphabetOverlay) }
             )
         }
 
@@ -378,7 +355,7 @@ fun SettingsScreen(
                 title = str(R.string.show_hidden_files),
                 subtitle = str(R.string.show_hidden_files_sub),
                 checked = settings.showHiddenFiles,
-                onClick = { onSetShowHiddenFiles(!settings.showHiddenFiles) }
+                onClick = { prefs.setPref(Keys.SHOW_HIDDEN, !settings.showHiddenFiles) }
             )
         }
 
@@ -820,15 +797,7 @@ private fun SetPasswordDialog(
     AvpDialogContainer(width = 440.dp, verticalSpacing = 14.dp, onDismiss = onDismiss) {
         Text(text = str(R.string.set_app_password), style = MaterialTheme.typography.headlineMedium, color = AvpColors.TextPrimary)
         Text(text = str(R.string.set_app_password_sub), style = MaterialTheme.typography.bodyMedium, color = AvpColors.TextSecondary)
-        OutlinedTextField(
-            value = password,
-            onValueChange = { password = it },
-            label = { Text(str(R.string.password)) },
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
-            colors = avpOutlinedTextFieldColors(),
-            modifier = Modifier.fillMaxWidth()
-        )
+        AvpTextField(password, { password = it }, str(R.string.password), password = true)
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             AvpDialogButton(label = str(R.string.action_cancel), onClick = onDismiss)
             Spacer(Modifier.width(10.dp))

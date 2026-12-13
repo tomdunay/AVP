@@ -30,8 +30,6 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,11 +41,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
@@ -61,7 +56,7 @@ import com.avp.tv.data.model.NetworkServer
 import com.avp.tv.ui.components.AvpDialogContainer
 import com.avp.tv.ui.components.AvpRowIconButton
 import com.avp.tv.ui.components.AvpTextPill
-import com.avp.tv.ui.components.avpOutlinedTextFieldColors
+import com.avp.tv.ui.components.AvpTextField
 import com.avp.tv.ui.theme.AvpColors
 import kotlinx.coroutines.launch
 
@@ -117,7 +112,7 @@ fun NetworkScreen(
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ActionPill(
+                    AvpTextPill(
                         icon = Icons.Rounded.Add,
                         label = str(R.string.add_server),
                         primary = true,
@@ -126,12 +121,12 @@ fun NetworkScreen(
                             showAddDialog = true
                         }
                     )
-                    ActionPill(
+                    AvpTextPill(
                         icon = Icons.Rounded.Link,
                         label = str(R.string.direct_url),
                         onClick = { showDirectUrlDialog = true }
                     )
-                    ActionPill(
+                    AvpTextPill(
                         icon = Icons.Rounded.Radar,
                         label = if (isScanning) str(R.string.scanning) else str(R.string.scan_lan),
                         onClick = onStartScan
@@ -327,8 +322,8 @@ private fun SavedServerRow(
             }
         }
 
-        SmallIconBtn(icon = Icons.Rounded.Edit, contentDescription = str(R.string.action_edit), onClick = onEdit)
-        SmallIconBtn(
+        AvpRowIconButton(icon = Icons.Rounded.Edit, contentDescription = str(R.string.action_edit), onClick = onEdit)
+        AvpRowIconButton(
             icon = Icons.Rounded.Delete,
             contentDescription = str(R.string.action_delete),
             tint = AvpColors.Danger,
@@ -390,7 +385,7 @@ private fun DiscoveredDeviceRow(
             }
         }
         if (device.protocol != NetworkProtocol.UPNP) {
-            SmallIconBtn(
+            AvpRowIconButton(
                 icon = Icons.Rounded.Edit,
                 contentDescription = str(R.string.save_with_credentials),
                 onClick = onSaveWithCreds
@@ -398,22 +393,6 @@ private fun DiscoveredDeviceRow(
         }
     }
 }
-
-@Composable
-private fun ActionPill(
-    icon: ImageVector,
-    label: String,
-    primary: Boolean = false,
-    onClick: () -> Unit
-) = AvpTextPill(icon = icon, label = label, primary = primary, onClick = onClick)
-
-@Composable
-private fun SmallIconBtn(
-    icon: ImageVector,
-    contentDescription: String,
-    tint: Color = AvpColors.TextSecondary,
-    onClick: () -> Unit
-) = AvpRowIconButton(icon = icon, contentDescription = contentDescription, tint = tint, onClick = onClick)
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -488,65 +467,20 @@ private fun AddEditServerDialog(
                 }
             }
 
-            val fieldColors = avpOutlinedTextFieldColors()
-
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = { Text(str(R.string.field_display_name)) },
-                singleLine = true,
-                colors = fieldColors,
-                modifier = Modifier.fillMaxWidth()
-            )
+            AvpTextField(name, { name = it }, str(R.string.field_display_name))
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = host,
-                    onValueChange = { host = it },
-                    label = { Text(str(R.string.field_host)) },
-                    singleLine = true,
-                    colors = fieldColors,
-                    modifier = Modifier.weight(2.2f)
-                )
-                OutlinedTextField(
-                    value = port,
-                    onValueChange = { port = it.filter { ch -> ch.isDigit() }.take(5) },
-                    label = { Text(str(R.string.field_port)) },
-                    singleLine = true,
-                    colors = fieldColors,
-                    modifier = Modifier.weight(0.8f)
-                )
+                AvpTextField(host, { host = it }, str(R.string.field_host), modifier = Modifier.weight(2.2f))
+                AvpTextField(port, { port = it.filter { ch -> ch.isDigit() }.take(5) }, str(R.string.field_port), modifier = Modifier.weight(0.8f))
             }
 
             if (protocol == NetworkProtocol.SMB) {
-                OutlinedTextField(
-                    value = shareName,
-                    onValueChange = { shareName = it },
-                    label = { Text(str(R.string.field_share_name)) },
-                    singleLine = true,
-                    colors = fieldColors,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                AvpTextField(shareName, { shareName = it }, str(R.string.field_share_name))
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = username,
-                    onValueChange = { username = it },
-                    label = { Text(str(R.string.field_username)) },
-                    singleLine = true,
-                    colors = fieldColors,
-                    modifier = Modifier.weight(1f)
-                )
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
-                    label = { Text(str(R.string.password)) },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    colors = fieldColors,
-                    modifier = Modifier.weight(1f)
-                )
+                AvpTextField(username, { username = it }, str(R.string.field_username), modifier = Modifier.weight(1f))
+                AvpTextField(password, { password = it }, str(R.string.password), password = true, modifier = Modifier.weight(1f))
             }
 
             if (testStatus != null) {
@@ -562,11 +496,11 @@ private fun AddEditServerDialog(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                ActionPill(
+                AvpTextPill(
                     icon = Icons.Rounded.Radar,
                     label = if (isTesting) str(R.string.testing) else str(R.string.action_test),
                     onClick = {
-                        if (host.isBlank() || isTesting) return@ActionPill
+                        if (host.isBlank() || isTesting) return@AvpTextPill
                         isTesting = true
                         testStatus = null
                         scope.launch {
@@ -580,9 +514,9 @@ private fun AddEditServerDialog(
                     }
                 )
                 Spacer(Modifier.width(10.dp))
-                ActionPill(icon = Icons.Rounded.Delete, label = str(R.string.action_cancel), onClick = onDismiss)
+                AvpTextPill(icon = Icons.Rounded.Delete, label = str(R.string.action_cancel), onClick = onDismiss)
                 Spacer(Modifier.width(10.dp))
-                ActionPill(
+                AvpTextPill(
                     icon = Icons.Rounded.Add,
                     label = str(R.string.action_save),
                     primary = true,
@@ -605,27 +539,12 @@ private fun DirectUrlDialog(
 
     AvpDialogContainer(width = 520.dp, verticalSpacing = 12.dp, onDismiss = onDismiss) {
         Text(str(R.string.play_direct_url), style = MaterialTheme.typography.headlineMedium, color = AvpColors.TextPrimary)
-        val fieldColors = avpOutlinedTextFieldColors()
-        OutlinedTextField(
-            value = url,
-            onValueChange = { url = it },
-            label = { Text(str(R.string.field_url)) },
-            singleLine = true,
-            colors = fieldColors,
-            modifier = Modifier.fillMaxWidth()
-        )
-        OutlinedTextField(
-            value = title,
-            onValueChange = { title = it },
-            label = { Text(str(R.string.field_title_optional)) },
-            singleLine = true,
-            colors = fieldColors,
-            modifier = Modifier.fillMaxWidth()
-        )
+        AvpTextField(url, { url = it }, str(R.string.field_url))
+        AvpTextField(title, { title = it }, str(R.string.field_title_optional))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            ActionPill(icon = Icons.Rounded.Delete, label = str(R.string.action_cancel), onClick = onDismiss)
+            AvpTextPill(icon = Icons.Rounded.Delete, label = str(R.string.action_cancel), onClick = onDismiss)
             Spacer(Modifier.width(10.dp))
-            ActionPill(
+            AvpTextPill(
                 icon = Icons.Rounded.Link,
                 label = str(R.string.play_now),
                 primary = true,

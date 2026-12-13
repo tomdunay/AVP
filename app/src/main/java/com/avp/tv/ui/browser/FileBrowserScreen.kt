@@ -126,24 +126,12 @@ fun FileBrowserScreen(
     var contextItem by remember { mutableStateOf<NetworkFileItem?>(null) }
 
     val watchedCount = remember(state.visibleItems, watchHistoryMap) {
-        state.visibleItems.count { item ->
-            if (item.isDirectory) false
-            else {
-                val h = watchHistoryMap[item.fullUri]
-                h != null && (h.completed || h.progressFraction >= 0.90f)
-            }
-        }
+        state.visibleItems.count { !it.isDirectory && watchHistoryMap[it.fullUri].isWatched() }
     }
 
     val displayedItems = remember(state.visibleItems, watchHistoryMap, hideWatched) {
         if (!hideWatched) state.visibleItems
-        else state.visibleItems.filter { item ->
-            if (item.isDirectory) true
-            else {
-                val h = watchHistoryMap[item.fullUri]
-                !(h != null && (h.completed || h.progressFraction >= 0.90f))
-            }
-        }
+        else state.visibleItems.filter { it.isDirectory || !watchHistoryMap[it.fullUri].isWatched() }
     }
     var pendingDeleteItem by remember { mutableStateOf<NetworkFileItem?>(null) }
     var showJumpOverlay by remember { mutableStateOf(false) }
@@ -610,8 +598,7 @@ private fun FileListRow(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    val isWatched = history != null && (history.completed || history.progressFraction >= 0.90f)
-                    if (history != null && !isWatched && history.positionMs > 5_000L && history.durationMs > 0L) {
+                    if (history != null && !history.isWatched() && history.positionMs > 5_000L && history.durationMs > 0L) {
                         Spacer(Modifier.height(2.dp))
                         Text(
                             text = str(R.string.resume_at, FileFormatUtils.formatDuration(history.positionMs), FileFormatUtils.formatDuration(history.durationMs)),
@@ -658,7 +645,7 @@ private fun FileListRow(
                     Spacer(Modifier.width(10.dp))
                 }
 
-                if (history != null && (history.completed || history.progressFraction >= 0.90f)) {
+                if (history.isWatched()) {
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
@@ -705,8 +692,7 @@ private fun FileListRow(
                 }
             }
 
-            val isRowWatched = history != null && (history.completed || history.progressFraction >= 0.90f)
-            if (history != null && !isRowWatched && history.progressFraction > 0.01f) {
+            if (history != null && !history.isWatched() && history.progressFraction > 0.01f) {
                 LinearProgressIndicator(
                     progress = { history.progressFraction },
                     modifier = Modifier.fillMaxWidth().height(3.dp),
@@ -781,7 +767,7 @@ private fun FileGridCard(
                             modifier = Modifier.size(16.dp)
                         )
                     }
-                    if (history != null && (history.completed || history.progressFraction >= 0.90f)) {
+                    if (history.isWatched()) {
                         Icon(
                             imageVector = Icons.Rounded.CheckCircle,
                             contentDescription = null,
@@ -807,8 +793,7 @@ private fun FileGridCard(
                         color = AvpColors.TextSecondary
                     )
                 }
-                val isRowWatched = history != null && (history.completed || history.progressFraction >= 0.90f)
-            if (history != null && !isRowWatched && history.progressFraction > 0.01f) {
+            if (history != null && !history.isWatched() && history.progressFraction > 0.01f) {
                     Spacer(Modifier.height(6.dp))
                     LinearProgressIndicator(
                         progress = { history.progressFraction },

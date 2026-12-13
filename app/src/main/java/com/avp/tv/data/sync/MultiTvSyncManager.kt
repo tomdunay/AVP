@@ -280,7 +280,7 @@ class MultiTvSyncManager(
                         updatedAtMs = finalSettings.passwordUpdatedAtMs
                     )
                 }
-                settingsRepo.setLastSyncMs(System.currentTimeMillis())
+                settingsRepo.set(SettingsRepository.Keys.LAST_SYNC_MS, System.currentTimeMillis())
 
                 Log.d(
                     SYNC_TAG,

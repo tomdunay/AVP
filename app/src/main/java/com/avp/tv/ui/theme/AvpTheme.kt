@@ -14,7 +14,6 @@ import androidx.tv.material3.darkColorScheme
 
 object AvpColors {
     val Background = Color(0xFF090C12)
-    val BackgroundMidnight = Color(0xFF0E1626)
     val Surface = Color(0xFF121824)
     val SurfaceElevated = Color(0xFF1A2233)
     val SurfaceFocused = Color(0xFF22304C)

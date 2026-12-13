@@ -7,8 +7,9 @@ import androidx.compose.runtime.Immutable
 import java.net.URLEncoder
 import java.util.Locale
 
-private fun <T : Enum<T>> List<T>.byName(name: String, default: T, ignoreCase: Boolean = false): T =
-    firstOrNull { it.name.equals(name, ignoreCase) } ?: default
+/** The entry called [name], or [default] for an unknown or missing name. */
+inline fun <reified T : Enum<T>> enumByName(name: String?, default: T, ignoreCase: Boolean = false): T =
+    enumValues<T>().firstOrNull { it.name.equals(name, ignoreCase) } ?: default
 
 enum class NetworkProtocol(val scheme: String, val defaultPort: Int, @StringRes val labelRes: Int) {
     SMB("smb", 445, R.string.protocol_smb),
@@ -21,7 +22,7 @@ enum class NetworkProtocol(val scheme: String, val defaultPort: Int, @StringRes 
     val label: String get() = str(labelRes)
 
     companion object {
-        fun fromName(name: String): NetworkProtocol = entries.byName(name, SMB, ignoreCase = true)
+        fun fromName(name: String): NetworkProtocol = enumByName(name, SMB, ignoreCase = true)
     }
 }
 
@@ -46,10 +47,6 @@ enum class SortOrder(@StringRes val labelRes: Int) {
                 SIZE_ASC -> R.string.sort_short_smallest
             }
         )
-
-    companion object {
-        fun fromName(name: String): SortOrder = entries.byName(name, NAME_ASC)
-    }
 }
 
 enum class ViewMode(@StringRes val labelRes: Int) {
@@ -57,10 +54,6 @@ enum class ViewMode(@StringRes val labelRes: Int) {
     GRID(R.string.view_mode_grid);
 
     val label: String get() = str(labelRes)
-
-    companion object {
-        fun fromName(name: String): ViewMode = entries.byName(name, LIST)
-    }
 }
 
 enum class HwDecodingMode(@StringRes val labelRes: Int) {
@@ -70,10 +63,6 @@ enum class HwDecodingMode(@StringRes val labelRes: Int) {
     DISABLED(R.string.hw_decoding_disabled);
 
     val label: String get() = str(labelRes)
-
-    companion object {
-        fun fromName(name: String): HwDecodingMode = entries.byName(name, AUTO)
-    }
 }
 
 enum class ResumeMode(@StringRes val labelRes: Int) {
@@ -82,23 +71,15 @@ enum class ResumeMode(@StringRes val labelRes: Int) {
     OFF(R.string.resume_mode_off);
 
     val label: String get() = str(labelRes)
-
-    companion object {
-        fun fromName(name: String): ResumeMode = entries.byName(name, AUTO)
-    }
 }
 
-enum class SharpeningLevel(@StringRes val labelRes: Int, val strength: Float) {
-    OFF(R.string.sharpening_off, 0f),
-    SUBTLE(R.string.sharpening_subtle, 0.35f),
-    MEDIUM(R.string.sharpening_medium, 0.65f),
-    STRONG(R.string.sharpening_strong, 1.0f);
+enum class SharpeningLevel(@StringRes val labelRes: Int) {
+    OFF(R.string.sharpening_off),
+    SUBTLE(R.string.sharpening_subtle),
+    MEDIUM(R.string.sharpening_medium),
+    STRONG(R.string.sharpening_strong);
 
     val label: String get() = str(labelRes)
-
-    companion object {
-        fun fromName(name: String): SharpeningLevel = entries.byName(name, OFF)
-    }
 }
 
 enum class ColorPreset(
@@ -106,19 +87,14 @@ enum class ColorPreset(
     val contrast: Float,
     val saturation: Float,
     val brightness: Float,
-    val gamma: Float,
-    val warmth: Float
+    val gamma: Float
 ) {
-    STANDARD(R.string.color_preset_standard, 1.0f, 1.0f, 0.0f, 1.0f, 0.0f),
-    CINEMA(R.string.color_preset_cinema, 1.06f, 1.05f, -0.01f, 1.04f, 0.04f),
-    VIVID(R.string.color_preset_vivid, 1.11f, 1.24f, 0.01f, 0.96f, 0.0f),
-    NIGHT(R.string.color_preset_night, 0.94f, 0.92f, 0.03f, 0.88f, 0.08f);
+    STANDARD(R.string.color_preset_standard, 1.0f, 1.0f, 0.0f, 1.0f),
+    CINEMA(R.string.color_preset_cinema, 1.06f, 1.05f, -0.01f, 1.04f),
+    VIVID(R.string.color_preset_vivid, 1.11f, 1.24f, 0.01f, 0.96f),
+    NIGHT(R.string.color_preset_night, 0.94f, 0.92f, 0.03f, 0.88f);
 
     val label: String get() = str(labelRes)
-
-    companion object {
-        fun fromName(name: String): ColorPreset = entries.byName(name, STANDARD)
-    }
 }
 
 enum class DeinterlaceMode(@StringRes val labelRes: Int, val vlcValue: Int) {
@@ -127,10 +103,6 @@ enum class DeinterlaceMode(@StringRes val labelRes: Int, val vlcValue: Int) {
     OFF(R.string.deinterlace_off, 0);
 
     val label: String get() = str(labelRes)
-
-    companion object {
-        fun fromName(name: String): DeinterlaceMode = entries.byName(name, AUTO)
-    }
 }
 
 @Immutable
@@ -173,6 +145,12 @@ data class NetworkFileItem(
         FileFormatUtils.formatFileSize(sizeBytes)
     }
     val extensionLabel: String get() = if (isDirectory) str(R.string.badge_folder) else FileFormatUtils.extensionOf(name).uppercase(Locale.US)
+
+    companion object {
+        /** A playable video or stream that was not listed from a folder (history, favorites, IPTV, URLs). */
+        fun video(uri: String, name: String, path: String, protocol: NetworkProtocol, serverId: Long = 0L) =
+            NetworkFileItem(uri, name, path, uri, isDirectory = false, isVideo = true, protocol = protocol, serverId = serverId)
+    }
 }
 
 @Immutable

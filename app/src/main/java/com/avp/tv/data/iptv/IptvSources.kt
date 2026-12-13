@@ -70,8 +70,6 @@ enum class IptvSource(
     fun groupKey(name: String): String = if (this == COUNTRIES) name else "$keyPrefix$name"
 
     companion object {
-        const val KEY_SEPARATOR = " · "
-
         /** The source a group key belongs to (COUNTRIES for plain country names). */
         fun forGroupKey(key: String): IptvSource =
             entries.firstOrNull { it != COUNTRIES && key.startsWith(it.keyPrefix) } ?: COUNTRIES

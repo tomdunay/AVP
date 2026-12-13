@@ -62,7 +62,6 @@ enum class AspectScaleMode(@androidx.annotation.StringRes val labelRes: Int, val
     ORIGINAL(R.string.scale_original, MediaPlayer.ScaleType.SURFACE_ORIGINAL);
 
     val label: String get() = str(labelRes)
-
 }
 
 /**

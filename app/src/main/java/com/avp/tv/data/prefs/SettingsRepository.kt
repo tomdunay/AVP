@@ -13,6 +13,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.avp.tv.data.model.ColorPreset
+import com.avp.tv.data.model.enumByName
 import androidx.compose.runtime.Immutable
 import com.avp.tv.data.model.DeinterlaceMode
 import com.avp.tv.data.model.HwDecodingMode
@@ -77,9 +78,14 @@ data class AppSettings(
         }
 }
 
+/** Stores one setting as-is; implemented by the view model for the Settings screen. */
+interface PrefWriter {
+    fun <T> setPref(key: Preferences.Key<T>, value: T)
+}
+
 class SettingsRepository(private val context: Context) {
 
-    private object Keys {
+    object Keys {
         val HW_DECODING = stringPreferencesKey("hw_decoding")
         val NETWORK_CACHE_MS = intPreferencesKey("network_cache_ms")
         val IPTV_BUFFER_MS = intPreferencesKey("iptv_buffer_ms")
@@ -120,22 +126,22 @@ class SettingsRepository(private val context: Context) {
         }
         .map { prefs ->
         AppSettings(
-            hwDecodingMode = HwDecodingMode.fromName(prefs[Keys.HW_DECODING] ?: HwDecodingMode.AUTO.name),
+            hwDecodingMode = enumByName(prefs[Keys.HW_DECODING], HwDecodingMode.AUTO),
             networkCacheMs = prefs[Keys.NETWORK_CACHE_MS] ?: 1500,
             iptvBufferMs = prefs[Keys.IPTV_BUFFER_MS] ?: 2500,
             autoLowerBitrate = prefs[Keys.AUTO_LOWER_BITRATE] ?: true,
             audioPassthrough = prefs[Keys.AUDIO_PASSTHROUGH] ?: false,
             skipIntervalSeconds = prefs[Keys.SKIP_INTERVAL] ?: 10,
-            resumeMode = ResumeMode.fromName(prefs[Keys.RESUME_MODE] ?: ResumeMode.AUTO.name),
+            resumeMode = enumByName(prefs[Keys.RESUME_MODE], ResumeMode.AUTO),
             autoPlayNext = prefs[Keys.AUTO_PLAY_NEXT] ?: true,
-            defaultViewMode = ViewMode.fromName(prefs[Keys.VIEW_MODE] ?: ViewMode.LIST.name),
-            defaultSortOrder = SortOrder.fromName(prefs[Keys.SORT_ORDER] ?: SortOrder.NAME_ASC.name),
+            defaultViewMode = enumByName(prefs[Keys.VIEW_MODE], ViewMode.LIST),
+            defaultSortOrder = enumByName(prefs[Keys.SORT_ORDER], SortOrder.NAME_ASC),
             showHiddenFiles = prefs[Keys.SHOW_HIDDEN] ?: false,
             showAlphabetOverlay = prefs[Keys.SHOW_ALPHABET_OVERLAY] ?: true,
-            sharpeningLevel = SharpeningLevel.fromName(prefs[Keys.SHARPENING] ?: SharpeningLevel.OFF.name),
+            sharpeningLevel = enumByName(prefs[Keys.SHARPENING], SharpeningLevel.OFF),
             debandingEnabled = prefs[Keys.DEBANDING] ?: false,
-            colorPreset = ColorPreset.fromName(prefs[Keys.COLOR_PRESET] ?: ColorPreset.STANDARD.name),
-            deinterlaceMode = DeinterlaceMode.fromName(prefs[Keys.DEINTERLACE] ?: DeinterlaceMode.AUTO.name),
+            colorPreset = enumByName(prefs[Keys.COLOR_PRESET], ColorPreset.STANDARD),
+            deinterlaceMode = enumByName(prefs[Keys.DEINTERLACE], DeinterlaceMode.AUTO),
             autoFrameRateMatch = prefs[Keys.AUTO_FPS] ?: false,
             passwordProtectEnabled = prefs[Keys.PASSWORD_ENABLED] ?: false,
             appPassword = prefs[Keys.APP_PASSWORD] ?: "",
@@ -155,7 +161,7 @@ class SettingsRepository(private val context: Context) {
         )
     }
 
-    private suspend fun <T> set(key: Preferences.Key<T>, value: T) {
+    suspend fun <T> set(key: Preferences.Key<T>, value: T) {
         context.avpDataStore.edit { it[key] = value }
     }
 
@@ -168,24 +174,6 @@ class SettingsRepository(private val context: Context) {
         }
         return added
     }
-
-    suspend fun setHwDecodingMode(mode: HwDecodingMode) = set(Keys.HW_DECODING, mode.name)
-    suspend fun setNetworkCacheMs(ms: Int) = set(Keys.NETWORK_CACHE_MS, ms.coerceIn(300, 10000))
-    suspend fun setAutoLowerBitrate(enabled: Boolean) = set(Keys.AUTO_LOWER_BITRATE, enabled)
-    suspend fun setIptvBufferMs(ms: Int) = set(Keys.IPTV_BUFFER_MS, ms.coerceIn(1500, 15000))
-    suspend fun setAudioPassthrough(enabled: Boolean) = set(Keys.AUDIO_PASSTHROUGH, enabled)
-    suspend fun setSkipIntervalSeconds(seconds: Int) = set(Keys.SKIP_INTERVAL, seconds)
-    suspend fun setResumeMode(mode: ResumeMode) = set(Keys.RESUME_MODE, mode.name)
-    suspend fun setAutoPlayNext(enabled: Boolean) = set(Keys.AUTO_PLAY_NEXT, enabled)
-    suspend fun setDefaultViewMode(mode: ViewMode) = set(Keys.VIEW_MODE, mode.name)
-    suspend fun setDefaultSortOrder(order: SortOrder) = set(Keys.SORT_ORDER, order.name)
-    suspend fun setShowHiddenFiles(show: Boolean) = set(Keys.SHOW_HIDDEN, show)
-    suspend fun setShowAlphabetOverlay(show: Boolean) = set(Keys.SHOW_ALPHABET_OVERLAY, show)
-    suspend fun setSharpeningLevel(level: SharpeningLevel) = set(Keys.SHARPENING, level.name)
-    suspend fun setDebandingEnabled(enabled: Boolean) = set(Keys.DEBANDING, enabled)
-    suspend fun setColorPreset(preset: ColorPreset) = set(Keys.COLOR_PRESET, preset.name)
-    suspend fun setDeinterlaceMode(mode: DeinterlaceMode) = set(Keys.DEINTERLACE, mode.name)
-    suspend fun setAutoFrameRateMatch(enabled: Boolean) = set(Keys.AUTO_FPS, enabled)
 
     suspend fun setPasswordProtectEnabled(enabled: Boolean) {
         context.avpDataStore.edit {
@@ -238,16 +226,12 @@ class SettingsRepository(private val context: Context) {
         return previous
     }
 
-    suspend fun setSyncEnabled(enabled: Boolean) = set(Keys.SYNC_ENABLED, enabled)
-
     suspend fun setSyncTarget(serverId: Long, folderPath: String) {
         context.avpDataStore.edit {
             it[Keys.SYNC_SERVER_ID] = serverId
             it[Keys.SYNC_FOLDER_PATH] = folderPath.trim().trim('/', '\\')
         }
     }
-
-    suspend fun setLastSyncMs(ms: Long) = set(Keys.LAST_SYNC_MS, ms)
 
     suspend fun applySyncedSets(
         pinnedCountries: Set<String>,
@@ -262,11 +246,6 @@ class SettingsRepository(private val context: Context) {
             it[Keys.CUSTOM_IPTV_URLS] = customIptvUrls
         }
     }
-
-    suspend fun setIptvChannelGridView(isGrid: Boolean) = set(Keys.IPTV_CHANNEL_GRID_VIEW, isGrid)
-    suspend fun setCustomStartScreenEnabled(enabled: Boolean) = set(Keys.CUSTOM_START_SCREEN_ENABLED, enabled)
-    suspend fun setCustomStartScreen(sectionName: String) = set(Keys.CUSTOM_START_SCREEN, sectionName)
-    suspend fun setNavRailHidden(hidden: Boolean) = set(Keys.NAV_RAIL_HIDDEN, hidden)
 
     suspend fun resetEnhancements() {
         context.avpDataStore.edit {

@@ -42,6 +42,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import com.avp.tv.data.iptv.IptvSource
+import com.avp.tv.data.prefs.SettingsRepository.Keys
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -290,7 +291,7 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                                 onToggleHideRail = {
                                     lastPeekDismissMs = System.currentTimeMillis()
                                     isNavRailPeeking = false
-                                    viewModel.setNavRailHidden(true)
+                                    viewModel.setPref(Keys.NAV_RAIL_HIDDEN, true)
                                 },
                                 onExpandPip = viewModel::exitPipMode,
                                 onClosePip = viewModel::closePlayer,
@@ -419,7 +420,7 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                                             pinnedChannels = settings.pinnedIptvChannels,
                                             hiddenChannels = settings.hiddenIptvChannels,
                                             channelGridView = settings.iptvChannelGridView,
-                                            onToggleChannelGridView = { viewModel.setIptvChannelGridView(!settings.iptvChannelGridView) },
+                                            onToggleChannelGridView = { viewModel.setPref(Keys.IPTV_CHANNEL_GRID_VIEW, !settings.iptvChannelGridView) },
                                             onSelectCountry = viewModel::selectIptvCountry,
                                             onPlayChannel = viewModel::playIptvChannel,
                                             onToggleFavoriteChannel = viewModel::toggleFavoriteIptvChannel,
@@ -451,30 +452,12 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                                             syncStatusText = syncStatusText,
                                             onBrowseSyncFolders = viewModel::browseSyncSubfolders,
                                             onSelectSyncFolder = viewModel::selectSyncFolder,
-                                            onSetHwDecoding = viewModel::setHwDecodingMode,
-                                            onSetNetworkCache = viewModel::setNetworkCacheMs,
-                                            onSetIptvBuffer = viewModel::setIptvBufferMs,
-                                            onSetAutoLowerBitrate = viewModel::setAutoLowerBitrate,
-                                            onSetAudioPassthrough = viewModel::setAudioPassthrough,
-                                            onSetSkipInterval = viewModel::setSkipIntervalSeconds,
-                                            onSetResumeMode = viewModel::setResumeMode,
-                                            onSetAutoPlayNext = viewModel::setAutoPlayNext,
-                                            onSetDefaultViewMode = viewModel::setDefaultViewMode,
-                                            onSetDefaultSortOrder = viewModel::setDefaultSortOrder,
-                                            onSetShowHiddenFiles = viewModel::setShowHiddenFiles,
-                                            onSetShowAlphabetOverlay = viewModel::setShowAlphabetOverlay,
+                                            prefs = viewModel,
                                             onSetPasswordProtectEnabled = viewModel::setPasswordProtectEnabled,
                                             onSetAppPassword = viewModel::setAppPassword,
                                             onSetSyncEnabled = viewModel::setSyncEnabled,
                                             onSetSyncTarget = viewModel::setSyncTarget,
                                             onSyncNow = { viewModel.syncNow(silent = false) },
-                                            onSetCustomStartScreenEnabled = viewModel::setCustomStartScreenEnabled,
-                                            onSetCustomStartScreen = viewModel::setCustomStartScreen,
-                                            onSetSharpening = viewModel::setSharpeningLevel,
-                                            onSetDebanding = viewModel::setDebandingEnabled,
-                                            onSetColorPreset = viewModel::setColorPreset,
-                                            onSetDeinterlace = viewModel::setDeinterlaceMode,
-                                            onSetAutoFrameRate = viewModel::setAutoFrameRateMatch,
                                             onResetEnhancements = viewModel::resetEnhancements,
                                             onClearCache = viewModel::clearDirectoryCache,
                                             onClearHistory = viewModel::clearWatchHistory
@@ -550,7 +533,7 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                                 initialFocusRequester = peekRailFocusRequester,
                                 onToggleHideRail = {
                                     dismissPeekRail()
-                                    viewModel.setNavRailHidden(false)
+                                    viewModel.setPref(Keys.NAV_RAIL_HIDDEN, false)
                                 },
                                 onExpandPip = {
                                     dismissPeekRail()

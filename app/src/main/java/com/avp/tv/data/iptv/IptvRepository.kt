@@ -14,7 +14,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -152,25 +151,19 @@ class IptvRepository(private val context: Context) {
             val cleanCustomUrls = customUrls.map { it.trim() }.filter { it.isNotBlank() }.distinct()
 
             // Fetch all default + custom playlists concurrently in one coroutineScope, then merge in deterministic order
-            val (defaultTexts, customTexts) = coroutineScope {
-                val defaultDeferred = defaultPlaylists.map { (cacheName, url) ->
+            val jobs = defaultPlaylists + cleanCustomUrls.map { "custom_${stableUrlHash(it)}" to it }
+            val texts = coroutineScope {
+                jobs.map { (cacheName, url) ->
                     async {
                         semaphore.withPermit {
                             kotlinx.coroutines.currentCoroutineContext().ensureActive()
                             fetchOrReadCache(cacheName, url, forceRefresh)
                         }
                     }
-                }
-                val customDeferred = cleanCustomUrls.map { cleanUrl ->
-                    async {
-                        semaphore.withPermit {
-                            kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                            fetchOrReadCache("custom_${stableUrlHash(cleanUrl)}", cleanUrl, forceRefresh)
-                        }
-                    }
-                }
-                defaultDeferred.awaitAll() to customDeferred.awaitAll()
+                }.awaitAll()
             }
+            val defaultTexts = texts.take(defaultPlaylists.size)
+            val customTexts = texts.drop(defaultPlaylists.size)
 
             val allChannels = ArrayList<IptvChannel>(16384)
             val seenUrls = HashSet<String>(16384)
@@ -407,6 +400,7 @@ class IptvRepository(private val context: Context) {
     companion object {
         private const val ONE_DAY_MS = 24L * 60L * 60L * 1000L
         private val HEX_CHARS = "0123456789abcdef".toCharArray()
+        private val COUNTRY_NOISE = setOf("undefined", "uncategorized", "other")
         private val SERVICE_GROUP_NOISE = setOf(
             "undefined", "uncategorized", "other", "vidaa", "freelivesports", "general"
         )
@@ -656,14 +650,7 @@ class IptvRepository(private val context: Context) {
 
         private fun normalizeCountryName(raw: String): String {
             val cleaned = raw.trim()
-            if (cleaned.isBlank() ||
-                cleaned.equals("Undefined", ignoreCase = true) ||
-                cleaned.equals("Uncategorized", ignoreCase = true) ||
-                cleaned.equals("Other", ignoreCase = true)
-            ) {
-                return "International"
-            }
-            return cleaned
+            return if (cleaned.isBlank() || cleaned.lowercase() in COUNTRY_NOISE) "International" else cleaned
         }
     }
 }
