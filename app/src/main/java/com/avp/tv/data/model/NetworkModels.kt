@@ -2,11 +2,15 @@ package com.avp.tv.data.model
 
 import com.avp.tv.i18n.str
 import com.avp.tv.R
+import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
 import java.net.URLEncoder
 import java.util.Locale
 
-enum class NetworkProtocol(val scheme: String, val defaultPort: Int, @androidx.annotation.StringRes val labelRes: Int) {
+private fun <T : Enum<T>> List<T>.byName(name: String, default: T, ignoreCase: Boolean = false): T =
+    firstOrNull { it.name.equals(name, ignoreCase) } ?: default
+
+enum class NetworkProtocol(val scheme: String, val defaultPort: Int, @StringRes val labelRes: Int) {
     SMB("smb", 445, R.string.protocol_smb),
     FTP("ftp", 21, R.string.protocol_ftp),
     SFTP("sftp", 22, R.string.protocol_sftp),
@@ -16,14 +20,12 @@ enum class NetworkProtocol(val scheme: String, val defaultPort: Int, @androidx.a
 
     val label: String get() = str(labelRes)
 
-
     companion object {
-        fun fromName(name: String): NetworkProtocol =
-            entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: SMB
+        fun fromName(name: String): NetworkProtocol = entries.byName(name, SMB, ignoreCase = true)
     }
 }
 
-enum class SortOrder(@androidx.annotation.StringRes val labelRes: Int) {
+enum class SortOrder(@StringRes val labelRes: Int) {
     NAME_ASC(R.string.sort_name_asc),
     NAME_DESC(R.string.sort_name_desc),
     DATE_DESC(R.string.sort_date_desc),
@@ -45,27 +47,23 @@ enum class SortOrder(@androidx.annotation.StringRes val labelRes: Int) {
             }
         )
 
-
     companion object {
-        fun fromName(name: String): SortOrder =
-            entries.firstOrNull { it.name == name } ?: NAME_ASC
+        fun fromName(name: String): SortOrder = entries.byName(name, NAME_ASC)
     }
 }
 
-enum class ViewMode(@androidx.annotation.StringRes val labelRes: Int) {
+enum class ViewMode(@StringRes val labelRes: Int) {
     LIST(R.string.view_mode_list),
     GRID(R.string.view_mode_grid);
 
     val label: String get() = str(labelRes)
 
-
     companion object {
-        fun fromName(name: String): ViewMode =
-            entries.firstOrNull { it.name == name } ?: LIST
+        fun fromName(name: String): ViewMode = entries.byName(name, LIST)
     }
 }
 
-enum class HwDecodingMode(@androidx.annotation.StringRes val labelRes: Int) {
+enum class HwDecodingMode(@StringRes val labelRes: Int) {
     AUTO(R.string.hw_decoding_auto),
     FULL(R.string.hw_decoding_full),
     DECODING_ONLY(R.string.hw_decoding_decoding_only),
@@ -73,28 +71,24 @@ enum class HwDecodingMode(@androidx.annotation.StringRes val labelRes: Int) {
 
     val label: String get() = str(labelRes)
 
-
     companion object {
-        fun fromName(name: String): HwDecodingMode =
-            entries.firstOrNull { it.name == name } ?: AUTO
+        fun fromName(name: String): HwDecodingMode = entries.byName(name, AUTO)
     }
 }
 
-enum class ResumeMode(@androidx.annotation.StringRes val labelRes: Int) {
+enum class ResumeMode(@StringRes val labelRes: Int) {
     AUTO(R.string.resume_mode_auto),
     ASK(R.string.resume_mode_ask),
     OFF(R.string.resume_mode_off);
 
     val label: String get() = str(labelRes)
 
-
     companion object {
-        fun fromName(name: String): ResumeMode =
-            entries.firstOrNull { it.name == name } ?: AUTO
+        fun fromName(name: String): ResumeMode = entries.byName(name, AUTO)
     }
 }
 
-enum class SharpeningLevel(@androidx.annotation.StringRes val labelRes: Int, val strength: Float) {
+enum class SharpeningLevel(@StringRes val labelRes: Int, val strength: Float) {
     OFF(R.string.sharpening_off, 0f),
     SUBTLE(R.string.sharpening_subtle, 0.35f),
     MEDIUM(R.string.sharpening_medium, 0.65f),
@@ -102,15 +96,13 @@ enum class SharpeningLevel(@androidx.annotation.StringRes val labelRes: Int, val
 
     val label: String get() = str(labelRes)
 
-
     companion object {
-        fun fromName(name: String): SharpeningLevel =
-            entries.firstOrNull { it.name == name } ?: OFF
+        fun fromName(name: String): SharpeningLevel = entries.byName(name, OFF)
     }
 }
 
 enum class ColorPreset(
-    @androidx.annotation.StringRes val labelRes: Int,
+    @StringRes val labelRes: Int,
     val contrast: Float,
     val saturation: Float,
     val brightness: Float,
@@ -124,24 +116,20 @@ enum class ColorPreset(
 
     val label: String get() = str(labelRes)
 
-
     companion object {
-        fun fromName(name: String): ColorPreset =
-            entries.firstOrNull { it.name == name } ?: STANDARD
+        fun fromName(name: String): ColorPreset = entries.byName(name, STANDARD)
     }
 }
 
-enum class DeinterlaceMode(@androidx.annotation.StringRes val labelRes: Int, val vlcValue: Int) {
+enum class DeinterlaceMode(@StringRes val labelRes: Int, val vlcValue: Int) {
     AUTO(R.string.deinterlace_auto, -1),
     ON(R.string.deinterlace_on, 1),
     OFF(R.string.deinterlace_off, 0);
 
     val label: String get() = str(labelRes)
 
-
     companion object {
-        fun fromName(name: String): DeinterlaceMode =
-            entries.firstOrNull { it.name == name } ?: AUTO
+        fun fromName(name: String): DeinterlaceMode = entries.byName(name, AUTO)
     }
 }
 
@@ -314,17 +302,15 @@ object FileFormatUtils {
     fun encodePathSegment(segment: String): String =
         URLEncoder.encode(segment, "UTF-8").replace("+", "%20")
 
+    private val STREAM_SCHEME_REGEX = Regex("^(https?|rtsp|rtmp)://", RegexOption.IGNORE_CASE)
+
+    fun isStreamUri(uri: String): Boolean = STREAM_SCHEME_REGEX.containsMatchIn(uri)
+
     fun buildVlcUri(
         server: NetworkServer,
         relativePath: String
     ): String {
-        if (relativePath.startsWith("http://") ||
-            relativePath.startsWith("https://") ||
-            relativePath.startsWith("smb://") ||
-            relativePath.startsWith("ftp://") ||
-            relativePath.startsWith("sftp://") ||
-            relativePath.startsWith("upnp://")
-        ) {
+        if (SCHEME_PREFIX_REGEX.containsMatchIn(relativePath)) {
             return relativePath
         }
 
@@ -363,15 +349,10 @@ object FileFormatUtils {
             ""
         }
 
-        val segments = mutableListOf<String>()
-        if (server.shareName.isNotBlank()) {
-            server.shareName.split('/', '\\').filter { it.isNotBlank() }.forEach {
-                segments.add(encodePathSegment(it))
-            }
-        }
-        relativePath.split('/', '\\').filter { it.isNotBlank() }.forEach {
-            segments.add(encodePathSegment(it))
-        }
+        val segments = listOf(server.shareName, relativePath)
+            .flatMap { it.split('/', '\\') }
+            .filter { it.isNotBlank() }
+            .map(::encodePathSegment)
 
         val joinedPath = if (segments.isEmpty()) "" else "/" + segments.joinToString("/")
         return "$scheme://$userInfo$cleanHost$portPart$joinedPath"

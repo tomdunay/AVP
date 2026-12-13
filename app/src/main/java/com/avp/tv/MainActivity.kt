@@ -72,7 +72,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
@@ -925,36 +924,29 @@ private fun AvpNavRail(
 
         Spacer(Modifier.height(14.dp))
 
-        NavRailItem(
-            icon = Icons.Rounded.Star,
-            label = NavSection.FAVORITES.label,
-            selected = selected == NavSection.FAVORITES,
-            accent = AvpColors.FavoriteGold,
-            modifier = if (selected == NavSection.FAVORITES && initialFocusRequester != null) Modifier.focusRequester(initialFocusRequester) else Modifier,
-            onClick = { onSelect(NavSection.FAVORITES) }
-        )
-        NavRailItem(
-            icon = Icons.Rounded.Lan,
-            label = NavSection.NETWORK.label,
-            selected = selected == NavSection.NETWORK,
-            accent = AvpColors.Primary,
-            modifier = if (selected == NavSection.NETWORK && initialFocusRequester != null) Modifier.focusRequester(initialFocusRequester) else Modifier,
-            onClick = { onSelect(NavSection.NETWORK) }
-        )
-        NavRailItem(
-            icon = Icons.Rounded.History,
-            label = NavSection.RECENT.label,
-            selected = selected == NavSection.RECENT,
-            accent = AvpColors.Secondary,
-            modifier = if (selected == NavSection.RECENT && initialFocusRequester != null) Modifier.focusRequester(initialFocusRequester) else Modifier,
-            onClick = { onSelect(NavSection.RECENT) }
-        )
+        val focusMod: (NavSection) -> Modifier = { section ->
+            if (selected == section && initialFocusRequester != null) Modifier.focusRequester(initialFocusRequester) else Modifier
+        }
+        listOf(
+            Triple(NavSection.FAVORITES, Icons.Rounded.Star, AvpColors.FavoriteGold),
+            Triple(NavSection.NETWORK, Icons.Rounded.Lan, AvpColors.Primary),
+            Triple(NavSection.RECENT, Icons.Rounded.History, AvpColors.Secondary)
+        ).forEach { (section, icon, accent) ->
+            NavRailItem(
+                icon = icon,
+                label = section.label,
+                selected = selected == section,
+                accent = accent,
+                modifier = focusMod(section),
+                onClick = { onSelect(section) }
+            )
+        }
         NavRailItem(
             icon = Icons.Rounded.LiveTv,
             label = NavSection.IPTV.label,
             selected = selected == NavSection.IPTV,
             accent = Color(0xFF9B7BFF),
-            modifier = if (selected == NavSection.IPTV && initialFocusRequester != null) Modifier.focusRequester(initialFocusRequester) else Modifier,
+            modifier = focusMod(NavSection.IPTV),
             trailingIcon = if (iptvExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
             onClick = {
                 if (selected != NavSection.IPTV) {
@@ -1017,48 +1009,20 @@ private fun AvpNavRail(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    Surface(
-                        onClick = onExpandPip,
-                        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
-                        colors = ClickableSurfaceDefaults.colors(
-                            containerColor = AvpColors.Primary,
-                            focusedContainerColor = AvpColors.PrimaryGlow,
-                            contentColor = Color.White,
-                            focusedContentColor = Color.White
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Rounded.OpenInFull, contentDescription = str(R.string.cd_expand), modifier = Modifier.size(13.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text(str(R.string.full_screen), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                    Surface(
-                        onClick = onClosePip,
-                        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
-                        colors = ClickableSurfaceDefaults.colors(
-                            containerColor = AvpColors.SurfaceElevated,
-                            focusedContainerColor = AvpColors.Danger,
-                            contentColor = AvpColors.TextSecondary,
-                            focusedContentColor = Color.White
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Rounded.Close, contentDescription = str(R.string.close_pip), modifier = Modifier.size(13.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text(str(R.string.close_pip), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
+                    PipRailActionButton(
+                        icon = Icons.Rounded.OpenInFull,
+                        label = str(R.string.full_screen),
+                        contentDescription = str(R.string.cd_expand),
+                        primary = true,
+                        onClick = onExpandPip
+                    )
+                    PipRailActionButton(
+                        icon = Icons.Rounded.Close,
+                        label = str(R.string.close_pip),
+                        contentDescription = str(R.string.close_pip),
+                        primary = false,
+                        onClick = onClosePip
+                    )
                 }
             }
             Spacer(Modifier.height(6.dp))
@@ -1077,11 +1041,58 @@ private fun AvpNavRail(
             label = NavSection.SETTINGS.label,
             selected = selected == NavSection.SETTINGS,
             accent = AvpColors.TextSecondary,
-            modifier = if (selected == NavSection.SETTINGS && initialFocusRequester != null) Modifier.focusRequester(initialFocusRequester) else Modifier,
+            modifier = focusMod(NavSection.SETTINGS),
             onClick = { onSelect(NavSection.SETTINGS) }
         )
     }
 }
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun PipRailActionButton(
+    icon: ImageVector,
+    label: String,
+    contentDescription: String,
+    primary: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = if (primary) AvpColors.Primary else AvpColors.SurfaceElevated,
+            focusedContainerColor = if (primary) AvpColors.PrimaryGlow else AvpColors.Danger,
+            contentColor = if (primary) Color.White else AvpColors.TextSecondary,
+            focusedContentColor = Color.White
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = if (primary) 6.dp else 5.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(icon, contentDescription = contentDescription, modifier = Modifier.size(13.dp))
+            Spacer(Modifier.width(5.dp))
+            Text(label, fontSize = 11.sp, fontWeight = if (primary) FontWeight.Bold else FontWeight.SemiBold)
+        }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun navRailColors(selected: Boolean) = ClickableSurfaceDefaults.colors(
+    containerColor = if (selected) AvpColors.SurfaceElevated else Color.Transparent,
+    focusedContainerColor = AvpColors.SurfaceFocused,
+    contentColor = if (selected) Color.White else AvpColors.TextSecondary,
+    focusedContentColor = Color.White
+)
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun navRailBorder() = ClickableSurfaceDefaults.border(
+    focusedBorder = Border(BorderStroke(2.dp, AvpColors.Primary))
+)
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -1098,15 +1109,8 @@ private fun NavRailItem(
         onClick = onClick,
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (selected) AvpColors.SurfaceElevated else Color.Transparent,
-            focusedContainerColor = AvpColors.SurfaceFocused,
-            contentColor = if (selected) Color.White else AvpColors.TextSecondary,
-            focusedContentColor = Color.White
-        ),
-        border = ClickableSurfaceDefaults.border(
-            focusedBorder = Border(BorderStroke(2.dp, AvpColors.Primary))
-        ),
+        colors = navRailColors(selected),
+        border = navRailBorder(),
         modifier = modifier.fillMaxWidth()
     ) {
         Row(
@@ -1157,15 +1161,8 @@ private fun NavRailSubItem(
         onClick = onClick,
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.03f),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (selected) AvpColors.SurfaceElevated else Color.Transparent,
-            focusedContainerColor = AvpColors.SurfaceFocused,
-            contentColor = if (selected) Color.White else AvpColors.TextSecondary,
-            focusedContentColor = Color.White
-        ),
-        border = ClickableSurfaceDefaults.border(
-            focusedBorder = Border(BorderStroke(2.dp, AvpColors.Primary))
-        ),
+        colors = navRailColors(selected),
+        border = navRailBorder(),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(

@@ -63,9 +63,6 @@ class NetworkRepository(
     ): DirectoryLruCache.CachedDirectory? =
         directoryCache.get(cacheKey(server, relativePath, directUri))
 
-    fun getCached(server: NetworkServer, relativePath: String, directUri: String? = null): List<NetworkFileItem>? =
-        getCachedEntry(server, relativePath, directUri)?.items
-
     suspend fun listDirectory(
         server: NetworkServer,
         relativePath: String,
@@ -80,37 +77,30 @@ class NetworkRepository(
         }
 
         return try {
-            val rawItems = when (server.protocol) {
-                NetworkProtocol.SMB -> {
-                    val hostKey = "${server.host.trim().lowercase()}:${server.port}"
-                    val (shareName, _) = smbBrowser.resolveShareAndPath(server, relativePath)
-                    if (shareName.isNotBlank() && !isSmbjUnavailable(hostKey)) {
-                        try {
-                            smbBrowser.listDirectory(server, relativePath)
-                        } catch (smbErr: Throwable) {
-                            if (smbErr is CancellationException) throw smbErr
-                            if (!isFolderOrAuthSmbError(smbErr)) {
-                                Log.w(REPO_TAG, "SMBJ failed for $hostKey (${smbErr.message}), remembering LibVLC-only")
-                                smbjUnavailableHosts[hostKey] = System.currentTimeMillis()
-                            } else {
-                                Log.w(REPO_TAG, "SMBJ folder/auth error for $hostKey (${smbErr.message}), trying LibVLC fallback")
-                            }
-                            val fallbackUri = directUri?.takeIf { it.isNotBlank() }
-                                ?: FileFormatUtils.buildVlcUri(server, relativePath)
-                            libVlcBrowser.listUri(server, relativePath, fallbackUri)
+            val smbItems = if (server.protocol == NetworkProtocol.SMB) {
+                val hostKey = "${server.host.trim().lowercase()}:${server.port}"
+                val (shareName, _) = smbBrowser.resolveShareAndPath(server, relativePath)
+                if (shareName.isNotBlank() && !isSmbjUnavailable(hostKey)) {
+                    try {
+                        smbBrowser.listDirectory(server, relativePath)
+                    } catch (smbErr: Throwable) {
+                        if (smbErr is CancellationException) throw smbErr
+                        if (!isFolderOrAuthSmbError(smbErr)) {
+                            Log.w(REPO_TAG, "SMBJ failed for $hostKey (${smbErr.message}), remembering LibVLC-only")
+                            smbjUnavailableHosts[hostKey] = System.currentTimeMillis()
+                        } else {
+                            Log.w(REPO_TAG, "SMBJ folder/auth error for $hostKey (${smbErr.message}), trying LibVLC fallback")
                         }
-                    } else {
-                        val targetUri = directUri?.takeIf { it.isNotBlank() }
-                            ?: FileFormatUtils.buildVlcUri(server, relativePath)
-                        libVlcBrowser.listUri(server, relativePath, targetUri)
+                        null
                     }
-                }
-                else -> {
-                    val targetUri = directUri?.takeIf { it.isNotBlank() }
-                        ?: FileFormatUtils.buildVlcUri(server, relativePath)
-                    libVlcBrowser.listUri(server, relativePath, targetUri)
-                }
-            }
+                } else null
+            } else null
+
+            val rawItems = smbItems ?: libVlcBrowser.listUri(
+                server,
+                relativePath,
+                directUri?.takeIf { it.isNotBlank() } ?: FileFormatUtils.buildVlcUri(server, relativePath)
+            )
             // Only cache non-empty results so a transient timeout never poisons the cache
             if (rawItems.isNotEmpty()) {
                 directoryCache.put(key, rawItems)
@@ -145,29 +135,19 @@ class NetworkRepository(
     }
 
     suspend fun testConnection(server: NetworkServer): Result<String> {
-        return when (server.protocol) {
-            NetworkProtocol.SMB -> {
-                val smbRes = smbBrowser.testConnection(server)
-                if (smbRes.isSuccess) smbRes
-                else try {
-                    val uri = FileFormatUtils.buildVlcUri(server, "")
-                    libVlcBrowser.listUri(server, "", uri, throwOnFailure = true)
-                    Result.success(str(R.string.connected_via_libvlc, server.host))
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Throwable) {
-                    Result.failure(e)
-                }
-            }
-            else -> try {
-                val uri = FileFormatUtils.buildVlcUri(server, "")
-                libVlcBrowser.listUri(server, "", uri, throwOnFailure = true)
-                Result.success(str(R.string.connected_to, server.host))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                Result.failure(e)
-            }
+        if (server.protocol == NetworkProtocol.SMB) {
+            val smbRes = smbBrowser.testConnection(server)
+            if (smbRes.isSuccess) return smbRes
+        }
+        return try {
+            val uri = FileFormatUtils.buildVlcUri(server, "")
+            libVlcBrowser.listUri(server, "", uri, throwOnFailure = true)
+            val msgRes = if (server.protocol == NetworkProtocol.SMB) R.string.connected_via_libvlc else R.string.connected_to
+            Result.success(str(msgRes, server.host))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Result.failure(e)
         }
     }
 
@@ -191,18 +171,15 @@ class NetworkRepository(
             if (a.isDirectory != b.isDirectory) {
                 return@Comparator if (a.isDirectory) -1 else 1
             }
-            when (sortOrder) {
+            val primary = when (sortOrder) {
                 SortOrder.NAME_ASC -> FileFormatUtils.naturalCompare(a.name, b.name)
                 SortOrder.NAME_DESC -> FileFormatUtils.naturalCompare(b.name, a.name)
                 SortOrder.DATE_DESC -> b.lastModifiedMs.compareTo(a.lastModifiedMs)
-                    .takeIf { it != 0 } ?: FileFormatUtils.naturalCompare(a.name, b.name)
                 SortOrder.DATE_ASC -> a.lastModifiedMs.compareTo(b.lastModifiedMs)
-                    .takeIf { it != 0 } ?: FileFormatUtils.naturalCompare(a.name, b.name)
                 SortOrder.SIZE_DESC -> b.sizeBytes.compareTo(a.sizeBytes)
-                    .takeIf { it != 0 } ?: FileFormatUtils.naturalCompare(a.name, b.name)
                 SortOrder.SIZE_ASC -> a.sizeBytes.compareTo(b.sizeBytes)
-                    .takeIf { it != 0 } ?: FileFormatUtils.naturalCompare(a.name, b.name)
             }
+            if (primary != 0) primary else FileFormatUtils.naturalCompare(a.name, b.name)
         }
         return filtered.sortedWith(comparator)
     }
@@ -217,8 +194,7 @@ class NetworkRepository(
         if (subtitles.isEmpty()) return emptyList()
         val videoBase = FileFormatUtils.baseNameOf(videoFileName)
         return subtitles.filter { item ->
-            item.name.startsWith(videoBase, ignoreCase = true) &&
-                FileFormatUtils.baseNameOf(item.name).startsWith(videoBase, ignoreCase = true)
+            FileFormatUtils.baseNameOf(item.name).startsWith(videoBase, ignoreCase = true)
         }
     }
 

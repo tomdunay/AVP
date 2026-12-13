@@ -6,7 +6,6 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.util.Log
-import java.io.BufferedOutputStream
 import java.io.File
 import java.io.IOException
 import java.net.Inet4Address
@@ -17,7 +16,6 @@ import java.net.SocketException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
-import java.util.concurrent.atomic.AtomicInteger
 
 private const val SHARE_TAG = "AVP_SHARE"
 
@@ -81,7 +79,6 @@ class ApkShareServer(private val apk: File) {
     private val workers = Executors.newFixedThreadPool(8) { r ->
         Thread(r, "avp-share-http").apply { isDaemon = true }
     }
-    private val downloads = AtomicInteger(0)
 
     @Volatile
     var onDownloadStarted: ((clientAddress: String) -> Unit)? = null
@@ -98,7 +95,7 @@ class ApkShareServer(private val apk: File) {
                 lastError = e
                 continue
             }
-            val started = synchronized(lock) {
+            synchronized(lock) {
                 if (shutDown) {
                     runCatching { socket.close() }
                     throw IOException("Server shut down")
@@ -106,14 +103,13 @@ class ApkShareServer(private val apk: File) {
                 serverSocket = socket
                 try {
                     workers.execute { acceptLoop(socket) }
-                    true
                 } catch (e: RejectedExecutionException) {
                     serverSocket = null
                     runCatching { socket.close() }
                     throw IOException("Server shut down", e)
                 }
             }
-            if (started) return port
+            return port
         }
         throw lastError ?: IOException("No free port")
     }
@@ -173,13 +169,13 @@ class ApkShareServer(private val apk: File) {
                     val path = requestLine.substringAfter(' ').substringBefore(' ')
                     val out = sock.getOutputStream()
 
-                    if (path.startsWith("/favicon")) {
-                        out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
-                        out.flush()
-                        return
+                    val errorStatus = when {
+                        path.startsWith("/favicon") -> "404 Not Found"
+                        method != "GET" && method != "HEAD" -> "405 Method Not Allowed"
+                        else -> null
                     }
-                    if (method != "GET" && method != "HEAD") {
-                        out.write("HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+                    if (errorStatus != null) {
+                        out.write("HTTP/1.1 $errorStatus\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
                         out.flush()
                         return
                     }
@@ -196,7 +192,6 @@ class ApkShareServer(private val apk: File) {
                     }
                     out.write(headers.toByteArray(Charsets.ISO_8859_1))
                     if (method == "GET") {
-                        downloads.incrementAndGet()
                         onDownloadStarted?.invoke(sock.inetAddress.hostAddress ?: "")
                         apk.inputStream().use { it.copyTo(out, 256 * 1024) }
                     }

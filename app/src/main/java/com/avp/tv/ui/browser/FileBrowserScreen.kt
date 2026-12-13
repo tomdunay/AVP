@@ -2,7 +2,6 @@ package com.avp.tv.ui.browser
 
 import com.avp.tv.i18n.str
 import com.avp.tv.R
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -51,8 +50,6 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -69,13 +66,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
@@ -88,11 +82,20 @@ import com.avp.tv.data.model.FileFormatUtils
 import com.avp.tv.data.model.NetworkFileItem
 import com.avp.tv.data.model.ViewMode
 import com.avp.tv.ui.BrowserUiState
+import com.avp.tv.ui.components.AvpAlphabetRail
+import com.avp.tv.ui.components.AvpConfirmDialog
+import com.avp.tv.ui.components.AvpContextDialog
+import com.avp.tv.ui.components.AvpDialogActionRow
+import com.avp.tv.ui.components.AvpErrorState
+import com.avp.tv.ui.components.AvpIconPill
+import com.avp.tv.ui.components.AvpSearchBar
+import com.avp.tv.ui.components.AvpTextPill
 import com.avp.tv.ui.theme.AvpColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val ALPHABET = listOf('#') + ('A'..'Z').toList()
+private fun WatchHistoryEntity?.isWatched(): Boolean =
+    this != null && (completed || progressFraction >= 0.90f)
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -231,7 +234,7 @@ fun FileBrowserScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            HeaderIconPill(
+            AvpIconPill(
                 icon = Icons.AutoMirrored.Rounded.ArrowBack,
                 contentDescription = str(R.string.cd_back),
                 onClick = onNavigateUp
@@ -290,7 +293,7 @@ fun FileBrowserScreen(
             }
 
             if (watchedCount > 0 || hideWatched) {
-                HeaderTextPill(
+                AvpTextPill(
                     icon = Icons.Rounded.CheckCircle,
                     label = if (hideWatched) str(R.string.watched_hidden) else str(R.string.hide_watched_count, watchedCount),
                     tint = if (hideWatched) AvpColors.Secondary else AvpColors.TextSecondary,
@@ -298,26 +301,26 @@ fun FileBrowserScreen(
                 )
             }
 
-            HeaderTextPill(
+            AvpTextPill(
                 icon = if (isCurrentFolderPinned) Icons.Rounded.Star else Icons.Rounded.StarBorder,
                 label = if (isCurrentFolderPinned) str(R.string.pinned) else str(R.string.action_pin),
                 tint = if (isCurrentFolderPinned) AvpColors.FavoriteGold else AvpColors.TextPrimary,
                 onClick = onTogglePinCurrentFolder
             )
 
-            HeaderTextPill(
+            AvpTextPill(
                 icon = Icons.AutoMirrored.Rounded.Sort,
                 label = state.sortOrder.shortLabel,
                 onClick = onCycleSortOrder
             )
 
-            HeaderIconPill(
+            AvpIconPill(
                 icon = if (state.viewMode == ViewMode.LIST) Icons.Rounded.GridView else Icons.AutoMirrored.Rounded.ViewList,
                 contentDescription = str(R.string.cd_toggle_view),
                 onClick = onToggleViewMode
             )
 
-            HeaderIconPill(
+            AvpIconPill(
                 icon = Icons.Rounded.Search,
                 contentDescription = str(R.string.cd_filter),
                 tint = if (showSearchBar || state.searchQuery.isNotEmpty()) AvpColors.Primary else AvpColors.TextPrimary,
@@ -329,7 +332,7 @@ fun FileBrowserScreen(
                 }
             )
 
-            HeaderIconPill(
+            AvpIconPill(
                 icon = Icons.Rounded.Refresh,
                 contentDescription = str(R.string.cd_refresh),
                 onClick = onRefresh
@@ -337,24 +340,12 @@ fun FileBrowserScreen(
         }
 
         // Optional Filter Input Bar
-        AnimatedVisibility(visible = showSearchBar) {
-            OutlinedTextField(
-                value = state.searchQuery,
-                onValueChange = onSearchQueryChange,
-                placeholder = { Text(str(R.string.filter_files_placeholder), color = AvpColors.TextMuted) },
-                singleLine = true,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = AvpColors.Primary,
-                    unfocusedBorderColor = AvpColors.Divider,
-                    focusedTextColor = AvpColors.TextPrimary,
-                    unfocusedTextColor = AvpColors.TextPrimary,
-                    cursorColor = AvpColors.Primary
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 10.dp)
-            )
-        }
+        AvpSearchBar(
+            visible = showSearchBar,
+            query = state.searchQuery,
+            placeholder = str(R.string.filter_files_placeholder),
+            onQueryChange = onSearchQueryChange
+        )
 
         // Subtle stats line
         Row(
@@ -391,28 +382,11 @@ fun FileBrowserScreen(
                 }
 
                 state.errorMessage != null -> {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Text(
-                                text = str(R.string.could_not_load_folder),
-                                style = MaterialTheme.typography.titleLarge,
-                                color = AvpColors.Danger
-                            )
-                            Text(
-                                text = state.errorMessage,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = AvpColors.TextSecondary
-                            )
-                            HeaderTextPill(
-                                icon = Icons.Rounded.Refresh,
-                                label = str(R.string.action_retry),
-                                onClick = onRefresh
-                            )
-                        }
-                    }
+                    AvpErrorState(
+                        title = str(R.string.could_not_load_folder),
+                        message = state.errorMessage,
+                        onRetry = onRefresh
+                    )
                 }
 
                 displayedItems.isEmpty() -> {
@@ -452,13 +426,7 @@ fun FileBrowserScreen(
                                             history = watchHistoryMap[item.fullUri],
                                             modifier = if (index == restoreIdx) Modifier.focusRequester(restoreFocusRequester) else Modifier,
                                             onFocused = { onItemFocused(index, item) },
-                                            onClick = {
-                                                if (item.isDirectory) {
-                                                    onOpenDirectory(item, index)
-                                                } else {
-                                                    onPlayVideo(item, false)
-                                                }
-                                            },
+                                            onClick = { if (item.isDirectory) onOpenDirectory(item, index) else onPlayVideo(item, false) },
                                             onLongClick = { contextItem = item }
                                         )
                                     }
@@ -483,13 +451,7 @@ fun FileBrowserScreen(
                                             history = watchHistoryMap[item.fullUri],
                                             modifier = if (index == restoreIdx) Modifier.focusRequester(restoreFocusRequester) else Modifier,
                                             onFocused = { onItemFocused(index, item) },
-                                            onClick = {
-                                                if (item.isDirectory) {
-                                                    onOpenDirectory(item, index)
-                                                } else {
-                                                    onPlayVideo(item, false)
-                                                }
-                                            },
+                                            onClick = { if (item.isDirectory) onOpenDirectory(item, index) else onPlayVideo(item, false) },
                                             onLongClick = { contextItem = item }
                                         )
                                     }
@@ -499,7 +461,7 @@ fun FileBrowserScreen(
 
                         // A–Z Quick Jump Rail (shown when folder has 10+ items)
                         if (displayedItems.size >= 10 && letterIndexMap.size >= 3) {
-                            AlphabetJumpRail(
+                            AvpAlphabetRail(
                                 letterIndexMap = letterIndexMap,
                                 onJumpToLetter = { letter, targetIdx ->
                                     overlayLetter = letter.toString()
@@ -507,11 +469,8 @@ fun FileBrowserScreen(
                                     showJumpOverlay = true
                                     overlayHideToken++
                                     scope.launch {
-                                        if (state.viewMode == ViewMode.LIST) {
-                                            listState.scrollToItem(targetIdx)
-                                        } else {
-                                            gridState.scrollToItem(targetIdx)
-                                        }
+                                        if (state.viewMode == ViewMode.LIST) listState.scrollToItem(targetIdx)
+                                        else gridState.scrollToItem(targetIdx)
                                     }
                                 }
                             )
@@ -548,8 +507,7 @@ fun FileBrowserScreen(
     // Long-press context action dialog
     contextItem?.let { item ->
         val isFav = item.fullUri in favoriteUris
-        val history = watchHistoryMap[item.fullUri]
-        val isWatched = history != null && (history.completed || history.progressFraction >= 0.90f)
+        val isWatched = watchHistoryMap[item.fullUri].isWatched()
 
         ItemContextDialog(
             item = item,
@@ -577,10 +535,11 @@ fun FileBrowserScreen(
 
     // Delete confirmation dialog
     pendingDeleteItem?.let { item ->
-        DeleteConfirmationDialog(
-            item = item,
+        AvpConfirmDialog(
+            title = if (item.isDirectory) str(R.string.delete_folder_q) else str(R.string.delete_file_q),
+            message = if (item.isDirectory) str(R.string.delete_folder_confirm, item.name) else str(R.string.delete_item_confirm, item.name),
             onDismiss = { pendingDeleteItem = null },
-            onConfirmDelete = {
+            onConfirm = {
                 pendingDeleteItem = null
                 onDeleteItem(item)
             }
@@ -913,110 +872,6 @@ private fun ShimmerLoadingList() {
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun AlphabetJumpRail(
-    letterIndexMap: Map<Char, Int>,
-    onJumpToLetter: (Char, Int) -> Unit
-) {
-    val activeLetters = remember(letterIndexMap) {
-        ALPHABET.filter { letterIndexMap.containsKey(it) }
-    }
-    LazyColumn(
-        modifier = Modifier
-            .width(34.dp)
-            .fillMaxHeight()
-            .clip(RoundedCornerShape(10.dp))
-            .background(AvpColors.Surface.copy(alpha = 0.7f))
-            .padding(vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
-        itemsIndexed(activeLetters, key = { _, ch -> ch }) { _, letter ->
-            val targetIdx = letterIndexMap[letter] ?: 0
-            Surface(
-                onClick = { onJumpToLetter(letter, targetIdx) },
-                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(6.dp)),
-                colors = ClickableSurfaceDefaults.colors(
-                    containerColor = Color.Transparent,
-                    focusedContainerColor = AvpColors.Primary,
-                    contentColor = AvpColors.TextSecondary,
-                    focusedContentColor = Color.White
-                ),
-                modifier = Modifier
-                    .size(26.dp)
-                    .onFocusChanged { focusState ->
-                        if (focusState.isFocused) {
-                            onJumpToLetter(letter, targetIdx)
-                        }
-                    }
-            ) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(
-                        text = letter.toString(),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun HeaderIconPill(
-    icon: ImageVector,
-    contentDescription: String,
-    tint: Color = AvpColors.TextPrimary,
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = AvpColors.SurfaceElevated,
-            focusedContainerColor = AvpColors.Primary,
-            contentColor = tint,
-            focusedContentColor = Color.White
-        ),
-        modifier = Modifier.size(40.dp)
-    ) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Icon(imageVector = icon, contentDescription = contentDescription, modifier = Modifier.size(20.dp))
-        }
-    }
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun HeaderTextPill(
-    icon: ImageVector,
-    label: String,
-    tint: Color = AvpColors.TextPrimary,
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = AvpColors.SurfaceElevated,
-            focusedContainerColor = AvpColors.Primary,
-            contentColor = tint,
-            focusedContentColor = Color.White
-        )
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(18.dp))
-            Text(text = label, style = MaterialTheme.typography.labelLarge)
-        }
-    }
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
 private fun ItemContextDialog(
     item: NetworkFileItem,
     isFavorite: Boolean,
@@ -1027,205 +882,32 @@ private fun ItemContextDialog(
     onToggleWatched: () -> Unit,
     onRequestDelete: () -> Unit
 ) {
-    // Guard against the trailing ACTION_UP from the user's long-press OK key
-    // accidentally triggering the first menu item the moment the dialog opens!
-    var hasSeenFreshKeyDown by remember { mutableStateOf(false) }
-    val firstItemFocus = remember { FocusRequester() }
+    AvpContextDialog(title = item.name, onDismiss = onDismiss) { firstItemFocus ->
+        AvpDialogActionRow(
+            icon = if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+            label = if (isFavorite) str(R.string.remove_from_favorites) else str(R.string.pin_to_favorites),
+            modifier = Modifier.focusRequester(firstItemFocus),
+            onClick = onToggleFavorite
+        )
 
-    LaunchedEffect(Unit) {
-        runCatching { firstItemFocus.requestFocus() }
-    }
-
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .width(420.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(AvpColors.SurfaceElevated)
-                .onPreviewKeyEvent { keyEvent ->
-                    val native = keyEvent.nativeKeyEvent
-                    val isSelectKey = native.keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER ||
-                        native.keyCode == android.view.KeyEvent.KEYCODE_ENTER ||
-                        native.keyCode == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER
-                    if (isSelectKey) {
-                        when (native.action) {
-                            android.view.KeyEvent.ACTION_DOWN -> {
-                                if (native.repeatCount == 0) {
-                                    hasSeenFreshKeyDown = true
-                                } else if (!hasSeenFreshKeyDown) {
-                                    // Swallow key-repeat events still coming from the long-press
-                                    return@onPreviewKeyEvent true
-                                }
-                            }
-                            android.view.KeyEvent.ACTION_UP -> {
-                                if (!hasSeenFreshKeyDown) {
-                                    // Swallow the trailing release of the long-press!
-                                    return@onPreviewKeyEvent true
-                                }
-                            }
-                        }
-                    }
-                    false
-                }
-                .padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(
-                text = item.name,
-                style = MaterialTheme.typography.titleLarge,
-                color = AvpColors.TextPrimary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+        if (!item.isDirectory) {
+            AvpDialogActionRow(
+                icon = Icons.Rounded.PlayArrow,
+                label = str(R.string.play_from_beginning),
+                onClick = onPlayFromBeginning
             )
-            Spacer(Modifier.height(4.dp))
-
-            DialogActionRow(
-                icon = if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                label = if (isFavorite) str(R.string.remove_from_favorites) else str(R.string.pin_to_favorites),
-                modifier = Modifier.focusRequester(firstItemFocus),
-                onClick = onToggleFavorite
-            )
-
-            if (!item.isDirectory) {
-                DialogActionRow(
-                    icon = Icons.Rounded.PlayArrow,
-                    label = str(R.string.play_from_beginning),
-                    onClick = onPlayFromBeginning
-                )
-                DialogActionRow(
-                    icon = Icons.Rounded.CheckCircle,
-                    label = if (isWatched) str(R.string.mark_unwatched) else str(R.string.mark_watched),
-                    onClick = onToggleWatched
-                )
-            }
-
-            DialogActionRow(
-                icon = Icons.Rounded.DeleteForever,
-                label = if (item.isDirectory) str(R.string.delete_folder) else str(R.string.delete_file),
-                danger = true,
-                onClick = onRequestDelete
+            AvpDialogActionRow(
+                icon = Icons.Rounded.CheckCircle,
+                label = if (isWatched) str(R.string.mark_unwatched) else str(R.string.mark_watched),
+                onClick = onToggleWatched
             )
         }
-    }
-}
 
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun DeleteConfirmationDialog(
-    item: NetworkFileItem,
-    onDismiss: () -> Unit,
-    onConfirmDelete: () -> Unit
-) {
-    val cancelFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        runCatching { cancelFocus.requestFocus() }
-    }
-
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .width(460.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(AvpColors.SurfaceElevated)
-                .padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.DeleteForever,
-                    contentDescription = null,
-                    tint = AvpColors.Danger,
-                    modifier = Modifier.size(28.dp)
-                )
-                Text(
-                    text = if (item.isDirectory) str(R.string.delete_folder_q) else str(R.string.delete_file_q),
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = AvpColors.TextPrimary
-                )
-            }
-
-            Text(
-                text = if (item.isDirectory) {
-                    str(R.string.delete_folder_confirm, item.name)
-                } else {
-                    str(R.string.delete_item_confirm, item.name)
-                },
-                style = MaterialTheme.typography.bodyLarge,
-                color = AvpColors.TextSecondary
-            )
-
-            Spacer(Modifier.height(4.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Surface(
-                    onClick = onDismiss,
-                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                    colors = ClickableSurfaceDefaults.colors(
-                        containerColor = AvpColors.Surface,
-                        focusedContainerColor = AvpColors.Primary,
-                        contentColor = AvpColors.TextPrimary,
-                        focusedContentColor = Color.White
-                    ),
-                    modifier = Modifier.weight(1f).focusRequester(cancelFocus)
-                ) {
-                    Box(modifier = Modifier.padding(vertical = 13.dp), contentAlignment = Alignment.Center) {
-                        Text(str(R.string.action_cancel), style = MaterialTheme.typography.titleMedium)
-                    }
-                }
-
-                Surface(
-                    onClick = onConfirmDelete,
-                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                    colors = ClickableSurfaceDefaults.colors(
-                        containerColor = AvpColors.Danger.copy(alpha = 0.22f),
-                        focusedContainerColor = AvpColors.Danger,
-                        contentColor = AvpColors.Danger,
-                        focusedContentColor = Color.White
-                    ),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Box(modifier = Modifier.padding(vertical = 13.dp), contentAlignment = Alignment.Center) {
-                        Text(str(R.string.yes_delete), style = MaterialTheme.typography.titleMedium)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun DialogActionRow(
-    icon: ImageVector,
-    label: String,
-    danger: Boolean = false,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (danger) AvpColors.Danger.copy(alpha = 0.14f) else AvpColors.Surface,
-            focusedContainerColor = if (danger) AvpColors.Danger else AvpColors.Primary,
-            contentColor = if (danger) AvpColors.Danger else AvpColors.TextPrimary,
-            focusedContentColor = Color.White
-        ),
-        modifier = modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(20.dp))
-            Text(text = label, style = MaterialTheme.typography.titleMedium)
-        }
+        AvpDialogActionRow(
+            icon = Icons.Rounded.DeleteForever,
+            label = if (item.isDirectory) str(R.string.delete_folder) else str(R.string.delete_file),
+            danger = true,
+            onClick = onRequestDelete
+        )
     }
 }

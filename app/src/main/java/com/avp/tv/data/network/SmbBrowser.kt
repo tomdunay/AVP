@@ -48,22 +48,46 @@ class SmbBrowser {
         val connection: Connection,
         val session: Session,
         val shares: ConcurrentHashMap<String, DiskShare> = ConcurrentHashMap()
-    )
+    ) {
+        fun closeQuietly() {
+            shares.values.forEach { runCatching { it.close() } }
+            runCatching { session.close() }
+            runCatching { connection.close() }
+        }
+    }
 
     private val sessions = ConcurrentHashMap<String, PooledSession>()
 
     private fun sessionKey(server: NetworkServer): String =
         "${server.host}:${server.port}:${server.domain}:${server.username}:${server.password.hashCode()}"
 
-    private fun buildAuthContext(server: NetworkServer): AuthenticationContext {
-        return if (server.username.isBlank()) {
-            AuthenticationContext.anonymous()
-        } else {
-            AuthenticationContext(
-                server.username,
-                server.password.toCharArray(),
-                server.domain.ifBlank { null }
-            )
+    private fun String.toSmbPath(): String = replace('/', '\\').trim('\\')
+
+    private fun getFreshShare(server: NetworkServer, shareName: String): DiskShare = try {
+        getOrCreateShare(server, shareName)
+    } catch (_: Exception) {
+        closeSession(sessionKey(server))
+        getOrCreateShare(server, shareName)
+    }
+
+    private suspend fun <T> withSmbFallback(
+        server: NetworkServer,
+        smbjBlock: () -> T,
+        jcifsFallback: (Throwable) -> T
+    ): Result<T> = withContext(Dispatchers.IO) {
+        try {
+            val value = try {
+                smbjBlock()
+            } catch (err: Throwable) {
+                if (err is CancellationException) throw err
+                closeSession(sessionKey(server))
+                jcifsFallback(err)
+            }
+            Result.success(value)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Result.failure(e)
         }
     }
 
@@ -99,11 +123,7 @@ class SmbBrowser {
                 val share = session.connectShare(shareName) as DiskShare
                 val pooled = PooledSession(connection, session)
                 pooled.shares[shareName] = share
-                sessions.put(key, pooled)?.let { old ->
-                    old.shares.values.forEach { runCatching { it.close() } }
-                    runCatching { old.session.close() }
-                    runCatching { old.connection.close() }
-                }
+                sessions.put(key, pooled)?.closeQuietly()
                 share
             } catch (t: Throwable) {
                 runCatching { connection.close() }
@@ -120,15 +140,14 @@ class SmbBrowser {
                 connection.authenticate(AuthenticationContext.anonymous())
             }
         } else {
-            connection.authenticate(buildAuthContext(server))
+            connection.authenticate(
+                AuthenticationContext(server.username, server.password.toCharArray(), server.domain.ifBlank { null })
+            )
         }
     }
 
     private fun closeSessionLocked(key: String) {
-        val pooled = sessions.remove(key) ?: return
-        pooled.shares.values.forEach { runCatching { it.close() } }
-        runCatching { pooled.session.close() }
-        runCatching { pooled.connection.close() }
+        sessions.remove(key)?.closeQuietly()
     }
 
     private fun closeSession(key: String) {
@@ -146,7 +165,7 @@ class SmbBrowser {
         val (shareName, dirPath) = resolveShareAndPath(server, relativePath)
         require(shareName.isNotBlank()) { "Share name is required for SMB listing" }
 
-        val smbPath = dirPath.replace('/', '\\').trim('\\')
+        val smbPath = dirPath.toSmbPath()
         val entries = try {
             val share = getOrCreateShare(server, shareName)
             share.list(smbPath)
@@ -193,60 +212,33 @@ class SmbBrowser {
     suspend fun deleteItem(
         server: NetworkServer,
         item: NetworkFileItem
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        try {
+    ): Result<Unit> = withSmbFallback(
+        server = server,
+        smbjBlock = {
             val (shareName, targetPath) = resolveShareAndPathForItem(server, item)
-            require(shareName.isNotBlank()) { "Cannot delete a top-level SMB share root" }
-            require(targetPath.isNotBlank()) { "Cannot delete a top-level SMB share root" }
+            require(shareName.isNotBlank() && targetPath.isNotBlank()) { "Cannot delete a top-level SMB share root" }
             runCatching { Log.d("AVP_SMB_DELETE", "Deleting host=${server.host} share='$shareName' path='$targetPath' isDir=${item.isDirectory}") }
-
-            try {
-                // Always use a fresh share handle if pooled connection is stale
-                val share = try {
-                    getOrCreateShare(server, shareName)
-                } catch (_: Exception) {
-                    closeSession(sessionKey(server))
-                    getOrCreateShare(server, shareName)
-                }
-
-                val smbPath = targetPath.replace('/', '\\').trim('\\')
-                if (item.isDirectory) {
-                    if (!share.folderExists(smbPath)) {
-                        throw FileNotFoundException("Folder not found: //$shareName/$targetPath")
-                    }
-                    deleteDirectoryRecursive(share, smbPath)
-                    if (share.folderExists(smbPath)) {
-                        throw IllegalStateException("Folder still exists after delete: //$shareName/$targetPath")
-                    }
-                } else {
-                    if (!share.fileExists(smbPath)) {
-                        throw FileNotFoundException("File not found: //$shareName/$targetPath")
-                    }
-                    share.rm(smbPath)
-                    if (share.fileExists(smbPath)) {
-                        throw IllegalStateException("File still exists after delete: //$shareName/$targetPath")
-                    }
-                }
-                runCatching { Log.d("AVP_SMB_DELETE", "Deleted via SMBJ: //$shareName/$targetPath") }
-            } catch (smbjError: Throwable) {
-                if (smbjError is CancellationException) throw smbjError
-                closeSession(sessionKey(server))
-                runCatching { Log.w("AVP_SMB_DELETE", "SMBJ delete failed (${smbjError.message}), falling back to jCIFS") }
-                JcifsFallbackClient.deleteItem(
-                    server = server,
-                    shareName = shareName,
-                    targetPath = targetPath,
-                    isDirectory = item.isDirectory
-                )
-                runCatching { Log.d("AVP_SMB_DELETE", "Deleted via jCIFS: //$shareName/$targetPath") }
+            val share = getFreshShare(server, shareName)
+            val smbPath = targetPath.toSmbPath()
+            if (item.isDirectory) {
+                if (!share.folderExists(smbPath)) throw FileNotFoundException("Folder not found: //$shareName/$targetPath")
+                deleteDirectoryRecursive(share, smbPath)
+                if (share.folderExists(smbPath)) throw IllegalStateException("Folder still exists after delete: //$shareName/$targetPath")
+            } else {
+                if (!share.fileExists(smbPath)) throw FileNotFoundException("File not found: //$shareName/$targetPath")
+                share.rm(smbPath)
+                if (share.fileExists(smbPath)) throw IllegalStateException("File still exists after delete: //$shareName/$targetPath")
             }
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Throwable) {
-            Result.failure(e)
+            runCatching { Log.d("AVP_SMB_DELETE", "Deleted via SMBJ: //$shareName/$targetPath") }
+        },
+        jcifsFallback = { smbjError ->
+            val (shareName, targetPath) = resolveShareAndPathForItem(server, item)
+            require(shareName.isNotBlank() && targetPath.isNotBlank()) { "Cannot delete a top-level SMB share root" }
+            runCatching { Log.w("AVP_SMB_DELETE", "SMBJ delete failed (${smbjError.message}), falling back to jCIFS") }
+            JcifsFallbackClient.deleteItem(server, shareName, targetPath, item.isDirectory)
+            runCatching { Log.d("AVP_SMB_DELETE", "Deleted via jCIFS: //$shareName/$targetPath") }
         }
-    }
+    )
 
     /**
      * Resolves (shareName, relativePathInsideShare) reliably even when a folder was opened
@@ -337,21 +329,15 @@ class SmbBrowser {
     suspend fun readTextFile(
         server: NetworkServer,
         relativePath: String
-    ): Result<String?> = withContext(Dispatchers.IO) {
-        try {
-            val (shareName, filePath) = resolveShareAndPath(server, relativePath)
-            require(shareName.isNotBlank()) { "Share name is required to read sync file (set Sync Folder to <ShareName>/...)" }
-            require(filePath.isNotBlank()) { "File path is required" }
-
-            val text = try {
-                val share = try {
-                    getOrCreateShare(server, shareName)
-                } catch (_: Exception) {
-                    closeSession(sessionKey(server))
-                    getOrCreateShare(server, shareName)
-                }
-
-                val smbPath = filePath.replace('/', '\\').trim('\\')
+    ): Result<String?> {
+        val (shareName, filePath) = resolveShareAndPath(server, relativePath)
+        if (shareName.isBlank()) return Result.failure(IllegalArgumentException("Share name is required to read sync file (set Sync Folder to <ShareName>/...)"))
+        if (filePath.isBlank()) return Result.failure(IllegalArgumentException("File path is required"))
+        return withSmbFallback(
+            server = server,
+            smbjBlock = {
+                val share = getFreshShare(server, shareName)
+                val smbPath = filePath.toSmbPath()
                 if (!share.fileExists(smbPath)) {
                     null
                 } else {
@@ -366,42 +352,26 @@ class SmbBrowser {
                         file.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                     }
                 }
-            } catch (err: Throwable) {
-                if (err is CancellationException) throw err
-                closeSession(sessionKey(server))
-                JcifsFallbackClient.readTextFile(server, shareName, filePath)
-            }
-            Result.success(text)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Throwable) {
-            Result.failure(e)
-        }
+            },
+            jcifsFallback = { JcifsFallbackClient.readTextFile(server, shareName, filePath) }
+        )
     }
 
     suspend fun writeTextFile(
         server: NetworkServer,
         relativePath: String,
         content: String
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        try {
-            val (shareName, filePath) = resolveShareAndPath(server, relativePath)
-            require(shareName.isNotBlank()) { "Share name is required to write sync file (set Sync Folder to <ShareName>/...)" }
-            require(filePath.isNotBlank()) { "File path is required" }
-
-            try {
-                val share = try {
-                    getOrCreateShare(server, shareName)
-                } catch (_: Exception) {
-                    closeSession(sessionKey(server))
-                    getOrCreateShare(server, shareName)
-                }
-
-                val smbPath = filePath.replace('/', '\\').trim('\\')
+    ): Result<Unit> {
+        val (shareName, filePath) = resolveShareAndPath(server, relativePath)
+        if (shareName.isBlank()) return Result.failure(IllegalArgumentException("Share name is required to write sync file (set Sync Folder to <ShareName>/...)"))
+        if (filePath.isBlank()) return Result.failure(IllegalArgumentException("File path is required"))
+        return withSmbFallback(
+            server = server,
+            smbjBlock = {
+                val share = getFreshShare(server, shareName)
+                val smbPath = filePath.toSmbPath()
                 val bytes = content.toByteArray(Charsets.UTF_8)
                 try {
-                    // Write a temp file, then rename it over the target, so an interrupted write
-                    // can never leave a truncated sync file behind.
                     share.openFile(
                         "$smbPath.tmp",
                         EnumSet.of(AccessMask.GENERIC_WRITE, AccessMask.DELETE),
@@ -415,7 +385,6 @@ class SmbBrowser {
                         file.rename(smbPath, true)
                     }
                 } catch (atomicErr: Exception) {
-                    // Some routers/NAS do not support rename-with-replace: fall back to overwriting in place
                     Log.w("AVP_SMB_WRITE", "Atomic write failed (${atomicErr.message}), overwriting in place")
                     runCatching { share.rm("$smbPath.tmp") }
                     share.openFile(
@@ -430,17 +399,9 @@ class SmbBrowser {
                         file.flush()
                     }
                 }
-            } catch (err: Throwable) {
-                if (err is CancellationException) throw err
-                closeSession(sessionKey(server))
-                JcifsFallbackClient.writeTextFile(server, shareName, filePath, content)
-            }
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Throwable) {
-            Result.failure(e)
-        }
+            },
+            jcifsFallback = { JcifsFallbackClient.writeTextFile(server, shareName, filePath, content) }
+        )
     }
 
     fun closeAll() {

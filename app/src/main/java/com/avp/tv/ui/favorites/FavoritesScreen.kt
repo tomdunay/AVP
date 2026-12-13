@@ -47,6 +47,11 @@ import androidx.tv.material3.MaterialTheme
 import com.avp.tv.ui.theme.Surface
 import androidx.tv.material3.Text
 import com.avp.tv.data.db.FavoriteEntity
+import com.avp.tv.ui.components.AvpDialogButton
+import com.avp.tv.ui.components.AvpDialogContainer
+import com.avp.tv.ui.components.AvpEmptyStateCard
+import com.avp.tv.ui.components.AvpRowIconButton
+import com.avp.tv.ui.components.avpOutlinedTextFieldColors
 import com.avp.tv.ui.theme.AvpColors
 
 @OptIn(ExperimentalTvMaterial3Api::class)
@@ -78,35 +83,12 @@ fun FavoritesScreen(
         Spacer(Modifier.height(20.dp))
 
         if (favorites.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(AvpColors.Surface)
-                    .padding(32.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        imageVector = Icons.Rounded.Star,
-                        contentDescription = null,
-                        tint = AvpColors.FavoriteGold.copy(alpha = 0.7f),
-                        modifier = Modifier.size(40.dp)
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        text = str(R.string.no_favorites),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = AvpColors.TextPrimary
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = str(R.string.no_favorites_hint),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = AvpColors.TextSecondary
-                    )
-                }
-            }
+            AvpEmptyStateCard(
+                icon = Icons.Rounded.Star,
+                iconTint = AvpColors.FavoriteGold.copy(alpha = 0.7f),
+                title = str(R.string.no_favorites),
+                subtitle = str(R.string.no_favorites_hint)
+            )
         } else {
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -169,37 +151,19 @@ fun FavoritesScreen(
                             }
                         }
 
-                        Surface(
-                            onClick = { renamingFav = fav },
-                            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-                            colors = ClickableSurfaceDefaults.colors(
-                                containerColor = AvpColors.Surface,
-                                focusedContainerColor = AvpColors.Primary,
-                                contentColor = AvpColors.TextSecondary,
-                                focusedContentColor = Color.White
-                            ),
-                            modifier = Modifier.size(48.dp)
-                        ) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.Edit, contentDescription = str(R.string.action_rename), modifier = Modifier.size(20.dp))
-                            }
-                        }
+                        AvpRowIconButton(
+                            icon = Icons.Rounded.Edit,
+                            contentDescription = str(R.string.action_rename),
+                            onClick = { renamingFav = fav }
+                        )
 
-                        Surface(
-                            onClick = { onRemoveFavorite(fav.id) },
-                            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-                            colors = ClickableSurfaceDefaults.colors(
-                                containerColor = AvpColors.Surface,
-                                focusedContainerColor = AvpColors.Danger,
-                                contentColor = AvpColors.Danger,
-                                focusedContentColor = Color.White
-                            ),
-                            modifier = Modifier.size(48.dp)
-                        ) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.Delete, contentDescription = str(R.string.action_remove), modifier = Modifier.size(20.dp))
-                            }
-                        }
+                        AvpRowIconButton(
+                            icon = Icons.Rounded.Delete,
+                            contentDescription = str(R.string.action_remove),
+                            tint = AvpColors.Danger,
+                            focusedContainerColor = AvpColors.Danger,
+                            onClick = { onRemoveFavorite(fav.id) }
+                        )
                     }
                 }
             }
@@ -208,58 +172,26 @@ fun FavoritesScreen(
 
     renamingFav?.let { fav ->
         var text by remember(fav.id) { mutableStateOf(fav.alias) }
-        Dialog(onDismissRequest = { renamingFav = null }) {
-            Column(
-                modifier = Modifier
-                    .width(440.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(AvpColors.SurfaceElevated)
-                    .padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Text(str(R.string.rename_favorite), style = MaterialTheme.typography.titleLarge, color = AvpColors.TextPrimary)
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = AvpColors.Primary,
-                        unfocusedBorderColor = AvpColors.Divider,
-                        focusedTextColor = AvpColors.TextPrimary,
-                        unfocusedTextColor = AvpColors.TextPrimary
-                    ),
-                    modifier = Modifier.fillMaxWidth()
+        AvpDialogContainer(width = 440.dp, verticalSpacing = 14.dp, onDismiss = { renamingFav = null }) {
+            Text(str(R.string.rename_favorite), style = MaterialTheme.typography.titleLarge, color = AvpColors.TextPrimary)
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                singleLine = true,
+                colors = avpOutlinedTextFieldColors(),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                AvpDialogButton(label = str(R.string.action_cancel), onClick = { renamingFav = null })
+                Spacer(Modifier.width(10.dp))
+                AvpDialogButton(
+                    label = str(R.string.action_save),
+                    primary = true,
+                    onClick = {
+                        onRenameFavorite(fav, text)
+                        renamingFav = null
+                    }
                 )
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    Surface(
-                        onClick = { renamingFav = null },
-                        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                        colors = ClickableSurfaceDefaults.colors(
-                            containerColor = AvpColors.Surface,
-                            focusedContainerColor = AvpColors.Primary,
-                            contentColor = AvpColors.TextPrimary,
-                            focusedContentColor = Color.White
-                        )
-                    ) {
-                        Text(str(R.string.action_cancel), modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Surface(
-                        onClick = {
-                            onRenameFavorite(fav, text)
-                            renamingFav = null
-                        },
-                        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                        colors = ClickableSurfaceDefaults.colors(
-                            containerColor = AvpColors.Primary,
-                            focusedContainerColor = AvpColors.PrimaryGlow,
-                            contentColor = Color(0xFF061124),
-                            focusedContentColor = Color.White
-                        )
-                    ) {
-                        Text(str(R.string.action_save), modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp))
-                    }
-                }
             }
         }
     }

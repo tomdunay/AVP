@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.avp.tv.data.model.ColorPreset
 import com.avp.tv.data.model.DeinterlaceMode
+import com.avp.tv.data.model.FileFormatUtils
 import com.avp.tv.data.model.HwDecodingMode
 import com.avp.tv.data.model.NetworkFileItem
 import com.avp.tv.data.model.SharpeningLevel
@@ -105,40 +106,32 @@ object IptvAspectCache {
         }
     }
 
-    /** Mode the user picked by hand for this channel, if any. */
-    fun get(context: Context, streamUrl: String): AspectScaleMode? = synchronized(lock) {
+    private fun getKey(context: Context, key: String): AspectScaleMode? = synchronized(lock) {
         ensureLoaded(context)
-        cache[streamUrl]
+        cache[key]
     }
 
-    /** Framing Auto detected for this channel last time (the channel still opens in Auto). */
-    fun getDetected(context: Context, streamUrl: String): AspectScaleMode? = synchronized(lock) {
-        ensureLoaded(context)
-        cache[AUTO_PREFIX + streamUrl]
-    }
-
-    fun putDetected(context: Context, streamUrl: String, mode: AspectScaleMode) {
-        if (mode == AspectScaleMode.AUTO) return
+    private fun putKey(context: Context, key: String, mode: AspectScaleMode) {
         synchronized(lock) {
             ensureLoaded(context)
-            val key = AUTO_PREFIX + streamUrl
             if (cache[key] == mode) return
             cache[key] = mode
             persistLocked(context)
         }
     }
 
+    /** Mode the user picked by hand for this channel, if any. */
+    fun get(context: Context, streamUrl: String): AspectScaleMode? = getKey(context, streamUrl)
+
+    /** Framing Auto detected for this channel last time (the channel still opens in Auto). */
+    fun getDetected(context: Context, streamUrl: String): AspectScaleMode? = getKey(context, AUTO_PREFIX + streamUrl)
+
+    fun putDetected(context: Context, streamUrl: String, mode: AspectScaleMode) {
+        if (mode != AspectScaleMode.AUTO) putKey(context, AUTO_PREFIX + streamUrl, mode)
+    }
+
     fun put(context: Context, streamUrl: String, mode: AspectScaleMode) {
-        if (mode == AspectScaleMode.AUTO) {
-            remove(context, streamUrl)
-            return
-        }
-        synchronized(lock) {
-            ensureLoaded(context)
-            if (cache[streamUrl] == mode) return
-            cache[streamUrl] = mode
-            persistLocked(context)
-        }
+        if (mode == AspectScaleMode.AUTO) remove(context, streamUrl) else putKey(context, streamUrl, mode)
     }
 
     fun remove(context: Context, streamUrl: String) {
@@ -180,12 +173,10 @@ enum class AdaptiveQualityTier(val maxHeight: Int, val maxBwKbps: Int, val label
     CAP_480P(480, 1200, "480p"),
     CAP_360P(360, 600, "360p");
 
-    fun nextLowerForHeight(currentHeight: Int): AdaptiveQualityTier? {
-        val candidates = listOf(CAP_720P, CAP_480P, CAP_360P)
-        return candidates.firstOrNull { tier ->
+    fun nextLowerForHeight(currentHeight: Int): AdaptiveQualityTier? =
+        entries.firstOrNull { tier ->
             tier.ordinal > this.ordinal && (currentHeight <= 0 || tier.maxHeight < currentHeight)
         }
-    }
 }
 
 @Immutable
@@ -255,7 +246,7 @@ class VlcPlayerController(
     @Volatile
     private var currentSettings: AppSettings = initialSettings
 
-    private val _uiState = MutableStateFlow(PlayerUiState(playbackRate = initialSettings.defaultPlaybackSpeed))
+    private val _uiState = MutableStateFlow(PlayerUiState())
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
 
     // Separate high-frequency (4Hz) position stream so PlayerScreen doesn't recompose 4x/sec during playback or PiP
@@ -300,6 +291,8 @@ class VlcPlayerController(
     private var reconnectAttempts: Int = 0
     private var reconnectRunnable: Runnable? = null
     private var trackRefreshRunnable: Runnable? = null
+    // Keep subtitles off by default on every new video until the user explicitly selects a track
+    @Volatile private var userSelectedSubtitleForCurrentMedia: Boolean = false
     // Adaptive bitrate step-down guardian for streams suffering constant buffering
     private var currentBitrateTier: AdaptiveQualityTier = AdaptiveQualityTier.AUTO
     @Volatile private var lastKnownVideoHeight: Int = 0
@@ -511,17 +504,13 @@ class VlcPlayerController(
             }
 
             MediaPlayer.Event.EndReached -> {
-                if (isEffectivelyLive() && tryScheduleLiveReconnect()) {
-                    // Live IPTV server dropped connection — auto-reconnecting silently
-                } else {
+                if (!(isEffectivelyLive() && tryScheduleLiveReconnect())) {
                     _uiState.update { it.copy(isPlaying = false, isBuffering = false, isReconnecting = false, hasEnded = true) }
                 }
             }
 
             MediaPlayer.Event.EncounteredError -> {
-                if (isCurrentStreamLive && tryScheduleLiveReconnect()) {
-                    // Live IPTV stream error — auto-reconnecting silently
-                } else {
+                if (!(isCurrentStreamLive && tryScheduleLiveReconnect())) {
                     _uiState.update {
                         it.copy(
                             isPlaying = false,
@@ -786,6 +775,7 @@ class VlcPlayerController(
         }
         if (!isRetry || uriString != lastUriString) {
             resetBitrateGuardian()
+            userSelectedSubtitleForCurrentMedia = false
         }
         // Reset UI state immediately (even before an early return on !attached) so Stage 1 auto
         // aspect detection never observes the previous channel's DAR or isPlaying=true.
@@ -800,6 +790,7 @@ class VlcPlayerController(
                 durationMs = 0L,
                 audioTracks = emptyList(),
                 subtitleTracks = emptyList(),
+                selectedSubtitleTrackId = -1,
                 videoFps = 0f,
                 videoAspectRatio = 0f,
                 audioDelayMs = 0L,
@@ -823,10 +814,7 @@ class VlcPlayerController(
         lastUriString = uriString
         com.avp.tv.CrashLog.notePlaying(uriString)
         lastSubtitles = sidecarSubtitles
-        isCurrentStreamLive = uriString.startsWith("http://", ignoreCase = true) ||
-            uriString.startsWith("https://", ignoreCase = true) ||
-            uriString.startsWith("rtsp://", ignoreCase = true) ||
-            uriString.startsWith("rtmp://", ignoreCase = true)
+        isCurrentStreamLive = FileFormatUtils.isStreamUri(uriString)
         pendingSeekMs = startPositionMs.coerceAtLeast(0L)
         val gen = playGeneration.incrementAndGet()
         val live = isCurrentStreamLive
@@ -861,20 +849,13 @@ class VlcPlayerController(
                 media.addOption(":gamma=${s.colorPreset.gamma}")
             }
 
-            if (filters.isNotEmpty() || isLegacyAndroid7) {
-                if (filters.isNotEmpty()) {
-                    media.addOption(":video-filter=${filters.joinToString(":")}")
-                }
-                media.addOption(":no-mediacodec-dr")
-                media.setHWDecoderEnabled(s.hwDecodingMode != HwDecodingMode.DISABLED, false)
-            } else {
-                when (s.hwDecodingMode) {
-                    HwDecodingMode.AUTO -> media.setHWDecoderEnabled(true, false)
-                    HwDecodingMode.FULL -> media.setHWDecoderEnabled(true, true)
-                    HwDecodingMode.DECODING_ONLY -> media.setHWDecoderEnabled(true, false)
-                    HwDecodingMode.DISABLED -> media.setHWDecoderEnabled(false, false)
-                }
-            }
+            val disableDr = filters.isNotEmpty() || isLegacyAndroid7
+            if (filters.isNotEmpty()) media.addOption(":video-filter=${filters.joinToString(":")}")
+            if (disableDr) media.addOption(":no-mediacodec-dr")
+            media.setHWDecoderEnabled(
+                s.hwDecodingMode != HwDecodingMode.DISABLED,
+                !disableDr && s.hwDecodingMode == HwDecodingMode.FULL
+            )
 
             if (s.deinterlaceMode != DeinterlaceMode.AUTO) {
                 media.addOption(":deinterlace=${s.deinterlaceMode.vlcValue}")
@@ -892,11 +873,7 @@ class VlcPlayerController(
                 media.addOption(":adaptive-livedelay=$liveDelayMs")
                 media.addOption(":adaptive-maxbuffer=30000")
                 media.addOption(":adaptive-lowlatency=0")
-                if (tier == AdaptiveQualityTier.CAP_360P) {
-                    media.addOption(":adaptive-logic=lowest")
-                } else {
-                    media.addOption(":adaptive-logic=rate")
-                }
+                media.addOption(if (tier == AdaptiveQualityTier.CAP_360P) ":adaptive-logic=lowest" else ":adaptive-logic=rate")
                 if (tier != AdaptiveQualityTier.AUTO) {
                     media.addOption(":adaptive-maxheight=${tier.maxHeight}")
                     media.addOption(":adaptive-bw=${tier.maxBwKbps}")
@@ -906,11 +883,13 @@ class VlcPlayerController(
                 media.addOption(":network-caching=$netCacheMs")
             }
 
-            sidecarSubtitles.forEachIndexed { idx, sub ->
+            // Never auto-enable subtitles when opening a video; sidecar tracks remain selectable in the Subtitles menu
+            media.addOption(":no-sub-autodetect-file")
+            sidecarSubtitles.forEach { sub ->
                 media.addSlave(
                     IMedia.Slave(
                         IMedia.Slave.Type.Subtitle,
-                        if (idx == 0) 4 else 2,
+                        0,
                         sub.fullUri
                     )
                 )
@@ -1029,7 +1008,7 @@ class VlcPlayerController(
             reattachRunnable = null
             if (released || attached) return@Runnable
             val layout = attachedLayout ?: return@Runnable
-            val surfaceView = findRawVideoSurfaceView(layout)
+            val surfaceView = findVideoSurfaceView(layout, requireSized = false)
             // No SurfaceView yet means LibVLC creates one on attach: nothing to wait for
             val ready = surfaceView == null || (surfaceView.holder.surface.isValid &&
                 surfaceView.width > 0 && surfaceView.height > 0)
@@ -1044,93 +1023,26 @@ class VlcPlayerController(
         mainHandler.postDelayed(r, if (attempt == 0) 0L else 50L)
     }
 
-    fun capturePreviewFrame(onCaptured: (ImageBitmap?) -> Unit) {
-        if (released) {
-            onCaptured(null)
-            return
-        }
-        val layout = attachedLayout ?: run {
-            onCaptured(null)
-            return
-        }
-        val surfaceView = findVideoSurfaceView(layout) ?: run {
-            onCaptured(null)
-            return
-        }
-        if (!surfaceView.holder.surface.isValid || surfaceView.width <= 0 || surfaceView.height <= 0) {
-            onCaptured(null)
-            return
-        }
-        val bitmap = Bitmap.createBitmap(320, 180, Bitmap.Config.ARGB_8888)
-        runCatching {
-            PixelCopy.request(
-                surfaceView,
-                bitmap,
-                { result ->
-                    if (result == PixelCopy.SUCCESS) {
-                        onCaptured(bitmap.asImageBitmap())
-                    } else {
-                        bitmap.recycle()
-                        onCaptured(null)
-                    }
-                },
-                mainHandler
-            )
-        }.onFailure {
-            bitmap.recycle()
-            onCaptured(null)
-        }
-    }
-
-    /** Finds the video SurfaceView even if its size is still 0x0 (used by surface readiness checks). */
-    private fun findRawVideoSurfaceView(view: View): SurfaceView? {
-        (view.findViewById<View>(org.videolan.R.id.surface_video) as? SurfaceView)?.let { return it }
-        if (view is SurfaceView) return view
-        if (view is ViewGroup) {
-            for (i in 0 until view.childCount) {
-                val found = findRawVideoSurfaceView(view.getChildAt(i))
-                if (found != null) return found
-            }
-        }
-        return null
-    }
-
-    private fun findVideoSurfaceView(view: View): SurfaceView? {
+    private fun findVideoSurfaceView(view: View, requireSized: Boolean = true): SurfaceView? {
         val byId = view.findViewById<View>(org.videolan.R.id.surface_video) as? SurfaceView
-        if (byId != null && byId.width > 0 && byId.height > 0) return byId
-        return findSizedSurfaceViewRecursive(view)
-    }
-
-    private fun findSizedSurfaceViewRecursive(view: View): SurfaceView? {
-        if (view is SurfaceView && view.width > 0 && view.height > 0) return view
+        if (byId != null && (!requireSized || (byId.width > 0 && byId.height > 0))) return byId
+        if (view is SurfaceView && (!requireSized || (view.width > 0 && view.height > 0))) return view
         if (view is ViewGroup) {
             for (i in 0 until view.childCount) {
-                val found = findSizedSurfaceViewRecursive(view.getChildAt(i))
-                if (found != null) return found
+                findVideoSurfaceView(view.getChildAt(i), requireSized)?.let { return it }
             }
         }
         return null
     }
 
-    /** Captures a lightweight 160x90 frame for Stage 2 burned-in black bar analysis. */
-    fun captureAnalysisBitmap(onCaptured: (Bitmap?) -> Unit) {
-        if (released) {
+    private fun captureSurfaceBitmap(width: Int, height: Int, onCaptured: (Bitmap?) -> Unit) {
+        val layout = if (released) null else attachedLayout
+        val surfaceView = layout?.let { findVideoSurfaceView(it, requireSized = true) }
+        if (surfaceView == null || !surfaceView.holder.surface.isValid || surfaceView.width <= 0 || surfaceView.height <= 0) {
             onCaptured(null)
             return
         }
-        val layout = attachedLayout ?: run {
-            onCaptured(null)
-            return
-        }
-        val surfaceView = findVideoSurfaceView(layout) ?: run {
-            onCaptured(null)
-            return
-        }
-        if (!surfaceView.holder.surface.isValid || surfaceView.width <= 0 || surfaceView.height <= 0) {
-            onCaptured(null)
-            return
-        }
-        val bitmap = Bitmap.createBitmap(160, 90, Bitmap.Config.ARGB_8888)
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         runCatching {
             PixelCopy.request(
                 surfaceView,
@@ -1151,17 +1063,16 @@ class VlcPlayerController(
         }
     }
 
-    fun seekBy(deltaMs: Long) {
-        if (released) return
-        val duration = _uiState.value.durationMs.coerceAtLeast(0L)
-        val target = (_positionMs.value + deltaMs).coerceIn(0L, if (duration > 0L) duration else Long.MAX_VALUE)
-        _positionMs.value = target
-        runVlcOnPlayer { mp ->
-            val nativeDur = mp.length.coerceAtLeast(duration)
-            val clamped = target.coerceIn(0L, if (nativeDur > 0L) nativeDur else Long.MAX_VALUE)
-            mp.setTime(clamped, true)
-        }
+    fun capturePreviewFrame(onCaptured: (ImageBitmap?) -> Unit) {
+        captureSurfaceBitmap(320, 180) { bmp -> onCaptured(bmp?.asImageBitmap()) }
     }
+
+    /** Captures a lightweight 160x90 frame for Stage 2 burned-in black bar analysis. */
+    fun captureAnalysisBitmap(onCaptured: (Bitmap?) -> Unit) {
+        captureSurfaceBitmap(160, 90, onCaptured)
+    }
+
+    fun seekBy(deltaMs: Long) = seekTo(_positionMs.value + deltaMs)
 
     fun seekTo(positionMs: Long) {
         if (released) return
@@ -1188,14 +1099,9 @@ class VlcPlayerController(
         runVlcOnPlayer { mp -> mp.setAudioDelay(nextMs * 1000L) } // LibVLC uses microseconds
     }
 
-    fun resetAudioDelay() {
-        if (released) return
-        _uiState.update { it.copy(audioDelayMs = 0L) }
-        runVlcOnPlayer { mp -> mp.setAudioDelay(0L) }
-    }
-
     fun setSubtitleTrack(trackId: Int) {
         if (released) return
+        userSelectedSubtitleForCurrentMedia = true
         _uiState.update { it.copy(selectedSubtitleTrackId = trackId) }
         runVlcOnPlayer { mp -> mp.spuTrack = trackId }
     }
@@ -1218,9 +1124,9 @@ class VlcPlayerController(
         return next
     }
 
-    fun setScaleMode(mode: AspectScaleMode, autoLabel: String? = null) {
+    fun setScaleMode(mode: AspectScaleMode) {
         if (released) return
-        _uiState.update { it.copy(scaleMode = mode, autoDetectedScaleLabel = autoLabel) }
+        _uiState.update { it.copy(scaleMode = mode, autoDetectedScaleLabel = null) }
         currentVideoScale = mode.vlcScale
         runVlcOnPlayer { mp -> mp.videoScale = mode.vlcScale }
     }
@@ -1263,10 +1169,8 @@ class VlcPlayerController(
                     lastKnownVideoHeight = vt.height
                     // If stepping down did not lower the stream height, no lower variant exists —
                     // mark exhausted so we never loop reloads on a single-bitrate stream.
-                    if (heightBeforeStepDown > 0 && vt.height >= heightBeforeStepDown) {
-                        bitrateStepDownExhausted = true
-                        heightBeforeStepDown = 0
-                    } else if (heightBeforeStepDown > 0 && vt.height < heightBeforeStepDown) {
+                    if (heightBeforeStepDown > 0) {
+                        if (vt.height >= heightBeforeStepDown) bitrateStepDownExhausted = true
                         heightBeforeStepDown = 0
                     }
                     val sar = if (vt.sarNum > 0 && vt.sarDen > 0) {
@@ -1280,7 +1184,11 @@ class VlcPlayerController(
             }
         }
         val audioTrack = mp.audioTrack
-        val spuTrack = mp.spuTrack
+        var spuTrack = mp.spuTrack
+        if (!userSelectedSubtitleForCurrentMedia && spuTrack != -1) {
+            runCatching { mp.spuTrack = -1 }
+            spuTrack = -1
+        }
         if (released || playGeneration.get() != expectedGen) return
         _uiState.update { cur ->
             if (playGeneration.get() != expectedGen) return@update cur
@@ -1419,45 +1327,21 @@ class VlcPlayerController(
         val resumePos = currentPositionMs()
         val uri = lastUriString
         val subs = lastSubtitles
-
-        if (deviceId == null) {
-            _uiState.update { it.copy(activeCastDeviceName = null) }
-            runVlc {
-                val prev = synchronized(rendererLock) {
-                    val p = activeRenderer
-                    activeRenderer = null
-                    p
-                }
-                val mp = mediaPlayer
-                if (mp.retain()) {
-                    try {
-                        runCatching { mp.setRenderer(null) }
-                    } finally {
-                        runCatching { mp.release() }
-                    }
-                }
-                // activeRenderer holds its own independent retain; always release it
-                if (prev != null) {
-                    runCatching { prev.release() }
-                }
-                if (uri != null) {
-                    mainHandler.post { if (!released && attached) playMedia(uri, subs, resumePos) }
-                }
-            }
-            return
+        val targetItem = if (deviceId == null) {
+            null
+        } else {
+            synchronized(rendererLock) {
+                rendererItems[deviceId]?.also { it.retain() }
+            } ?: return
         }
 
-        val targetItem = synchronized(rendererLock) {
-            rendererItems[deviceId]?.also { it.retain() }
-        } ?: return
-
-        val displayName = targetItem.displayName.ifBlank { deviceId }
-        _uiState.update { it.copy(activeCastDeviceName = displayName, isBuffering = true) }
+        val displayName = targetItem?.let { it.displayName.ifBlank { deviceId } }
+        _uiState.update { it.copy(activeCastDeviceName = displayName, isBuffering = targetItem != null) }
 
         val submitted = runCatching {
             vlcExecutor.execute {
                 if (released) {
-                    runCatching { targetItem.release() }
+                    runCatching { targetItem?.release() }
                     return@execute
                 }
                 val prev = synchronized(rendererLock) {
@@ -1473,17 +1357,18 @@ class VlcPlayerController(
                         runCatching { mp.release() }
                     }
                 }
-                // activeRenderer holds its own independent retain; always release prev
                 if (prev != null) {
                     runCatching { prev.release() }
                 }
                 if (uri != null) {
-                    mainHandler.post { if (!released) playMedia(uri, subs, resumePos) }
+                    mainHandler.post {
+                        if (!released && (targetItem != null || attached)) playMedia(uri, subs, resumePos)
+                    }
                 }
             }
         }.isSuccess
         if (!submitted) {
-            runCatching { targetItem.release() }
+            runCatching { targetItem?.release() }
             _uiState.update { it.copy(activeCastDeviceName = null, isBuffering = false) }
         }
     }

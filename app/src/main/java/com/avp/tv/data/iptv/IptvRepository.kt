@@ -67,7 +67,16 @@ class IptvRepository(private val context: Context) {
 
     private val deadFileLock = Any()
 
-    fun loadPersistedDeadChannels(maxAgeMs: Long = 24L * 60L * 60L * 1000L): Map<String, Long> =
+    private fun File.writeTextAtomic(text: String, tmpName: String = "$name.tmp") {
+        val tmp = File(parentFile, tmpName)
+        tmp.writeText(text)
+        if (!tmp.renameTo(this)) {
+            writeText(text)
+            tmp.delete()
+        }
+    }
+
+    fun loadPersistedDeadChannels(maxAgeMs: Long = ONE_DAY_MS): Map<String, Long> =
         synchronized(deadFileLock) {
             if (!deadCacheFile.exists()) return@synchronized emptyMap()
             runCatching {
@@ -86,7 +95,7 @@ class IptvRepository(private val context: Context) {
             }.getOrDefault(emptyMap())
         }
 
-    fun savePersistedDeadChannels(deadMap: Map<String, Long>, maxAgeMs: Long = 24L * 60L * 60L * 1000L) {
+    fun savePersistedDeadChannels(deadMap: Map<String, Long>, maxAgeMs: Long = ONE_DAY_MS) {
         synchronized(deadFileLock) {
             runCatching {
                 val now = System.currentTimeMillis()
@@ -96,12 +105,7 @@ class IptvRepository(private val context: Context) {
                         root.put(url, ts)
                     }
                 }
-                val tmp = File(deadCacheFile.parentFile, "${deadCacheFile.name}.tmp")
-                tmp.writeText(root.toString())
-                if (!tmp.renameTo(deadCacheFile)) {
-                    deadCacheFile.writeText(root.toString())
-                    tmp.delete()
-                }
+                deadCacheFile.writeTextAtomic(root.toString())
             }
         }
     }
@@ -172,24 +176,13 @@ class IptvRepository(private val context: Context) {
             val seenUrls = HashSet<String>(16384)
             var anySuccess = false
 
-            for (text in defaultTexts) {
-                kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                if (!text.isNullOrBlank()) {
-                    anySuccess = true
-                    for (ch in parseM3u(text)) {
-                        if (seenUrls.add(ch.streamUrl)) {
-                            allChannels.add(ch)
-                        }
-                    }
-                }
-            }
-            for (text in customTexts) {
-                kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                if (!text.isNullOrBlank()) {
-                    anySuccess = true
-                    for (ch in parseM3u(text, defaultCountry = "Custom Playlist")) {
-                        if (seenUrls.add(ch.streamUrl)) {
-                            allChannels.add(ch)
+            for ((texts, fallbackCountry) in listOf(defaultTexts to "International", customTexts to "Custom Playlist")) {
+                for (text in texts) {
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    if (!text.isNullOrBlank()) {
+                        anySuccess = true
+                        for (ch in parseM3u(text, defaultCountry = fallbackCountry)) {
+                            if (seenUrls.add(ch.streamUrl)) allChannels.add(ch)
                         }
                     }
                 }
@@ -202,7 +195,7 @@ class IptvRepository(private val context: Context) {
             val grouped = groupByCountry(allChannels)
             memoryCache = grouped
             cachedCustomUrls = customUrls.toSet()
-            android.util.Log.i("IptvRepository", "Loaded ${allChannels.size} channels in ${android.os.SystemClock.elapsedRealtime() - loadStartMs} ms (forceRefresh=$forceRefresh)")
+            Log.i(IPTV_TAG, "Loaded ${allChannels.size} channels in ${android.os.SystemClock.elapsedRealtime() - loadStartMs} ms (forceRefresh=$forceRefresh)")
             lastUpdatedMs = cacheDir.listFiles()?.maxOfOrNull { it.lastModified() } ?: System.currentTimeMillis()
             Result.success(grouped)
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -262,22 +255,9 @@ class IptvRepository(private val context: Context) {
                 }
             }
             if (!anySuccess) error(str(R.string.err_download_iptv))
-            val groups = byGroup.map { (key, list) ->
-                IptvCountryGroup(
-                    country = key,
-                    channels = list.sortedWith { a, b -> FileFormatUtils.naturalCompare(a.name, b.name) }
-                )
-            }.sortedWith { a, b ->
-                val an = IptvSource.displayName(a.country)
-                val bn = IptvSource.displayName(b.country)
-                when {
-                    an == other && bn != other -> 1
-                    bn == other && an != other -> -1
-                    else -> FileFormatUtils.naturalCompare(an, bn)
-                }
-            }
+            val groups = sortChannelGroups(byGroup, trailingLabel = other) { IptvSource.displayName(it) }
             sourceCache.put(source, groups)
-            Log.i("IptvRepository", "Loaded ${source.label}: ${groups.sumOf { it.channels.size }} channels in ${groups.size} groups in ${android.os.SystemClock.elapsedRealtime() - startMs} ms")
+            Log.i(IPTV_TAG, "Loaded ${source.label}: ${groups.sumOf { it.channels.size }} channels in ${groups.size} groups in ${android.os.SystemClock.elapsedRealtime() - startMs} ms")
             Result.success(groups)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -385,21 +365,13 @@ class IptvRepository(private val context: Context) {
 
     private fun fetchOrReadCache(cacheName: String, urlString: String, forceRefresh: Boolean, dir: File = cacheDir): String? {
         val cacheFile = File(dir, "$cacheName.m3u")
-        val maxAgeMs = 24L * 60L * 60L * 1000L // 24 hours
-        if (!forceRefresh && cacheFile.exists() && (System.currentTimeMillis() - cacheFile.lastModified()) < maxAgeMs) {
+        if (!forceRefresh && cacheFile.exists() && (System.currentTimeMillis() - cacheFile.lastModified()) < ONE_DAY_MS) {
             runCatching { return cacheFile.readText() }
         }
 
         val downloaded = downloadText(urlString)
         if (!downloaded.isNullOrBlank()) {
-            runCatching {
-                val tmp = File(dir, "$cacheName.${Thread.currentThread().id}.tmp")
-                tmp.writeText(downloaded)
-                if (!tmp.renameTo(cacheFile)) {
-                    cacheFile.writeText(downloaded)
-                    tmp.delete()
-                }
-            }
+            runCatching { cacheFile.writeTextAtomic(downloaded, "$cacheName.${Thread.currentThread().id}.tmp") }
             return downloaded
         }
 
@@ -433,6 +405,7 @@ class IptvRepository(private val context: Context) {
     }
 
     companion object {
+        private const val ONE_DAY_MS = 24L * 60L * 60L * 1000L
         private val HEX_CHARS = "0123456789abcdef".toCharArray()
         private val SERVICE_GROUP_NOISE = setOf(
             "undefined", "uncategorized", "other", "vidaa", "freelivesports", "general"
@@ -556,25 +529,31 @@ class IptvRepository(private val context: Context) {
             return result
         }
 
+        private fun sortChannelGroups(
+            byGroup: Map<String, List<IptvChannel>>,
+            trailingLabel: String,
+            displayName: (String) -> String = { it }
+        ): List<IptvCountryGroup> = byGroup.entries
+            .map { (key, list) ->
+                IptvCountryGroup(
+                    country = key,
+                    channels = list.sortedWith { a, b -> FileFormatUtils.naturalCompare(a.name, b.name) }
+                )
+            }
+            .sortedWith { a, b ->
+                val an = displayName(a.country)
+                val bn = displayName(b.country)
+                when {
+                    an == trailingLabel && bn != trailingLabel -> 1
+                    bn == trailingLabel && an != trailingLabel -> -1
+                    else -> FileFormatUtils.naturalCompare(an, bn)
+                }
+            }
+
         fun groupByCountry(channels: List<IptvChannel>): List<IptvCountryGroup> {
             val map = LinkedHashMap<String, MutableList<IptvChannel>>()
-            for (ch in channels) {
-                map.getOrPut(ch.country) { ArrayList() }.add(ch)
-            }
-            return map.entries
-                .map { (country, list) ->
-                    IptvCountryGroup(
-                        country = country,
-                        channels = list.sortedWith { a, b -> FileFormatUtils.naturalCompare(a.name, b.name) }
-                    )
-                }
-                .sortedWith { a, b ->
-                    when {
-                        a.country == "International" && b.country != "International" -> 1
-                        b.country == "International" && a.country != "International" -> -1
-                        else -> FileFormatUtils.naturalCompare(a.country, b.country)
-                    }
-                }
+            for (ch in channels) map.getOrPut(ch.country) { ArrayList() }.add(ch)
+            return sortChannelGroups(map, trailingLabel = "International")
         }
 
         private val CATEGORY_KEYWORDS: Map<String, String> = mapOf(

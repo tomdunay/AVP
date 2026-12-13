@@ -190,23 +190,7 @@ class MultiTvSyncManager(
                 val localWatch = db.watchHistoryDao().getAll()
                 val localFavs = db.favoriteDao().getAll()
                 val localServers = db.serverDao().getAll().map { it.toModel() }
-                val journalSnapshot = journal.snapshot()
-
-                val local = SyncPayload(
-                    updatedAtMs = System.currentTimeMillis(),
-                    watchHistory = localWatch,
-                    deletedWatchHistory = journalSnapshot.deletedWatchHistory,
-                    favorites = localFavs,
-                    deletedFavorites = journalSnapshot.deletedFavorites,
-                    pinnedIptvCountries = freshSettings.pinnedIptvCountries,
-                    pinnedIptvChannels = freshSettings.pinnedIptvChannels,
-                    hiddenIptvChannels = freshSettings.hiddenIptvChannels,
-                    customIptvUrls = freshSettings.customIptvUrls,
-                    setOps = journalSnapshot.setOps,
-                    passwordProtectEnabled = freshSettings.passwordProtectEnabled,
-                    appPassword = freshSettings.appPassword,
-                    passwordUpdatedAtMs = freshSettings.passwordUpdatedAtMs
-                )
+                val local = buildLocalPayload(freshSettings, journal.snapshot(), localWatch, localFavs)
 
                 // 3. Merge local + remote
                 val merged = mergePayloads(local, remote)
@@ -223,22 +207,7 @@ class MultiTvSyncManager(
                 val finalMerged = db.withTransaction {
                     val liveWatch = db.watchHistoryDao().getAll()
                     val liveFavs = db.favoriteDao().getAll()
-                    val liveLocal = SyncPayload(
-                        updatedAtMs = System.currentTimeMillis(),
-                        watchHistory = liveWatch,
-                        deletedWatchHistory = liveJournal.deletedWatchHistory,
-                        favorites = liveFavs,
-                        deletedFavorites = liveJournal.deletedFavorites,
-                        pinnedIptvCountries = freshSettings.pinnedIptvCountries,
-                        pinnedIptvChannels = freshSettings.pinnedIptvChannels,
-                        hiddenIptvChannels = freshSettings.hiddenIptvChannels,
-                        customIptvUrls = freshSettings.customIptvUrls,
-                        setOps = liveJournal.setOps,
-                        passwordProtectEnabled = freshSettings.passwordProtectEnabled,
-                        appPassword = freshSettings.appPassword,
-                        passwordUpdatedAtMs = freshSettings.passwordUpdatedAtMs
-                    )
-                    val reconciled = mergePayloads(liveLocal, merged)
+                    val reconciled = mergePayloads(buildLocalPayload(freshSettings, liveJournal, liveWatch, liveFavs), merged)
 
                     val existingLiveWatchByUri = liveWatch.associateBy { it.uri }
                     val reconciledWatchUris = reconciled.watchHistory.map { it.uri }.toSet()
@@ -285,17 +254,7 @@ class MultiTvSyncManager(
 
                 // Re-merge DataStore sets & password against latest settings so in-flight edits aren't lost
                 val liveSettings = settingsRepo.settingsFlow.first()
-                val liveSetsLocal = SyncPayload(
-                    pinnedIptvCountries = liveSettings.pinnedIptvCountries,
-                    pinnedIptvChannels = liveSettings.pinnedIptvChannels,
-                    hiddenIptvChannels = liveSettings.hiddenIptvChannels,
-                    customIptvUrls = liveSettings.customIptvUrls,
-                    setOps = journal.snapshot().setOps,
-                    passwordProtectEnabled = liveSettings.passwordProtectEnabled,
-                    appPassword = liveSettings.appPassword,
-                    passwordUpdatedAtMs = liveSettings.passwordUpdatedAtMs
-                )
-                val finalSettings = mergePayloads(liveSetsLocal, merged)
+                val finalSettings = mergePayloads(buildLocalPayload(liveSettings, journal.snapshot()), merged)
 
                 if (finalSettings.pinnedIptvCountries != liveSettings.pinnedIptvCountries ||
                     finalSettings.pinnedIptvChannels != liveSettings.pinnedIptvChannels ||
@@ -343,8 +302,56 @@ class MultiTvSyncManager(
         }
     }
 
+    private fun buildLocalPayload(
+        settings: AppSettings,
+        journalSnap: SyncJournal.Snapshot,
+        watch: List<WatchHistoryEntity> = emptyList(),
+        favs: List<FavoriteEntity> = emptyList()
+    ): SyncPayload = SyncPayload(
+        updatedAtMs = System.currentTimeMillis(),
+        watchHistory = watch,
+        deletedWatchHistory = journalSnap.deletedWatchHistory,
+        favorites = favs,
+        deletedFavorites = journalSnap.deletedFavorites,
+        pinnedIptvCountries = settings.pinnedIptvCountries,
+        pinnedIptvChannels = settings.pinnedIptvChannels,
+        hiddenIptvChannels = settings.hiddenIptvChannels,
+        customIptvUrls = settings.customIptvUrls,
+        setOps = journalSnap.setOps,
+        passwordProtectEnabled = settings.passwordProtectEnabled,
+        appPassword = settings.appPassword,
+        passwordUpdatedAtMs = settings.passwordUpdatedAtMs
+    )
+
     companion object {
         private val SCHEME_REGEX = Regex("^(smb|ftp|sftp|http|https|upnp)://", RegexOption.IGNORE_CASE)
+
+        private fun mergeTombstones(
+            local: Map<String, Long>,
+            remote: Map<String, Long>,
+            cutoffMs: Long
+        ): HashMap<String, Long> {
+            val out = HashMap<String, Long>()
+            for ((uri, ts) in remote) if (ts >= cutoffMs) out[uri] = ts
+            for ((uri, ts) in local) if (ts >= cutoffMs && ts > (out[uri] ?: 0L)) out[uri] = ts
+            return out
+        }
+
+        private fun Map<String, Long>.toJsonObject(): JSONObject = JSONObject().apply {
+            for ((k, v) in this@toJsonObject) put(k, v)
+        }
+
+        private fun JSONObject.optLongMap(key: String): HashMap<String, Long> {
+            val out = HashMap<String, Long>()
+            optJSONObject(key)?.let { obj ->
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    out[k] = obj.optLong(k, 0L)
+                }
+            }
+            return out
+        }
 
         /** Compares two payloads ignoring updatedAtMs, Room auto-ids, and TV-local serverIds. */
         fun hasMeaningfulDiff(a: SyncPayload, b: SyncPayload): Boolean {
@@ -372,14 +379,7 @@ class MultiTvSyncManager(
             // Merge watch history: keep newest lastPlayedMs per URI
             // Merge tombstones for deleted watch history (keep newest deletion timestamp, prune >30 days old)
             val cutoffMs = System.currentTimeMillis() - 30L * 24L * 60L * 60L * 1000L
-            val deletedWatchMap = HashMap<String, Long>()
-            for ((uri, ts) in remote.deletedWatchHistory) {
-                if (ts >= cutoffMs) deletedWatchMap[uri] = ts
-            }
-            for ((uri, ts) in local.deletedWatchHistory) {
-                val existing = deletedWatchMap[uri] ?: 0L
-                if (ts > existing && ts >= cutoffMs) deletedWatchMap[uri] = ts
-            }
+            val deletedWatchMap = mergeTombstones(local.deletedWatchHistory, remote.deletedWatchHistory, cutoffMs)
 
             // Merge watch history by URI, skipping entries deleted more recently than lastPlayedMs
             val watchMap = LinkedHashMap<String, WatchHistoryEntity>()
@@ -408,14 +408,7 @@ class MultiTvSyncManager(
                 .take(200)
 
             // Merge tombstones for deleted favorites (keep newest deletion timestamp, prune >30 days old)
-            val deletedMap = HashMap<String, Long>()
-            for ((uri, ts) in remote.deletedFavorites) {
-                if (ts >= cutoffMs) deletedMap[uri] = ts
-            }
-            for ((uri, ts) in local.deletedFavorites) {
-                val existing = deletedMap[uri] ?: 0L
-                if (ts > existing && ts >= cutoffMs) deletedMap[uri] = ts
-            }
+            val deletedMap = mergeTombstones(local.deletedFavorites, remote.deletedFavorites, cutoffMs)
 
             // Merge favorites by fullUri, skipping those deleted more recently than last added/edited;
             // the most recently added/edited copy wins so renames propagate.
@@ -565,17 +558,8 @@ class MultiTvSyncManager(
             }
             root.put("favorites", favArr)
 
-            val delWatchObj = JSONObject()
-            for ((uri, ts) in payload.deletedWatchHistory) {
-                delWatchObj.put(uri, ts)
-            }
-            root.put("deletedWatchHistory", delWatchObj)
-
-            val delObj = JSONObject()
-            for ((uri, ts) in payload.deletedFavorites) {
-                delObj.put(uri, ts)
-            }
-            root.put("deletedFavorites", delObj)
+            root.put("deletedWatchHistory", payload.deletedWatchHistory.toJsonObject())
+            root.put("deletedFavorites", payload.deletedFavorites.toJsonObject())
 
             root.put("pinnedIptvCountries", JSONArray(payload.pinnedIptvCountries.toList()))
             root.put("pinnedIptvChannels", JSONArray(payload.pinnedIptvChannels.toList()))
@@ -638,23 +622,8 @@ class MultiTvSyncManager(
                 }
             }
 
-            val deletedWatchMap = HashMap<String, Long>()
-            root.optJSONObject("deletedWatchHistory")?.let { obj ->
-                val keys = obj.keys()
-                while (keys.hasNext()) {
-                    val k = keys.next()
-                    deletedWatchMap[k] = obj.optLong(k, 0L)
-                }
-            }
-
-            val deletedMap = HashMap<String, Long>()
-            root.optJSONObject("deletedFavorites")?.let { obj ->
-                val keys = obj.keys()
-                while (keys.hasNext()) {
-                    val k = keys.next()
-                    deletedMap[k] = obj.optLong(k, 0L)
-                }
-            }
+            val deletedWatchMap = root.optLongMap("deletedWatchHistory")
+            val deletedMap = root.optLongMap("deletedFavorites")
 
             fun JSONObject.optStringSet(key: String): Set<String> {
                 val arr = optJSONArray(key) ?: return emptySet()

@@ -314,13 +314,11 @@ class LanDiscoveryManager(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val browseMutex = Mutex()
     private val discoveredMap = LinkedHashMap<String, DiscoveredDevice>()
 
     private var multicastLock: WifiManager.MulticastLock? = null
     private var nsdManager: NsdManager? = null
     private var nsdListener: NsdManager.DiscoveryListener? = null
-    private var vlcInstance: LibVLC? = null
     @Volatile
     private var mediaBrowser: MediaBrowser? = null
     private val discoveryGen = AtomicLong(0L)
@@ -401,7 +399,6 @@ class LanDiscoveryManager(
     private fun startLibVlcMediaBrowserDiscovery(gen: Long) {
         runCatching {
             val vlc = sharedLibVlc()
-            vlcInstance = vlc
             Log.d(TAG, "Starting MediaBrowser.discoverNetworkShares()")
 
             val listener = object : MediaBrowser.EventListener {
@@ -446,8 +443,9 @@ class LanDiscoveryManager(
 
     private fun handleDiscoveredMedia(media: IMedia) {
         val uri = media.uri?.toString() ?: return
+        val parsedUri = Uri.parse(uri)
         val title = media.getMeta(IMedia.Meta.Title)?.takeIf { it.isNotBlank() }
-            ?: Uri.parse(uri).host
+            ?: parsedUri.host
             ?: uri
         val protocol = when {
             uri.startsWith("upnp://", ignoreCase = true) -> NetworkProtocol.UPNP
@@ -456,7 +454,6 @@ class LanDiscoveryManager(
             uri.startsWith("http://", ignoreCase = true) || uri.startsWith("https://", ignoreCase = true) -> NetworkProtocol.HTTP
             else -> NetworkProtocol.SMB
         }
-        val parsedUri = Uri.parse(uri)
         val parsedHost = parsedUri.host ?: title
         val parsedPort = if (parsedUri.port > 0) parsedUri.port else protocol.defaultPort
         Log.d(TAG, "Discovered LAN share: title='$title' uri='$uri' protocol=$protocol")
@@ -498,15 +495,10 @@ class LanDiscoveryManager(
         nsdListener = null
         val oldMb = mediaBrowser
         mediaBrowser = null
-        val oldVlc = vlcInstance
-        vlcInstance = null
-        if (oldMb != null || oldVlc != null) {
+        if (oldMb != null) {
             // release() waits for UPnP/SMB discovery threads to stop (seconds): never on the main
             // thread, or leaving the Network tab freezes the app (ANR seen on the tablet).
-            browserReleaseExecutor.execute {
-                if (oldMb != null) runCatching { oldMb.release() }
-                // oldVlc is the shared browser instance: not ours to release.
-            }
+            browserReleaseExecutor.execute { runCatching { oldMb.release() } }
         }
         multicastLock?.let { lock ->
             runCatching { if (lock.isHeld) lock.release() }

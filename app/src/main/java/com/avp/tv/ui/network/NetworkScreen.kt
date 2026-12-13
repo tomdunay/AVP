@@ -58,6 +58,10 @@ import androidx.tv.material3.Text
 import com.avp.tv.data.model.DiscoveredDevice
 import com.avp.tv.data.model.NetworkProtocol
 import com.avp.tv.data.model.NetworkServer
+import com.avp.tv.ui.components.AvpDialogContainer
+import com.avp.tv.ui.components.AvpRowIconButton
+import com.avp.tv.ui.components.AvpTextPill
+import com.avp.tv.ui.components.avpOutlinedTextFieldColors
 import com.avp.tv.ui.theme.AvpColors
 import kotlinx.coroutines.launch
 
@@ -395,59 +399,21 @@ private fun DiscoveredDeviceRow(
     }
 }
 
-@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun ActionPill(
     icon: ImageVector,
     label: String,
     primary: Boolean = false,
     onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (primary) AvpColors.Primary else AvpColors.SurfaceElevated,
-            focusedContainerColor = if (primary) AvpColors.PrimaryGlow else AvpColors.Primary,
-            contentColor = if (primary) Color(0xFF061124) else AvpColors.TextPrimary,
-            focusedContentColor = Color.White
-        )
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(18.dp))
-            Text(text = label, style = MaterialTheme.typography.labelLarge)
-        }
-    }
-}
+) = AvpTextPill(icon = icon, label = label, primary = primary, onClick = onClick)
 
-@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun SmallIconBtn(
     icon: ImageVector,
     contentDescription: String,
     tint: Color = AvpColors.TextSecondary,
     onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = AvpColors.Surface,
-            focusedContainerColor = AvpColors.Primary,
-            contentColor = tint,
-            focusedContentColor = Color.White
-        ),
-        modifier = Modifier.size(48.dp)
-    ) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Icon(imageVector = icon, contentDescription = contentDescription, modifier = Modifier.size(20.dp))
-        }
-    }
-}
+) = AvpRowIconButton(icon = icon, contentDescription = contentDescription, tint = tint, onClick = onClick)
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -464,7 +430,6 @@ private fun AddEditServerDialog(
     var shareName by remember { mutableStateOf(initial?.shareName ?: "") }
     var username by remember { mutableStateOf(initial?.username ?: "") }
     var password by remember { mutableStateOf(initial?.password ?: "") }
-    var domain by remember { mutableStateOf(initial?.domain ?: "") }
     var testStatus by remember { mutableStateOf<String?>(null) }
     var isTesting by remember { mutableStateOf(false) }
 
@@ -481,20 +446,16 @@ private fun AddEditServerDialog(
             shareName = if (protocol == NetworkProtocol.SMB) shareName.trim() else "",
             username = username.trim(),
             password = password,
-            domain = domain.trim()
+            domain = initial?.domain?.trim() ?: ""
         )
     }
 
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .width(560.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(AvpColors.SurfaceElevated)
-                .verticalScroll(rememberScrollState())
-                .padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+    AvpDialogContainer(
+        width = 560.dp,
+        verticalSpacing = 12.dp,
+        modifier = Modifier.verticalScroll(rememberScrollState()),
+        onDismiss = onDismiss
+    ) {
             Text(
                 text = if (initial != null && initial.id != 0L) str(R.string.edit_network_server) else str(R.string.add_network_server),
                 style = MaterialTheme.typography.headlineMedium,
@@ -527,15 +488,7 @@ private fun AddEditServerDialog(
                 }
             }
 
-            val fieldColors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = AvpColors.Primary,
-                unfocusedBorderColor = AvpColors.Divider,
-                focusedTextColor = AvpColors.TextPrimary,
-                unfocusedTextColor = AvpColors.TextPrimary,
-                focusedLabelColor = AvpColors.Primary,
-                unfocusedLabelColor = AvpColors.TextSecondary,
-                cursorColor = AvpColors.Primary
-            )
+            val fieldColors = avpOutlinedTextFieldColors()
 
             OutlinedTextField(
                 value = name,
@@ -639,7 +592,6 @@ private fun AddEditServerDialog(
                 )
             }
         }
-    }
 }
 
 @OptIn(ExperimentalTvMaterial3Api::class)
@@ -651,49 +603,34 @@ private fun DirectUrlDialog(
     var url by remember { mutableStateOf("") }
     var title by remember { mutableStateOf("") }
 
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .width(520.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(AvpColors.SurfaceElevated)
-                .padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(str(R.string.play_direct_url), style = MaterialTheme.typography.headlineMedium, color = AvpColors.TextPrimary)
-            val fieldColors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = AvpColors.Primary,
-                unfocusedBorderColor = AvpColors.Divider,
-                focusedTextColor = AvpColors.TextPrimary,
-                unfocusedTextColor = AvpColors.TextPrimary,
-                cursorColor = AvpColors.Primary
+    AvpDialogContainer(width = 520.dp, verticalSpacing = 12.dp, onDismiss = onDismiss) {
+        Text(str(R.string.play_direct_url), style = MaterialTheme.typography.headlineMedium, color = AvpColors.TextPrimary)
+        val fieldColors = avpOutlinedTextFieldColors()
+        OutlinedTextField(
+            value = url,
+            onValueChange = { url = it },
+            label = { Text(str(R.string.field_url)) },
+            singleLine = true,
+            colors = fieldColors,
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = title,
+            onValueChange = { title = it },
+            label = { Text(str(R.string.field_title_optional)) },
+            singleLine = true,
+            colors = fieldColors,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            ActionPill(icon = Icons.Rounded.Delete, label = str(R.string.action_cancel), onClick = onDismiss)
+            Spacer(Modifier.width(10.dp))
+            ActionPill(
+                icon = Icons.Rounded.Link,
+                label = str(R.string.play_now),
+                primary = true,
+                onClick = { if (url.isNotBlank()) onPlay(url, title) }
             )
-            OutlinedTextField(
-                value = url,
-                onValueChange = { url = it },
-                label = { Text(str(R.string.field_url)) },
-                singleLine = true,
-                colors = fieldColors,
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = title,
-                onValueChange = { title = it },
-                label = { Text(str(R.string.field_title_optional)) },
-                singleLine = true,
-                colors = fieldColors,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                ActionPill(icon = Icons.Rounded.Delete, label = str(R.string.action_cancel), onClick = onDismiss)
-                Spacer(Modifier.width(10.dp))
-                ActionPill(
-                    icon = Icons.Rounded.Link,
-                    label = str(R.string.play_now),
-                    primary = true,
-                    onClick = { if (url.isNotBlank()) onPlay(url, title) }
-                )
-            }
         }
     }
 }

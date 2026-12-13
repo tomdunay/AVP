@@ -54,6 +54,11 @@ import com.avp.tv.ui.theme.Surface
 import androidx.tv.material3.Text
 import com.avp.tv.data.db.WatchHistoryEntity
 import com.avp.tv.data.model.FileFormatUtils
+import com.avp.tv.ui.components.AvpConfirmDialog
+import com.avp.tv.ui.components.AvpContextDialog
+import com.avp.tv.ui.components.AvpDialogActionRow
+import com.avp.tv.ui.components.AvpEmptyStateCard
+import com.avp.tv.ui.components.AvpTextPill
 import com.avp.tv.ui.theme.AvpColors
 
 @OptIn(ExperimentalTvMaterial3Api::class)
@@ -94,56 +99,24 @@ fun ContinueWatchingScreen(
             }
 
             if (history.isNotEmpty()) {
-                Surface(
-                    onClick = onClearHistory,
-                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                    colors = ClickableSurfaceDefaults.colors(
-                        containerColor = AvpColors.SurfaceElevated,
-                        focusedContainerColor = AvpColors.Danger,
-                        contentColor = AvpColors.TextPrimary,
-                        focusedContentColor = Color.White
-                    )
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(Icons.Rounded.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Text(str(R.string.clear_history), style = MaterialTheme.typography.labelLarge)
-                    }
-                }
+                AvpTextPill(
+                    icon = Icons.Rounded.DeleteSweep,
+                    label = str(R.string.clear_history),
+                    focusedContainerColor = AvpColors.Danger,
+                    onClick = onClearHistory
+                )
             }
         }
 
         Spacer(Modifier.height(20.dp))
 
         if (history.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(AvpColors.Surface)
-                    .padding(32.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        imageVector = Icons.Rounded.History,
-                        contentDescription = null,
-                        tint = AvpColors.Primary.copy(alpha = 0.7f),
-                        modifier = Modifier.size(40.dp)
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Text(str(R.string.no_recent_videos), style = MaterialTheme.typography.titleLarge, color = AvpColors.TextPrimary)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        str(R.string.no_recent_videos_hint),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = AvpColors.TextSecondary
-                    )
-                }
-            }
+            AvpEmptyStateCard(
+                icon = Icons.Rounded.History,
+                iconTint = AvpColors.Primary.copy(alpha = 0.7f),
+                title = str(R.string.no_recent_videos),
+                subtitle = str(R.string.no_recent_videos_hint)
+            )
         } else {
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -269,10 +242,11 @@ fun ContinueWatchingScreen(
     }
 
     pendingDeleteEntry?.let { entry ->
-        DeleteHistoryItemConfirmDialog(
-            entry = entry,
+        AvpConfirmDialog(
+            title = str(R.string.delete_file_q),
+            message = str(R.string.delete_file_confirm, entry.title),
             onDismiss = { pendingDeleteEntry = null },
-            onConfirmDelete = {
+            onConfirm = {
                 pendingDeleteEntry = null
                 onDeleteItem(entry)
             }
@@ -280,7 +254,6 @@ fun ContinueWatchingScreen(
     }
 }
 
-@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun HistoryContextDialog(
     entry: WatchHistoryEntity,
@@ -289,193 +262,38 @@ private fun HistoryContextDialog(
     onRemoveFromContinue: () -> Unit,
     onRequestDelete: () -> Unit
 ) {
-    var hasSeenFreshKeyDown by remember { mutableStateOf(false) }
-    val firstFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        runCatching { firstFocus.requestFocus() }
-    }
-
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .width(420.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(AvpColors.SurfaceElevated)
-                .onPreviewKeyEvent { keyEvent ->
-                    val native = keyEvent.nativeKeyEvent
-                    val isSelectKey = native.keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER ||
-                        native.keyCode == android.view.KeyEvent.KEYCODE_ENTER ||
-                        native.keyCode == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER
-                    if (isSelectKey) {
-                        when (native.action) {
-                            android.view.KeyEvent.ACTION_DOWN -> {
-                                if (native.repeatCount == 0) {
-                                    hasSeenFreshKeyDown = true
-                                } else if (!hasSeenFreshKeyDown) {
-                                    return@onPreviewKeyEvent true
-                                }
-                            }
-                            android.view.KeyEvent.ACTION_UP -> {
-                                if (!hasSeenFreshKeyDown) {
-                                    return@onPreviewKeyEvent true
-                                }
-                            }
-                        }
-                    }
-                    false
-                }
-                .padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(
-                text = entry.title,
-                style = MaterialTheme.typography.titleLarge,
-                color = AvpColors.TextPrimary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+    AvpContextDialog(title = entry.title, onDismiss = onDismiss) { firstFocus ->
+        val isIptvStream = entry.serverId <= 0L && (
+            entry.uri.startsWith("http://", ignoreCase = true) ||
+                entry.uri.startsWith("https://", ignoreCase = true) ||
+                entry.uri.startsWith("rtsp://", ignoreCase = true) ||
+                entry.uri.startsWith("rtmp://", ignoreCase = true)
             )
-            Spacer(Modifier.height(4.dp))
+        val canOpenFolder = !isIptvStream || entry.parentPath.isNotBlank()
 
-            val isIptvStream = entry.serverId <= 0L && (
-                entry.uri.startsWith("http://", ignoreCase = true) ||
-                    entry.uri.startsWith("https://", ignoreCase = true) ||
-                    entry.uri.startsWith("rtsp://", ignoreCase = true) ||
-                    entry.uri.startsWith("rtmp://", ignoreCase = true)
-                )
-            val canOpenFolder = !isIptvStream || entry.parentPath.isNotBlank()
-
-            if (canOpenFolder) {
-                HistoryDialogRow(
-                    icon = Icons.Rounded.FolderOpen,
-                    label = str(R.string.open_folder),
-                    modifier = Modifier.focusRequester(firstFocus),
-                    onClick = onOpenFolder
-                )
-            }
-
-            HistoryDialogRow(
-                icon = Icons.Rounded.Close,
-                label = str(R.string.remove_from_continue),
-                modifier = if (!canOpenFolder) Modifier.focusRequester(firstFocus) else Modifier,
-                onClick = onRemoveFromContinue
+        if (canOpenFolder) {
+            AvpDialogActionRow(
+                icon = Icons.Rounded.FolderOpen,
+                label = str(R.string.open_folder),
+                modifier = Modifier.focusRequester(firstFocus),
+                onClick = onOpenFolder
             )
-
-            if (!isIptvStream) {
-                HistoryDialogRow(
-                    icon = Icons.Rounded.DeleteForever,
-                    label = str(R.string.delete_file),
-                    danger = true,
-                    onClick = onRequestDelete
-                )
-            }
         }
-    }
-}
 
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun DeleteHistoryItemConfirmDialog(
-    entry: WatchHistoryEntity,
-    onDismiss: () -> Unit,
-    onConfirmDelete: () -> Unit
-) {
-    val cancelFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        runCatching { cancelFocus.requestFocus() }
-    }
+        AvpDialogActionRow(
+            icon = Icons.Rounded.Close,
+            label = str(R.string.remove_from_continue),
+            modifier = if (!canOpenFolder) Modifier.focusRequester(firstFocus) else Modifier,
+            onClick = onRemoveFromContinue
+        )
 
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .width(460.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(AvpColors.SurfaceElevated)
-                .padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.DeleteForever,
-                    contentDescription = null,
-                    tint = AvpColors.Danger,
-                    modifier = Modifier.size(28.dp)
-                )
-                Text(str(R.string.delete_file_q), style = MaterialTheme.typography.headlineMedium, color = AvpColors.TextPrimary)
-            }
-            Text(
-                text = str(R.string.delete_file_confirm, entry.title),
-                style = MaterialTheme.typography.bodyLarge,
-                color = AvpColors.TextSecondary
+        if (!isIptvStream) {
+            AvpDialogActionRow(
+                icon = Icons.Rounded.DeleteForever,
+                label = str(R.string.delete_file),
+                danger = true,
+                onClick = onRequestDelete
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Surface(
-                    onClick = onDismiss,
-                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                    colors = ClickableSurfaceDefaults.colors(
-                        containerColor = AvpColors.Surface,
-                        focusedContainerColor = AvpColors.Primary,
-                        contentColor = AvpColors.TextPrimary,
-                        focusedContentColor = Color.White
-                    ),
-                    modifier = Modifier.weight(1f).focusRequester(cancelFocus)
-                ) {
-                    Box(modifier = Modifier.padding(vertical = 13.dp), contentAlignment = Alignment.Center) {
-                        Text(str(R.string.action_cancel), style = MaterialTheme.typography.titleMedium)
-                    }
-                }
-                Surface(
-                    onClick = onConfirmDelete,
-                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                    colors = ClickableSurfaceDefaults.colors(
-                        containerColor = AvpColors.Danger.copy(alpha = 0.22f),
-                        focusedContainerColor = AvpColors.Danger,
-                        contentColor = AvpColors.Danger,
-                        focusedContentColor = Color.White
-                    ),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Box(modifier = Modifier.padding(vertical = 13.dp), contentAlignment = Alignment.Center) {
-                        Text(str(R.string.yes_delete), style = MaterialTheme.typography.titleMedium)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun HistoryDialogRow(
-    icon: ImageVector,
-    label: String,
-    danger: Boolean = false,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (danger) AvpColors.Danger.copy(alpha = 0.14f) else AvpColors.Surface,
-            focusedContainerColor = if (danger) AvpColors.Danger else AvpColors.Primary,
-            contentColor = if (danger) AvpColors.Danger else AvpColors.TextPrimary,
-            focusedContentColor = Color.White
-        ),
-        modifier = modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(20.dp))
-            Text(text = label, style = MaterialTheme.typography.titleMedium)
         }
     }
 }

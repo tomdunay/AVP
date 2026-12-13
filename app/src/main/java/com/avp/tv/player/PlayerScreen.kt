@@ -88,7 +88,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.layout.boundsInRoot
@@ -116,7 +115,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
@@ -127,6 +125,7 @@ import androidx.tv.material3.Text
 import com.avp.tv.data.model.FileFormatUtils
 import com.avp.tv.data.prefs.AppSettings
 import com.avp.tv.ui.PlaybackSession
+import com.avp.tv.ui.components.AvpDialogContainer
 import com.avp.tv.ui.theme.AvpColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -171,9 +170,7 @@ fun PlayerScreen(
         context.packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
     }
     val isTabletOrPhone = remember(context) {
-        val pm = context.packageManager
-        pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN) &&
-            !pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+        hasTouchscreen && !context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
     }
     val audioManager = remember(context) {
         context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
@@ -194,13 +191,9 @@ fun PlayerScreen(
     val controller = remember { VlcPlayerController(context, settings) }
     val uiState by controller.uiState.collectAsState()
     var upNextDismissed by remember(session.currentItem.fullUri) { mutableStateOf(false) }
+    var isUpNextVisible by remember(session.currentItem.fullUri) { mutableStateOf(false) }
 
-    val isIptvStream = session.isIptv || (session.server == null && (
-        session.currentItem.fullUri.startsWith("http://", ignoreCase = true) ||
-            session.currentItem.fullUri.startsWith("https://", ignoreCase = true) ||
-            session.currentItem.fullUri.startsWith("rtsp://", ignoreCase = true) ||
-            session.currentItem.fullUri.startsWith("rtmp://", ignoreCase = true)
-        ))
+    val isIptvStream = session.isIptv || (session.server == null && FileFormatUtils.isStreamUri(session.currentItem.fullUri))
 
     var autoDetectCompletedUri by remember { mutableStateOf<String?>(null) }
     var autoDetectRetryToken by remember { mutableIntStateOf(0) }
@@ -222,22 +215,18 @@ fun PlayerScreen(
         val am = audioManager ?: return
         val clamped = targetPct.coerceIn(0, 100)
         val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-        if (clamped == 0) {
-            if (volumeTracker.lastAppliedHwVol != 0) {
-                runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0) }
-                volumeTracker.lastAppliedHwVol = 0
-            }
-            controller.setVlcVolumePercent(0)
+        val (hwStep, vlcSubPct) = if (clamped == 0) {
+            0 to 0
         } else {
-            val hwStep = ceil((clamped / 100f) * maxVol).toInt().coerceIn(1, maxVol)
-            if (hwStep != volumeTracker.lastAppliedHwVol) {
-                runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, hwStep, 0) }
-                volumeTracker.lastAppliedHwVol = hwStep
-            }
-            val hwPct = (hwStep.toFloat() / maxVol.toFloat()) * 100f
-            val vlcSubPct = ((clamped.toFloat() / hwPct) * 100f).roundToInt().coerceIn(1, 100)
-            controller.setVlcVolumePercent(vlcSubPct)
+            val step = ceil((clamped / 100f) * maxVol).toInt().coerceIn(1, maxVol)
+            val hwPct = (step.toFloat() / maxVol.toFloat()) * 100f
+            step to ((clamped.toFloat() / hwPct) * 100f).roundToInt().coerceIn(1, 100)
         }
+        if (hwStep != volumeTracker.lastAppliedHwVol) {
+            runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, hwStep, 0) }
+            volumeTracker.lastAppliedHwVol = hwStep
+        }
+        controller.setVlcVolumePercent(vlcSubPct)
         volumePercent = clamped
     }
 
@@ -344,11 +333,15 @@ fun PlayerScreen(
         }
     }
 
-    fun confirmScrubAndPlay() {
+    fun stopScrubJobs(cancelAutoResume: Boolean = true) {
         holdScrubJob?.cancel()
-        autoResumeScrubJob?.cancel()
+        if (cancelAutoResume) autoResumeScrubJob?.cancel()
         activeScrubDir = 0
         scrubSpeedTier = 1
+    }
+
+    fun confirmScrubAndPlay() {
+        stopScrubJobs()
         if (isScrubbing) {
             val target = clampPos(scrubTargetMs)
             if (abs(target - lastDecodedSeekMs) > 500L) {
@@ -362,10 +355,7 @@ fun PlayerScreen(
     }
 
     fun cancelScrub() {
-        holdScrubJob?.cancel()
-        autoResumeScrubJob?.cancel()
-        activeScrubDir = 0
-        scrubSpeedTier = 1
+        stopScrubJobs()
         if (isScrubbing) {
             isScrubbing = false
             controller.seekTo(scrubOriginMs)
@@ -427,9 +417,7 @@ fun PlayerScreen(
     }
 
     fun stopScrubHold() {
-        holdScrubJob?.cancel()
-        activeScrubDir = 0
-        scrubSpeedTier = 1
+        stopScrubJobs(cancelAutoResume = false)
         // When scrubbing directly with HUD hidden: auto-play the moment you release the arrow!
         // When scrubbing from inside the HUD: stay paused on the frame until you press OK / Play.
         if (isScrubbing && startedScrubWithHudHidden) {
@@ -641,7 +629,44 @@ fun PlayerScreen(
         }
         isProgressBarFocused = false
         delay(30)
-        runCatching { rootFocusRequester.requestFocus() }
+        if (!isUpNextVisible) {
+            runCatching { rootFocusRequester.requestFocus() }
+        }
+    }
+
+    LaunchedEffect(isUpNextVisible, isPipMode, isLocked) {
+        if (!isUpNextVisible && !isPipMode && !isLocked) {
+            delay(30)
+            runCatching { rootFocusRequester.requestFocus() }
+        }
+    }
+
+    fun saveCurrentProgress() {
+        val pos = controller.currentPositionMs()
+        val dur = controller.currentDurationMs()
+        if (dur > 0L) onSaveProgress(pos, dur)
+    }
+
+    fun dismissTopOverlay(): Boolean = when {
+        showAudioSyncOverlay -> {
+            showAudioSyncOverlay = false
+            showControls = false
+            true
+        }
+        isScrubbing -> {
+            cancelScrub()
+            showControls = false
+            true
+        }
+        showControls -> {
+            showControls = false
+            true
+        }
+        isUpNextVisible -> {
+            upNextDismissed = true
+            true
+        }
+        else -> false
     }
 
     // Periodically save resume position
@@ -676,8 +701,7 @@ fun PlayerScreen(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_STOP -> {
-                    val dur = controller.currentDurationMs()
-                    if (dur > 0L) onSaveProgress(controller.currentPositionMs(), dur)
+                    saveCurrentProgress()
                     controller.onAppBackgrounded()
                 }
                 Lifecycle.Event.ON_START -> {
@@ -701,9 +725,7 @@ fun PlayerScreen(
     DisposableEffect(controller) {
         onDispose {
             holdScrubJob?.cancel()
-            val pos = controller.currentPositionMs()
-            val dur = controller.currentDurationMs()
-            if (dur > 0L) onSaveProgress(pos, dur)
+            saveCurrentProgress()
             controller.release()
         }
     }
@@ -724,27 +746,15 @@ fun PlayerScreen(
 
     BackHandler(enabled = !isPipMode && !isLocked) {
         when {
-            showAudioSyncOverlay -> {
-                showAudioSyncOverlay = false
-                showControls = false
-            }
             showAudioDialog || showSubtitleDialog || showCastDialog -> {
                 showAudioDialog = false
                 showSubtitleDialog = false
                 showCastDialog = false
                 showControls = false
             }
-            isScrubbing -> {
-                cancelScrub()
-                showControls = false
-            }
-            showControls -> {
-                showControls = false
-            }
+            dismissTopOverlay() -> Unit
             else -> {
-                val pos = controller.currentPositionMs()
-                val dur = controller.currentDurationMs()
-                if (dur > 0L) onSaveProgress(pos, dur)
+                saveCurrentProgress()
                 onExit()
             }
         }
@@ -868,17 +878,8 @@ fun PlayerScreen(
                 // Handle single-press BACK directly in preview so HUD/overlays ALWAYS dismiss in 1 click!
                 if (code == KeyEvent.KEYCODE_BACK && !showAudioDialog && !showSubtitleDialog && !showCastDialog) {
                     if (native.action == KeyEvent.ACTION_DOWN) {
-                        if (native.repeatCount == 0 && uiState.errorMessage == null && (showAudioSyncOverlay || isScrubbing || showControls)) {
+                        if (native.repeatCount == 0 && uiState.errorMessage == null && dismissTopOverlay()) {
                             consumedBackDown = true
-                            if (showAudioSyncOverlay) {
-                                showAudioSyncOverlay = false
-                                showControls = false
-                            } else if (isScrubbing) {
-                                cancelScrub()
-                                showControls = false
-                            } else if (showControls) {
-                                showControls = false
-                            }
                             return@onPreviewKeyEvent true
                         }
                     } else if (native.action == KeyEvent.ACTION_UP && consumedBackDown) {
@@ -890,21 +891,13 @@ fun PlayerScreen(
 
                 // Live Audio Sync Overlay: Left = negative (-50ms), Right = positive (+50ms), auto-plays video!
                 if (showAudioSyncOverlay) {
-                    if (native.action == KeyEvent.ACTION_DOWN) {
-                        when (code) {
-                            KeyEvent.KEYCODE_DPAD_LEFT -> {
-                                controller.play()
-                                val step = if (native.repeatCount > 6) -100L else -50L
-                                controller.adjustAudioDelay(step)
-                                return@onPreviewKeyEvent true
-                            }
-                            KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                                controller.play()
-                                val step = if (native.repeatCount > 6) +100L else +50L
-                                controller.adjustAudioDelay(step)
-                                return@onPreviewKeyEvent true
-                            }
-                        }
+                    if (native.action == KeyEvent.ACTION_DOWN &&
+                        (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT)
+                    ) {
+                        controller.play()
+                        val mag = if (native.repeatCount > 6) 100L else 50L
+                        controller.adjustAudioDelay(if (code == KeyEvent.KEYCODE_DPAD_LEFT) -mag else +mag)
+                        return@onPreviewKeyEvent true
                     }
                     return@onPreviewKeyEvent false
                 }
@@ -964,10 +957,13 @@ fun PlayerScreen(
                         true
                     }
 
-                    KeyEvent.KEYCODE_DPAD_LEFT -> {
-                        if (!showControls || isProgressBarFocused || isScrubbing) {
-                            if (native.repeatCount == 0) startScrubHold(-1)
+                    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        val dir = if (code == KeyEvent.KEYCODE_DPAD_LEFT) -1 else +1
+                        if ((!showControls && !isUpNextVisible) || isProgressBarFocused || isScrubbing) {
+                            if (native.repeatCount == 0) startScrubHold(dir)
                             true
+                        } else if (isUpNextVisible && !showControls) {
+                            false
                         } else if (isRootFocused) {
                             lastInteractionMs = System.currentTimeMillis()
                             runCatching { playPauseFocusRequester.requestFocus() }
@@ -978,41 +974,14 @@ fun PlayerScreen(
                         }
                     }
 
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                        if (!showControls || isProgressBarFocused || isScrubbing) {
-                            if (native.repeatCount == 0) startScrubHold(+1)
-                            true
-                        } else if (isRootFocused) {
-                            lastInteractionMs = System.currentTimeMillis()
-                            runCatching { playPauseFocusRequester.requestFocus() }
-                            true
-                        } else {
-                            lastInteractionMs = System.currentTimeMillis()
-                            false
-                        }
-                    }
-
-                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_UP -> {
                         if (!showControls) {
                             pingControls(true)
                             true
                         } else if (isRootFocused) {
                             lastInteractionMs = System.currentTimeMillis()
-                            runCatching { playPauseFocusRequester.requestFocus() }
-                            true
-                        } else {
-                            lastInteractionMs = System.currentTimeMillis()
-                            false
-                        }
-                    }
-
-                    KeyEvent.KEYCODE_DPAD_UP -> {
-                        if (!showControls) {
-                            pingControls(true)
-                            true
-                        } else if (isRootFocused) {
-                            lastInteractionMs = System.currentTimeMillis()
-                            runCatching { progressBarFocusRequester.requestFocus() }
+                            val target = if (code == KeyEvent.KEYCODE_DPAD_UP) progressBarFocusRequester else playPauseFocusRequester
+                            runCatching { target.requestFocus() }
                             true
                         } else {
                             lastInteractionMs = System.currentTimeMillis()
@@ -1030,6 +999,17 @@ fun PlayerScreen(
                                 confirmScrubAndPlay()
                             }
                             true
+                        } else if (!showControls && isUpNextVisible) {
+                            if (isRootFocused) {
+                                if (native.repeatCount == 0) {
+                                    consumedCenterDown = true
+                                    onPlayNext()
+                                }
+                                true
+                            } else {
+                                // Let the focused Up Next button (Play Now / Dismiss) handle the click
+                                false
+                            }
                         } else if (!showControls) {
                             if (native.repeatCount == 0) {
                                 consumedCenterDown = true
@@ -1118,82 +1098,65 @@ fun PlayerScreen(
                                     }
                                 )
                             }
-                            .pointerInput(isPipMode) {
+                            .then(
                                 if (isPipMode) {
-                                    var totalDx = 0f
-                                    var totalDy = 0f
-                                    detectDragGestures(
-                                        onDragStart = {
-                                            totalDx = 0f
-                                            totalDy = 0f
-                                        },
-                                        onDragEnd = {
-                                            currentOnPipDragEnd(totalDx, totalDy)
-                                        },
-                                        onDragCancel = {
-                                            currentOnPipDragEnd(totalDx, totalDy)
-                                        },
-                                        onDrag = { change, dragAmount ->
-                                            change.consume()
-                                            totalDx += dragAmount.x
-                                            totalDy += dragAmount.y
-                                            currentOnPipDrag(dragAmount.x, dragAmount.y)
-                                        }
-                                    )
+                                    pipDragModifier
                                 } else {
-                                    val pipThresholdPx = 72.dp.toPx()
-                                    val topEdgeGuardPx = 36.dp.toPx()
-                                    var totalDragY = 0f
-                                    var ignoreGesture = false
-                                    var isVolumeGesture = false
-                                    var triggeredPip = false
-                                    var startPct = 50f
-                                    var lastAppliedPct = -1
-                                    detectVerticalDragGestures(
-                                        onDragStart = { startOffset ->
-                                            totalDragY = 0f
-                                            triggeredPip = false
-                                            // Ignore drags starting at the very top bezel (Android notification shade)
-                                            ignoreGesture = startOffset.y < topEdgeGuardPx ||
-                                                showAudioDialog || showSubtitleDialog || showCastDialog || showAudioSyncOverlay
-                                            isVolumeGesture = !ignoreGesture &&
-                                                audioManager != null &&
-                                                size.width > 0 &&
-                                                startOffset.x >= size.width * 0.65f
-                                            if (isVolumeGesture) {
-                                                val effectivePct = readEffectiveVolumePercent()
-                                                startPct = effectivePct.toFloat()
-                                                lastAppliedPct = effectivePct
-                                                volumePercent = effectivePct
-                                            }
-                                        },
-                                        onVerticalDrag = { change, dragAmount ->
-                                            if (ignoreGesture || triggeredPip) return@detectVerticalDragGestures
-                                            totalDragY += dragAmount
-                                            if (isVolumeGesture && audioManager != null) {
-                                                change.consume()
-                                                // Full vertical swipe across ~70% of screen height maps smoothly 0% <-> 100% in 1% steps
-                                                val rangePx = (size.height * 0.70f).coerceAtLeast(240f)
-                                                val targetPct = (startPct + (-totalDragY / rangePx) * 100f).roundToInt().coerceIn(0, 100)
-                                                if (targetPct != lastAppliedPct) {
-                                                    applyVolumePercent(targetPct)
-                                                    lastAppliedPct = targetPct
+                                    Modifier.pointerInput(Unit) {
+                                        val pipThresholdPx = 72.dp.toPx()
+                                        val topEdgeGuardPx = 36.dp.toPx()
+                                        var totalDragY = 0f
+                                        var ignoreGesture = false
+                                        var isVolumeGesture = false
+                                        var triggeredPip = false
+                                        var startPct = 50f
+                                        var lastAppliedPct = -1
+                                        detectVerticalDragGestures(
+                                            onDragStart = { startOffset ->
+                                                totalDragY = 0f
+                                                triggeredPip = false
+                                                // Ignore drags starting at the very top bezel (Android notification shade)
+                                                ignoreGesture = startOffset.y < topEdgeGuardPx ||
+                                                    showAudioDialog || showSubtitleDialog || showCastDialog || showAudioSyncOverlay
+                                                isVolumeGesture = !ignoreGesture &&
+                                                    audioManager != null &&
+                                                    size.width > 0 &&
+                                                    startOffset.x >= size.width * 0.65f
+                                                if (isVolumeGesture) {
+                                                    val effectivePct = readEffectiveVolumePercent()
+                                                    startPct = effectivePct.toFloat()
+                                                    lastAppliedPct = effectivePct
+                                                    volumePercent = effectivePct
                                                 }
-                                                if (targetPct > 0 && isVolumeMuted) {
-                                                    isVolumeMuted = false
+                                            },
+                                            onVerticalDrag = { change, dragAmount ->
+                                                if (ignoreGesture || triggeredPip) return@detectVerticalDragGestures
+                                                totalDragY += dragAmount
+                                                if (isVolumeGesture && audioManager != null) {
+                                                    change.consume()
+                                                    // Full vertical swipe across ~70% of screen height maps smoothly 0% <-> 100% in 1% steps
+                                                    val rangePx = (size.height * 0.70f).coerceAtLeast(240f)
+                                                    val targetPct = (startPct + (-totalDragY / rangePx) * 100f).roundToInt().coerceIn(0, 100)
+                                                    if (targetPct != lastAppliedPct) {
+                                                        applyVolumePercent(targetPct)
+                                                        lastAppliedPct = targetPct
+                                                    }
+                                                    if (targetPct > 0 && isVolumeMuted) {
+                                                        isVolumeMuted = false
+                                                    }
+                                                    volumeSwipeVisible = true
+                                                    volumeOsdToken++
+                                                } else if (totalDragY >= pipThresholdPx) {
+                                                    triggeredPip = true
+                                                    if (isScrubbing) cancelScrub()
+                                                    showControls = false
+                                                    onEnterPip()
                                                 }
-                                                volumeSwipeVisible = true
-                                                volumeOsdToken++
-                                            } else if (totalDragY >= pipThresholdPx) {
-                                                triggeredPip = true
-                                                if (isScrubbing) cancelScrub()
-                                                showControls = false
-                                                onEnterPip()
                                             }
-                                        }
-                                    )
+                                        )
+                                    }
                                 }
-                            }
+                            )
                     } else {
                         Modifier
                     }
@@ -1329,9 +1292,7 @@ fun PlayerScreen(
                             .background(Color.White.copy(alpha = 0.14f))
                             .pointerInput(Unit) {
                                 detectTapGestures {
-                                    val pos = controller.currentPositionMs()
-                                    val dur = controller.currentDurationMs()
-                                    if (dur > 0L) onSaveProgress(pos, dur)
+                                    saveCurrentProgress()
                                     onExit()
                                 }
                             },
@@ -1563,18 +1524,15 @@ fun PlayerScreen(
                                     pingControls(true)
                                     val next = controller.cycleScaleMode()
                                     val uri = session.currentItem.fullUri
-                                    if (isIptvStream) {
-                                        if (next == AspectScaleMode.AUTO) {
-                                            autoDetectCompletedUri = null
-                                            autoDetectRetryToken++
-                                            scope.launch(Dispatchers.IO) { IptvAspectCache.remove(context, uri) }
-                                        } else {
-                                            autoDetectCompletedUri = uri
-                                            scope.launch(Dispatchers.IO) { IptvAspectCache.put(context, uri, next) }
-                                        }
-                                    } else if (next == AspectScaleMode.AUTO) {
+                                    if (next == AspectScaleMode.AUTO) {
                                         autoDetectCompletedUri = null
                                         autoDetectRetryToken++
+                                        if (isIptvStream) {
+                                            scope.launch(Dispatchers.IO) { IptvAspectCache.remove(context, uri) }
+                                        }
+                                    } else if (isIptvStream) {
+                                        autoDetectCompletedUri = uri
+                                        scope.launch(Dispatchers.IO) { IptvAspectCache.put(context, uri, next) }
                                     }
                                 }
                             )
@@ -1705,6 +1663,7 @@ fun PlayerScreen(
                 nextTitle = nextVideo.name,
                 onPlayNow = { onPlayNext() },
                 onDismiss = { upNextDismissed = true },
+                onVisibilityChanged = { visible -> isUpNextVisible = visible },
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = 36.dp, bottom = 36.dp)
@@ -1766,6 +1725,52 @@ fun PlayerScreen(
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
+private fun CastDeviceRow(
+    icon: ImageVector,
+    label: String,
+    isSelected: Boolean,
+    selectedBg: Color,
+    checkDesc: String,
+    iconTint: Color = Color.White,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = if (isSelected) selectedBg else AvpColors.Surface,
+            focusedContainerColor = AvpColors.Primary,
+            contentColor = Color.White
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(imageVector = icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            if (isSelected) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = checkDesc,
+                    tint = AvpColors.Secondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
 private fun CastPickerDialog(
     devices: List<CastDeviceOption>,
     activeDeviceName: String?,
@@ -1773,143 +1778,62 @@ private fun CastPickerDialog(
     onSelectDevice: (String?) -> Unit,
     onDismiss: () -> Unit
 ) {
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .width(440.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(AvpColors.SurfaceElevated)
-                .border(1.dp, AvpColors.Divider, RoundedCornerShape(18.dp))
-                .padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+    AvpDialogContainer(
+        width = 440.dp,
+        verticalSpacing = 10.dp,
+        border = BorderStroke(1.dp, AvpColors.Divider),
+        onDismiss = onDismiss
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Cast,
-                        contentDescription = null,
-                        tint = AvpColors.Secondary,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Text(
-                        text = str(R.string.cast_to_device),
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = AvpColors.TextPrimary
-                    )
-                }
-                if (isScanning) {
-                    CircularProgressIndicator(
-                        color = AvpColors.Primary,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+                Icon(imageVector = Icons.Rounded.Cast, contentDescription = null, tint = AvpColors.Secondary, modifier = Modifier.size(22.dp))
+                Text(text = str(R.string.cast_to_device), style = MaterialTheme.typography.headlineSmall, color = AvpColors.TextPrimary)
             }
+            if (isScanning) {
+                CircularProgressIndicator(color = AvpColors.Primary, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+            }
+        }
 
-            // Local playback option
-            val isLocal = activeDeviceName == null
-            Surface(
-                onClick = { onSelectDevice(null) },
-                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                colors = ClickableSurfaceDefaults.colors(
-                    containerColor = if (isLocal) AvpColors.Primary.copy(alpha = 0.22f) else AvpColors.Surface,
-                    focusedContainerColor = AvpColors.Primary,
-                    contentColor = Color.White
-                ),
-                modifier = Modifier.fillMaxWidth()
+        CastDeviceRow(
+            icon = Icons.Rounded.Tv,
+            label = str(R.string.this_device_local),
+            isSelected = activeDeviceName == null,
+            selectedBg = AvpColors.Primary.copy(alpha = 0.22f),
+            checkDesc = str(R.string.cd_selected),
+            onClick = { onSelectDevice(null) }
+        )
+
+        if (devices.isEmpty()) {
+            Box(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
+                contentAlignment = Alignment.Center
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Tv,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        text = str(R.string.this_device_local),
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (isLocal) {
-                        Icon(
-                            imageVector = Icons.Rounded.Check,
-                            contentDescription = str(R.string.cd_selected),
-                            tint = AvpColors.Secondary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
+                Text(
+                    text = if (isScanning) str(R.string.searching_chromecast) else str(R.string.no_chromecast_found),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = AvpColors.TextSecondary
+                )
             }
-
-            if (devices.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 18.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = if (isScanning) str(R.string.searching_chromecast) else str(R.string.no_chromecast_found),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = AvpColors.TextSecondary
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                items(devices, key = { it.id }) { dev ->
+                    val isSelected = activeDeviceName == dev.name
+                    CastDeviceRow(
+                        icon = if (isSelected) Icons.Rounded.CastConnected else Icons.Rounded.Cast,
+                        label = dev.name,
+                        isSelected = isSelected,
+                        selectedBg = AvpColors.Secondary.copy(alpha = 0.25f),
+                        checkDesc = str(R.string.cd_connected),
+                        iconTint = if (isSelected) AvpColors.Secondary else Color.White,
+                        onClick = { onSelectDevice(dev.id) }
                     )
-                }
-            } else {
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    items(devices, key = { it.id }) { dev ->
-                        val isSelected = activeDeviceName == dev.name
-                        Surface(
-                            onClick = { onSelectDevice(dev.id) },
-                            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                            colors = ClickableSurfaceDefaults.colors(
-                                containerColor = if (isSelected) AvpColors.Secondary.copy(alpha = 0.25f) else AvpColors.Surface,
-                                focusedContainerColor = AvpColors.Primary,
-                                contentColor = Color.White
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (isSelected) Icons.Rounded.CastConnected else Icons.Rounded.Cast,
-                                    contentDescription = null,
-                                    tint = if (isSelected) AvpColors.Secondary else Color.White,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Text(
-                                    text = dev.name,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                if (isSelected) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = str(R.string.cd_connected),
-                                        tint = AvpColors.Secondary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
                 }
             }
         }
@@ -1923,6 +1847,7 @@ private fun UpNextOverlaySlot(
     nextTitle: String,
     onPlayNow: () -> Unit,
     onDismiss: () -> Unit,
+    onVisibilityChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     // Only emit when secondsRemaining actually changes (0 recompositions until final 30s, then 1Hz)
@@ -1933,6 +1858,12 @@ private fun UpNextOverlaySlot(
         }.distinctUntilChanged()
     }.collectAsState(initial = null)
     val show = secondsRemaining != null
+    LaunchedEffect(show) {
+        onVisibilityChanged(show)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onVisibilityChanged(false) }
+    }
     androidx.compose.animation.AnimatedVisibility(
         visible = show,
         enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
@@ -2283,6 +2214,33 @@ private fun HudPillButton(
     }
 }
 
+private fun formatAudioDelayMs(ms: Long): String = if (ms > 0L) "+$ms ms" else "$ms ms"
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun AudioSyncStepButton(
+    onClick: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = AvpColors.SurfaceElevated,
+            focusedContainerColor = AvpColors.Primary,
+            contentColor = Color.White,
+            focusedContentColor = Color.White
+        )
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            content()
+        }
+    }
+}
+
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun LiveAudioSyncBar(
@@ -2295,10 +2253,6 @@ private fun LiveAudioSyncBar(
         runCatching { barFocus.requestFocus() }
     }
 
-    val valueText = when {
-        audioDelayMs > 0L -> "+$audioDelayMs ms"
-        else -> "$audioDelayMs ms"
-    }
     val subtitleText = when {
         audioDelayMs == 0L -> str(R.string.audio_synced_hint)
         audioDelayMs > 0L -> str(R.string.audio_delayed_hint)
@@ -2317,67 +2271,72 @@ private fun LiveAudioSyncBar(
             .focusable()
             .padding(horizontal = 24.dp, vertical = 18.dp)
     ) {
-        Text(
-            text = str(R.string.live_audio_sync),
-            style = MaterialTheme.typography.titleMedium,
-            color = AvpColors.TextSecondary
-        )
+        Text(text = str(R.string.live_audio_sync), style = MaterialTheme.typography.titleMedium, color = AvpColors.TextSecondary)
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(24.dp)
         ) {
-            Surface(
-                onClick = onDecrease,
-                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-                colors = ClickableSurfaceDefaults.colors(
-                    containerColor = AvpColors.SurfaceElevated,
-                    focusedContainerColor = AvpColors.Primary,
-                    contentColor = Color.White,
-                    focusedContentColor = Color.White
-                )
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Rounded.ChevronLeft, contentDescription = str(R.string.cd_advance_audio), modifier = Modifier.size(26.dp))
-                    Text("− 50ms", style = MaterialTheme.typography.titleMedium)
-                }
+            AudioSyncStepButton(onClick = onDecrease) {
+                Icon(Icons.Rounded.ChevronLeft, contentDescription = str(R.string.cd_advance_audio), modifier = Modifier.size(26.dp))
+                Text("− 50ms", style = MaterialTheme.typography.titleMedium)
             }
 
             Text(
-                text = valueText,
+                text = formatAudioDelayMs(audioDelayMs),
                 style = MaterialTheme.typography.displaySmall,
                 fontWeight = FontWeight.Bold,
                 color = if (audioDelayMs == 0L) AvpColors.Secondary else AvpColors.FavoriteGold
             )
 
-            Surface(
-                onClick = onIncrease,
-                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-                colors = ClickableSurfaceDefaults.colors(
-                    containerColor = AvpColors.SurfaceElevated,
-                    focusedContainerColor = AvpColors.Primary,
-                    contentColor = Color.White,
-                    focusedContentColor = Color.White
-                )
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("+ 50ms", style = MaterialTheme.typography.titleMedium)
-                    Icon(Icons.Rounded.ChevronRight, contentDescription = str(R.string.cd_delay_audio), modifier = Modifier.size(26.dp))
-                }
+            AudioSyncStepButton(onClick = onIncrease) {
+                Text("+ 50ms", style = MaterialTheme.typography.titleMedium)
+                Icon(Icons.Rounded.ChevronRight, contentDescription = str(R.string.cd_delay_audio), modifier = Modifier.size(26.dp))
             }
         }
 
-        Text(
-            text = subtitleText,
-            style = MaterialTheme.typography.labelMedium,
-            color = AvpColors.TextSecondary
-        )
+        Text(text = subtitleText, style = MaterialTheme.typography.labelMedium, color = AvpColors.TextSecondary)
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun TrackOptionList(
+    tracks: List<TrackOption>,
+    selectedId: Int,
+    emptyText: String,
+    onSelect: (Int) -> Unit
+) {
+    if (tracks.isEmpty()) {
+        Text(emptyText, style = MaterialTheme.typography.bodyMedium, color = AvpColors.TextSecondary)
+    } else {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(tracks, key = { it.id }) { track ->
+                val isSelected = track.id == selectedId
+                Surface(
+                    onClick = { onSelect(track.id) },
+                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                    colors = ClickableSurfaceDefaults.colors(
+                        containerColor = if (isSelected) AvpColors.Primary.copy(alpha = 0.25f) else AvpColors.Surface,
+                        focusedContainerColor = AvpColors.Primary,
+                        contentColor = AvpColors.TextPrimary,
+                        focusedContentColor = Color.White
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(track.name, style = MaterialTheme.typography.titleMedium)
+                        if (isSelected) {
+                            Text(str(R.string.badge_active), style = MaterialTheme.typography.labelMedium, color = AvpColors.Secondary)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -2391,88 +2350,39 @@ private fun AudioSettingsDialog(
     onOpenLiveSync: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .width(460.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(AvpColors.SurfaceElevated)
-                .padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+    AvpDialogContainer(width = 460.dp, verticalSpacing = 12.dp, onDismiss = onDismiss) {
+        Text(str(R.string.audio), style = MaterialTheme.typography.headlineMedium, color = AvpColors.TextPrimary)
+
+        Surface(
+            onClick = onOpenLiveSync,
+            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
+            colors = ClickableSurfaceDefaults.colors(
+                containerColor = AvpColors.Surface,
+                focusedContainerColor = AvpColors.Primary,
+                contentColor = AvpColors.TextPrimary,
+                focusedContentColor = Color.White
+            ),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Text(str(R.string.audio), style = MaterialTheme.typography.headlineMedium, color = AvpColors.TextPrimary)
-
-            // Launch live translucent arrow-based Audio Sync overlay
-            Surface(
-                onClick = onOpenLiveSync,
-                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-                colors = ClickableSurfaceDefaults.colors(
-                    containerColor = AvpColors.Surface,
-                    focusedContainerColor = AvpColors.Primary,
-                    contentColor = AvpColors.TextPrimary,
-                    focusedContentColor = Color.White
-                ),
-                modifier = Modifier.fillMaxWidth()
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text(str(R.string.audio_sync_live), style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            text = str(R.string.audio_sync_live_hint),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = AvpColors.TextSecondary
-                        )
-                    }
-                    val syncText = when {
-                        audioDelayMs > 0L -> "+$audioDelayMs ms"
-                        else -> "$audioDelayMs ms"
-                    }
-                    Text(
-                        text = syncText,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = if (audioDelayMs == 0L) AvpColors.Secondary else AvpColors.FavoriteGold
-                    )
+                Column {
+                    Text(str(R.string.audio_sync_live), style = MaterialTheme.typography.titleMedium)
+                    Text(text = str(R.string.audio_sync_live_hint), style = MaterialTheme.typography.labelMedium, color = AvpColors.TextSecondary)
                 }
-            }
-
-            // --- Audio Tracks ---
-            Text(str(R.string.audio_tracks), style = MaterialTheme.typography.labelMedium, color = AvpColors.TextMuted)
-            if (tracks.isEmpty()) {
-                Text(str(R.string.no_audio_tracks), style = MaterialTheme.typography.bodyMedium, color = AvpColors.TextSecondary)
-            } else {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(tracks, key = { it.id }) { track ->
-                        val isSelected = track.id == selectedId
-                        Surface(
-                            onClick = { onSelectTrack(track.id) },
-                            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                            colors = ClickableSurfaceDefaults.colors(
-                                containerColor = if (isSelected) AvpColors.Primary.copy(alpha = 0.25f) else AvpColors.Surface,
-                                focusedContainerColor = AvpColors.Primary,
-                                contentColor = AvpColors.TextPrimary,
-                                focusedContentColor = Color.White
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(track.name, style = MaterialTheme.typography.titleMedium)
-                                if (isSelected) {
-                                    Text(str(R.string.badge_active), style = MaterialTheme.typography.labelMedium, color = AvpColors.Secondary)
-                                }
-                            }
-                        }
-                    }
-                }
+                Text(
+                    text = formatAudioDelayMs(audioDelayMs),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (audioDelayMs == 0L) AvpColors.Secondary else AvpColors.FavoriteGold
+                )
             }
         }
+
+        Text(str(R.string.audio_tracks), style = MaterialTheme.typography.labelMedium, color = AvpColors.TextMuted)
+        TrackOptionList(tracks = tracks, selectedId = selectedId, emptyText = str(R.string.no_audio_tracks), onSelect = onSelectTrack)
     }
 }
 
@@ -2485,48 +2395,9 @@ private fun TrackPickerDialog(
     onSelect: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .width(420.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(AvpColors.SurfaceElevated)
-                .padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(title, style = MaterialTheme.typography.titleLarge, color = AvpColors.TextPrimary)
-            if (tracks.isEmpty()) {
-                Text(str(R.string.no_tracks), style = MaterialTheme.typography.bodyMedium, color = AvpColors.TextSecondary)
-            } else {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(tracks, key = { it.id }) { track ->
-                        val isSelected = track.id == selectedId
-                        Surface(
-                            onClick = { onSelect(track.id) },
-                            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                            colors = ClickableSurfaceDefaults.colors(
-                                containerColor = if (isSelected) AvpColors.Primary.copy(alpha = 0.25f) else AvpColors.Surface,
-                                focusedContainerColor = AvpColors.Primary,
-                                contentColor = AvpColors.TextPrimary,
-                                focusedContentColor = Color.White
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(track.name, style = MaterialTheme.typography.titleMedium)
-                                if (isSelected) {
-                                    Text(str(R.string.badge_active), style = MaterialTheme.typography.labelMedium, color = AvpColors.Secondary)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+    AvpDialogContainer(width = 420.dp, verticalSpacing = 10.dp, onDismiss = onDismiss) {
+        Text(title, style = MaterialTheme.typography.titleLarge, color = AvpColors.TextPrimary)
+        TrackOptionList(tracks = tracks, selectedId = selectedId, emptyText = str(R.string.no_tracks), onSelect = onSelect)
     }
 }
 
@@ -2538,6 +2409,12 @@ private fun UpNextCornerCard(
     onPlayNow: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val playNowFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        // Request focus after any HUD-hide focus pass (30ms) so Play Now always wins focus cleanly
+        delay(60)
+        runCatching { playNowFocusRequester.requestFocus() }
+    }
     Column(
         modifier = Modifier
             .width(340.dp)
@@ -2567,13 +2444,19 @@ private fun UpNextCornerCard(
             Surface(
                 onClick = onPlayNow,
                 shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
                 colors = ClickableSurfaceDefaults.colors(
                     containerColor = AvpColors.Primary,
                     focusedContainerColor = AvpColors.PrimaryGlow,
                     contentColor = Color.White,
                     focusedContentColor = Color.White
                 ),
-                modifier = Modifier.weight(1f)
+                border = ClickableSurfaceDefaults.border(
+                    focusedBorder = Border(BorderStroke(2.dp, Color.White))
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .focusRequester(playNowFocusRequester)
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
@@ -2588,11 +2471,15 @@ private fun UpNextCornerCard(
             Surface(
                 onClick = onDismiss,
                 shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
                 colors = ClickableSurfaceDefaults.colors(
                     containerColor = AvpColors.SurfaceElevated,
-                    focusedContainerColor = AvpColors.Surface,
+                    focusedContainerColor = AvpColors.Primary,
                     contentColor = AvpColors.TextSecondary,
                     focusedContentColor = Color.White
+                ),
+                border = ClickableSurfaceDefaults.border(
+                    focusedBorder = Border(BorderStroke(2.dp, Color.White))
                 )
             ) {
                 Text(

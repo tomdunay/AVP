@@ -30,7 +30,6 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,13 +40,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
@@ -70,6 +67,9 @@ import com.avp.tv.data.prefs.AppSettings
 import com.avp.tv.data.share.ShareSupport
 import com.avp.tv.ui.NavSection
 import com.avp.tv.ui.share.ShareAvpDialog
+import com.avp.tv.ui.components.AvpDialogButton
+import com.avp.tv.ui.components.AvpDialogContainer
+import com.avp.tv.ui.components.avpOutlinedTextFieldColors
 import com.avp.tv.ui.theme.AvpColors
 
 private val CACHE_OPTIONS = listOf(500, 1000, 1500, 2500, 4000, 6000)
@@ -201,10 +201,7 @@ fun SettingsScreen(
                     subtitle = str(R.string.start_screen_sub),
                     value = activeStart.label,
                     accent = AvpColors.Secondary,
-                    onClick = {
-                        val next = NavSection.entries[(activeStart.ordinal + 1) % NavSection.entries.size]
-                        onSetCustomStartScreen(next.name)
-                    }
+                    onClick = { onSetCustomStartScreen(activeStart.nextEntry().name) }
                 )
             }
         }
@@ -217,10 +214,7 @@ fun SettingsScreen(
                 title = str(R.string.hw_acceleration),
                 subtitle = str(R.string.hw_acceleration_sub),
                 value = settings.hwDecodingMode.label,
-                onClick = {
-                    val next = HwDecodingMode.entries[(settings.hwDecodingMode.ordinal + 1) % HwDecodingMode.entries.size]
-                    onSetHwDecoding(next)
-                }
+                onClick = { onSetHwDecoding(settings.hwDecodingMode.nextEntry()) }
             )
         }
 
@@ -229,10 +223,7 @@ fun SettingsScreen(
                 title = str(R.string.lan_buffer),
                 subtitle = str(R.string.lan_buffer_sub),
                 value = str(R.string.value_ms, settings.networkCacheMs),
-                onClick = {
-                    val curIdx = CACHE_OPTIONS.indexOf(settings.networkCacheMs).let { if (it < 0) 2 else it }
-                    onSetNetworkCache(CACHE_OPTIONS[(curIdx + 1) % CACHE_OPTIONS.size])
-                }
+                onClick = { onSetNetworkCache(CACHE_OPTIONS.nextAfter(settings.networkCacheMs, 2)) }
             )
         }
 
@@ -241,10 +232,7 @@ fun SettingsScreen(
                 title = str(R.string.iptv_buffer),
                 subtitle = str(R.string.iptv_buffer_sub),
                 value = str(R.string.value_ms, settings.iptvBufferMs),
-                onClick = {
-                    val curIdx = IPTV_BUFFER_OPTIONS.indexOf(settings.iptvBufferMs).let { if (it < 0) 2 else it }
-                    onSetIptvBuffer(IPTV_BUFFER_OPTIONS[(curIdx + 1) % IPTV_BUFFER_OPTIONS.size])
-                }
+                onClick = { onSetIptvBuffer(IPTV_BUFFER_OPTIONS.nextAfter(settings.iptvBufferMs, 2)) }
             )
         }
 
@@ -271,10 +259,7 @@ fun SettingsScreen(
                 title = str(R.string.skip_interval),
                 subtitle = str(R.string.skip_interval_sub),
                 value = str(R.string.value_seconds_short, settings.skipIntervalSeconds),
-                onClick = {
-                    val curIdx = SKIP_OPTIONS.indexOf(settings.skipIntervalSeconds).let { if (it < 0) 1 else it }
-                    onSetSkipInterval(SKIP_OPTIONS[(curIdx + 1) % SKIP_OPTIONS.size])
-                }
+                onClick = { onSetSkipInterval(SKIP_OPTIONS.nextAfter(settings.skipIntervalSeconds, 1)) }
             )
         }
 
@@ -283,10 +268,7 @@ fun SettingsScreen(
                 title = str(R.string.resume_behavior),
                 subtitle = str(R.string.resume_behavior_sub),
                 value = settings.resumeMode.label,
-                onClick = {
-                    val next = ResumeMode.entries[(settings.resumeMode.ordinal + 1) % ResumeMode.entries.size]
-                    onSetResumeMode(next)
-                }
+                onClick = { onSetResumeMode(settings.resumeMode.nextEntry()) }
             )
         }
 
@@ -308,10 +290,7 @@ fun SettingsScreen(
                 subtitle = str(R.string.sharpening_sub),
                 value = settings.sharpeningLevel.label,
                 accent = if (settings.sharpeningLevel != SharpeningLevel.OFF) AvpColors.Secondary else AvpColors.Primary,
-                onClick = {
-                    val next = SharpeningLevel.entries[(settings.sharpeningLevel.ordinal + 1) % SharpeningLevel.entries.size]
-                    onSetSharpening(next)
-                }
+                onClick = { onSetSharpening(settings.sharpeningLevel.nextEntry()) }
             )
         }
 
@@ -330,10 +309,7 @@ fun SettingsScreen(
                 subtitle = str(R.string.color_preset_sub),
                 value = settings.colorPreset.label,
                 accent = if (settings.colorPreset != ColorPreset.STANDARD) AvpColors.Secondary else AvpColors.Primary,
-                onClick = {
-                    val next = ColorPreset.entries[(settings.colorPreset.ordinal + 1) % ColorPreset.entries.size]
-                    onSetColorPreset(next)
-                }
+                onClick = { onSetColorPreset(settings.colorPreset.nextEntry()) }
             )
         }
 
@@ -342,10 +318,7 @@ fun SettingsScreen(
                 title = str(R.string.deinterlace_mode),
                 subtitle = str(R.string.deinterlace_mode_sub),
                 value = settings.deinterlaceMode.label,
-                onClick = {
-                    val next = DeinterlaceMode.entries[(settings.deinterlaceMode.ordinal + 1) % DeinterlaceMode.entries.size]
-                    onSetDeinterlace(next)
-                }
+                onClick = { onSetDeinterlace(settings.deinterlaceMode.nextEntry()) }
             )
         }
 
@@ -378,10 +351,7 @@ fun SettingsScreen(
                 title = str(R.string.default_view_mode),
                 subtitle = str(R.string.default_view_mode_sub),
                 value = settings.defaultViewMode.label,
-                onClick = {
-                    val next = if (settings.defaultViewMode == ViewMode.LIST) ViewMode.GRID else ViewMode.LIST
-                    onSetDefaultViewMode(next)
-                }
+                onClick = { onSetDefaultViewMode(settings.defaultViewMode.nextEntry()) }
             )
         }
 
@@ -390,10 +360,7 @@ fun SettingsScreen(
                 title = str(R.string.default_sort_order),
                 subtitle = str(R.string.default_sort_order_sub),
                 value = settings.defaultSortOrder.label,
-                onClick = {
-                    val next = SortOrder.entries[(settings.defaultSortOrder.ordinal + 1) % SortOrder.entries.size]
-                    onSetDefaultSortOrder(next)
-                }
+                onClick = { onSetDefaultSortOrder(settings.defaultSortOrder.nextEntry()) }
             )
         }
 
@@ -440,9 +407,7 @@ fun SettingsScreen(
                 onClick = {
                     val savedIds = listOf(-1L) + smbServers.mapNotNull { it.id.takeIf { id -> id > 0L } }
                     if (savedIds.size > 1) {
-                        val curIdx = savedIds.indexOf(settings.syncServerId).coerceAtLeast(0)
-                        val nextId = savedIds[(curIdx + 1) % savedIds.size]
-                        onSetSyncTarget(nextId, settings.syncFolderPath)
+                        onSetSyncTarget(savedIds.nextAfter(settings.syncServerId), settings.syncFolderPath)
                     }
                 }
             )
@@ -619,106 +584,205 @@ private fun BrowseSyncFolderDialog(
         }
     }
 
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .width(560.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(AvpColors.SurfaceElevated)
-                .padding(22.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+    AvpDialogContainer(width = 560.dp, verticalSpacing = 12.dp, padding = 22.dp, onDismiss = onDismiss) {
+        val srv = selectedServer
+        val surfaceItemColors = ClickableSurfaceDefaults.colors(
+            containerColor = AvpColors.Surface,
+            focusedContainerColor = AvpColors.Primary,
+            contentColor = AvpColors.TextPrimary,
+            focusedContentColor = Color.White
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            val srv = selectedServer
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (srv == null) str(R.string.select_smb_server) else str(R.string.browse_sync_folder),
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = AvpColors.TextPrimary
-                    )
-                    if (srv != null) {
-                        val pathDisplay = buildString {
-                            append(srv.name)
-                            if (srv.shareName.isNotBlank()) append(" / ${srv.shareName}")
-                            if (currentPath.isNotBlank()) append(" / ${currentPath.replace("/", " / ")}")
-                        }
-                        Text(
-                            text = pathDisplay,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = AvpColors.Secondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (srv == null) str(R.string.select_smb_server) else str(R.string.browse_sync_folder),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = AvpColors.TextPrimary
+                )
+                if (srv != null) {
+                    val pathDisplay = buildString {
+                        append(srv.name)
+                        if (srv.shareName.isNotBlank()) append(" / ${srv.shareName}")
+                        if (currentPath.isNotBlank()) append(" / ${currentPath.replace("/", " / ")}")
                     }
+                    Text(
+                        text = pathDisplay,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AvpColors.Secondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
-                if (srv != null && availableServers.size > 1) {
-                    Surface(
-                        onClick = {
-                            selectedServer = null
-                            currentPath = ""
-                            currentDirectUri = null
-                        },
-                        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
-                        colors = ClickableSurfaceDefaults.colors(
-                            containerColor = AvpColors.Surface,
-                            focusedContainerColor = AvpColors.Primary,
-                            contentColor = AvpColors.TextSecondary,
-                            focusedContentColor = Color.White
-                        )
-                    ) {
-                        Text(
-                            text = str(R.string.switch_server),
-                            style = MaterialTheme.typography.labelMedium,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
-                        )
+            }
+            if (srv != null && availableServers.size > 1) {
+                Surface(
+                    onClick = {
+                        selectedServer = null
+                        currentPath = ""
+                        currentDirectUri = null
+                    },
+                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
+                    colors = ClickableSurfaceDefaults.colors(
+                        containerColor = AvpColors.Surface,
+                        focusedContainerColor = AvpColors.Primary,
+                        contentColor = AvpColors.TextSecondary,
+                        focusedContentColor = Color.White
+                    )
+                ) {
+                    Text(
+                        text = str(R.string.switch_server),
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                    )
+                }
+            }
+        }
+
+        if (srv == null) {
+            if (availableServers.isEmpty()) {
+                Text(
+                    text = str(R.string.no_smb_servers_found),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = AvpColors.TextSecondary
+                )
+            } else {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.heightIn(max = 280.dp)
+                ) {
+                    items(availableServers, key = { "${it.id}_${it.host.lowercase()}_${it.port}_${it.shareName}" }) { server ->
+                        Surface(
+                            onClick = {
+                                selectedServer = server
+                                currentPath = ""
+                                currentDirectUri = null
+                            },
+                            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                            colors = surfaceItemColors,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(Icons.Rounded.Storage, contentDescription = null, modifier = Modifier.size(20.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(server.name, style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        text = if (server.shareName.isNotBlank()) "//${server.host}/${server.shareName}" else "//${server.host}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = AvpColors.TextSecondary
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
-
-            if (srv == null) {
-                if (availableServers.isEmpty()) {
-                    Text(
-                        text = str(R.string.no_smb_servers_found),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = AvpColors.TextSecondary
-                    )
-                } else {
-                    LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.heightIn(max = 280.dp)
+        } else {
+            val canSelectCurrent = srv.shareName.isNotBlank() || currentPath.isNotBlank()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (currentPath.isNotBlank()) {
+                    Surface(
+                        onClick = {
+                            currentPath = currentPath.substringBeforeLast('/', "")
+                            currentDirectUri = null
+                        },
+                        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                        colors = surfaceItemColors
                     ) {
-                        items(availableServers, key = { "${it.id}_${it.host.lowercase()}_${it.port}_${it.shareName}" }) { server ->
-                            Surface(
-                                onClick = {
-                                    selectedServer = server
-                                    currentPath = ""
-                                    currentDirectUri = null
-                                },
-                                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                                colors = ClickableSurfaceDefaults.colors(
-                                    containerColor = AvpColors.Surface,
-                                    focusedContainerColor = AvpColors.Primary,
-                                    contentColor = AvpColors.TextPrimary,
-                                    focusedContentColor = Color.White
-                                ),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Text(str(R.string.action_up), style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+
+                if (canSelectCurrent) {
+                    Surface(
+                        onClick = { onSelect(srv, currentPath) },
+                        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                        colors = ClickableSurfaceDefaults.colors(
+                            containerColor = AvpColors.Primary,
+                            focusedContainerColor = AvpColors.PrimaryGlow,
+                            contentColor = Color.White,
+                            focusedContentColor = Color.White
+                        ),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(str(R.string.select_this_folder), style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                } else {
+                    Text(
+                        text = str(R.string.open_share_then_select),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AvpColors.TextSecondary,
+                        modifier = Modifier.align(Alignment.CenterVertically)
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 160.dp, max = 260.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                when {
+                    isLoading -> CircularProgressIndicator(color = AvpColors.Primary, strokeWidth = 3.dp)
+                    errorMsg != null -> Text(errorMsg!!, style = MaterialTheme.typography.bodyMedium, color = AvpColors.Danger)
+                    folders.isEmpty() -> Text(str(R.string.no_subfolders_here), style = MaterialTheme.typography.bodyMedium, color = AvpColors.TextSecondary)
+                    else -> {
+                        LazyColumn(
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            items(folders, key = { it.id }) { folder ->
+                                Surface(
+                                    onClick = {
+                                        currentPath = folder.path.trim('/')
+                                        currentDirectUri = folder.fullUri
+                                    },
+                                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                                    colors = surfaceItemColors,
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Icon(Icons.Rounded.Storage, contentDescription = null, modifier = Modifier.size(20.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(server.name, style = MaterialTheme.typography.titleSmall)
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Folder,
+                                            contentDescription = null,
+                                            tint = AvpColors.Primary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
                                         Text(
-                                            text = if (server.shareName.isNotBlank()) "//${server.host}/${server.shareName}" else "//${server.host}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = AvpColors.TextSecondary
+                                            text = folder.name,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
@@ -726,163 +790,25 @@ private fun BrowseSyncFolderDialog(
                         }
                     }
                 }
-            } else {
-                val canSelectCurrent = srv.shareName.isNotBlank() || currentPath.isNotBlank()
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    if (currentPath.isNotBlank()) {
-                        Surface(
-                            onClick = {
-                                val parent = currentPath.substringBeforeLast('/', "")
-                                currentPath = parent
-                                currentDirectUri = null
-                            },
-                            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                            colors = ClickableSurfaceDefaults.colors(
-                                containerColor = AvpColors.Surface,
-                                focusedContainerColor = AvpColors.Primary,
-                                contentColor = AvpColors.TextPrimary,
-                                focusedContentColor = Color.White
-                            )
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Text(str(R.string.action_up), style = MaterialTheme.typography.labelLarge)
-                            }
-                        }
-                    }
-
-                    if (canSelectCurrent) {
-                        Surface(
-                            onClick = { onSelect(srv, currentPath) },
-                            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                            colors = ClickableSurfaceDefaults.colors(
-                                containerColor = AvpColors.Primary,
-                                focusedContainerColor = AvpColors.PrimaryGlow,
-                                contentColor = Color.White,
-                                focusedContentColor = Color.White
-                            ),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(str(R.string.select_this_folder), style = MaterialTheme.typography.labelLarge)
-                            }
-                        }
-                    } else {
-                        Text(
-                            text = str(R.string.open_share_then_select),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = AvpColors.TextSecondary,
-                            modifier = Modifier.align(Alignment.CenterVertically)
-                        )
-                    }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 160.dp, max = 260.dp)
-                ) {
-                    when {
-                        isLoading -> {
-                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                CircularProgressIndicator(color = AvpColors.Primary, strokeWidth = 3.dp)
-                            }
-                        }
-                        errorMsg != null -> {
-                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text(errorMsg!!, style = MaterialTheme.typography.bodyMedium, color = AvpColors.Danger)
-                            }
-                        }
-                        folders.isEmpty() -> {
-                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = str(R.string.no_subfolders_here),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = AvpColors.TextSecondary
-                                )
-                            }
-                        }
-                        else -> {
-                            LazyColumn(
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.fillMaxSize()
-                            ) {
-                                items(folders, key = { it.id }) { folder ->
-                                    Surface(
-                                        onClick = {
-                                            currentPath = folder.path.trim('/')
-                                            currentDirectUri = folder.fullUri
-                                        },
-                                        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                                        colors = ClickableSurfaceDefaults.colors(
-                                            containerColor = AvpColors.Surface,
-                                            focusedContainerColor = AvpColors.Primary,
-                                            contentColor = AvpColors.TextPrimary,
-                                            focusedContentColor = Color.White
-                                        ),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Folder,
-                                                contentDescription = null,
-                                                tint = AvpColors.Primary,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                            Text(
-                                                text = folder.name,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
             }
+        }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End
-            ) {
-                Surface(
-                    onClick = onDismiss,
-                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                    colors = ClickableSurfaceDefaults.colors(
-                        containerColor = AvpColors.Surface,
-                        focusedContainerColor = AvpColors.Primary,
-                        contentColor = AvpColors.TextPrimary,
-                        focusedContentColor = Color.White
-                    )
-                ) {
-                    Text(str(R.string.action_cancel), modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
-                }
-            }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            AvpDialogButton(label = str(R.string.action_cancel), onClick = onDismiss)
         }
     }
 }
 
-@OptIn(ExperimentalTvMaterial3Api::class)
+private inline fun <reified T : Enum<T>> T.nextEntry(): T {
+    val all = enumValues<T>()
+    return all[(ordinal + 1) % all.size]
+}
+
+private fun <T> List<T>.nextAfter(current: T, fallbackIndex: Int = 0): T {
+    val idx = indexOf(current).let { if (it < 0) fallbackIndex else it }
+    return this[(idx + 1) % size]
+}
+
 @Composable
 private fun SetPasswordDialog(
     currentPassword: String,
@@ -891,72 +817,22 @@ private fun SetPasswordDialog(
 ) {
     var password by remember { mutableStateOf(currentPassword) }
 
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .width(440.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(AvpColors.SurfaceElevated)
-                .padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Text(
-                text = str(R.string.set_app_password),
-                style = MaterialTheme.typography.headlineMedium,
-                color = AvpColors.TextPrimary
-            )
-            Text(
-                text = str(R.string.set_app_password_sub),
-                style = MaterialTheme.typography.bodyMedium,
-                color = AvpColors.TextSecondary
-            )
-            OutlinedTextField(
-                value = password,
-                onValueChange = { password = it },
-                label = { Text(str(R.string.password)) },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = AvpColors.Primary,
-                    unfocusedBorderColor = AvpColors.Divider,
-                    focusedTextColor = AvpColors.TextPrimary,
-                    unfocusedTextColor = AvpColors.TextPrimary,
-                    focusedLabelColor = AvpColors.Primary,
-                    unfocusedLabelColor = AvpColors.TextSecondary,
-                    cursorColor = AvpColors.Primary
-                ),
-                modifier = Modifier.fillMaxWidth()
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End
-            ) {
-                Surface(
-                    onClick = onDismiss,
-                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                    colors = ClickableSurfaceDefaults.colors(
-                        containerColor = AvpColors.Surface,
-                        focusedContainerColor = AvpColors.Primary,
-                        contentColor = AvpColors.TextPrimary,
-                        focusedContentColor = Color.White
-                    )
-                ) {
-                    Text(str(R.string.action_cancel), modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
-                }
-                Spacer(Modifier.width(10.dp))
-                Surface(
-                    onClick = { onSave(password) },
-                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                    colors = ClickableSurfaceDefaults.colors(
-                        containerColor = AvpColors.Primary,
-                        focusedContainerColor = AvpColors.PrimaryGlow,
-                        contentColor = Color(0xFF061124),
-                        focusedContentColor = Color.White
-                    )
-                ) {
-                    Text(str(R.string.action_save), modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp))
-                }
-            }
+    AvpDialogContainer(width = 440.dp, verticalSpacing = 14.dp, onDismiss = onDismiss) {
+        Text(text = str(R.string.set_app_password), style = MaterialTheme.typography.headlineMedium, color = AvpColors.TextPrimary)
+        Text(text = str(R.string.set_app_password_sub), style = MaterialTheme.typography.bodyMedium, color = AvpColors.TextSecondary)
+        OutlinedTextField(
+            value = password,
+            onValueChange = { password = it },
+            label = { Text(str(R.string.password)) },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            colors = avpOutlinedTextFieldColors(),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            AvpDialogButton(label = str(R.string.action_cancel), onClick = onDismiss)
+            Spacer(Modifier.width(10.dp))
+            AvpDialogButton(label = str(R.string.action_save), primary = true, onClick = { onSave(password) })
         }
     }
 }
@@ -978,49 +854,40 @@ private fun LanguageDialog(
     onSelect: (String) -> Unit
 ) {
     val initialFocus = remember { FocusRequester() }
-    Dialog(onDismissRequest = onDismiss) {
+    AvpDialogContainer(
+        width = 440.dp,
+        verticalSpacing = 8.dp,
+        modifier = Modifier.verticalScroll(rememberScrollState()),
+        onDismiss = onDismiss
+    ) {
         LaunchedEffect(Unit) {
             kotlinx.coroutines.delay(50)
             runCatching { initialFocus.requestFocus() }
         }
-        Column(
-            modifier = Modifier
-                .width(440.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(AvpColors.SurfaceElevated)
-                .verticalScroll(rememberScrollState())
-                .padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = str(R.string.language),
-                style = MaterialTheme.typography.headlineMedium,
-                color = AvpColors.TextPrimary
-            )
-            Spacer(Modifier.height(4.dp))
-            AppLanguage.options.forEach { option ->
-                val selected = option.tag == currentTag
-                val label = option.nativeName.ifBlank { str(R.string.language_system_default) }
-                Surface(
-                    onClick = { onSelect(option.tag) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(if (selected) Modifier.focusRequester(initialFocus) else Modifier),
-                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                    colors = ClickableSurfaceDefaults.colors(
-                        containerColor = if (selected) AvpColors.Surface else Color.Transparent,
-                        focusedContainerColor = AvpColors.Primary,
-                        contentColor = AvpColors.TextPrimary,
-                        focusedContentColor = Color.White
-                    )
+        Text(text = str(R.string.language), style = MaterialTheme.typography.headlineMedium, color = AvpColors.TextPrimary)
+        Spacer(Modifier.height(4.dp))
+        AppLanguage.options.forEach { option ->
+            val selected = option.tag == currentTag
+            val label = option.nativeName.ifBlank { str(R.string.language_system_default) }
+            Surface(
+                onClick = { onSelect(option.tag) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (selected) Modifier.focusRequester(initialFocus) else Modifier),
+                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                colors = ClickableSurfaceDefaults.colors(
+                    containerColor = if (selected) AvpColors.Surface else Color.Transparent,
+                    focusedContainerColor = AvpColors.Primary,
+                    contentColor = AvpColors.TextPrimary,
+                    focusedContentColor = Color.White
+                )
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                        if (selected) Text("✓", style = MaterialTheme.typography.titleMedium)
-                    }
+                    Text(label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    if (selected) Text("✓", style = MaterialTheme.typography.titleMedium)
                 }
             }
         }
