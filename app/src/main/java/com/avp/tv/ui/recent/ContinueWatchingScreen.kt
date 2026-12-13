@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
@@ -68,6 +70,20 @@ fun ContinueWatchingScreen(
 ) {
     var contextEntry by remember { mutableStateOf<WatchHistoryEntity?>(null) }
     var pendingDeleteEntry by remember { mutableStateOf<WatchHistoryEntity?>(null) }
+    val removeFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
+    var pendingFocusAfterRemove by remember { mutableStateOf<Pair<String, String>?>(null) }
+
+    LaunchedEffect(history, pendingFocusAfterRemove) {
+        val activeUris = history.mapTo(HashSet(history.size)) { it.uri }
+        removeFocusRequesters.keys.retainAll(activeUris)
+        val (deletedUri, nextUri) = pendingFocusAfterRemove ?: return@LaunchedEffect
+        if (deletedUri !in activeUris) {
+            if (nextUri in activeUris) {
+                removeFocusRequesters[nextUri]?.let { runCatching { it.requestFocus() } }
+            }
+            pendingFocusAfterRemove = null
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -117,7 +133,10 @@ fun ContinueWatchingScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 contentPadding = PaddingValues(bottom = 36.dp)
             ) {
-                items(history, key = { it.uri }) { entry ->
+                itemsIndexed(history, key = { _, it -> it.uri }) { index, entry ->
+                    val removeFocusRequester = remember(entry.uri) {
+                        removeFocusRequesters.getOrPut(entry.uri) { FocusRequester() }
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -189,7 +208,14 @@ fun ContinueWatchingScreen(
                         }
 
                         Surface(
-                            onClick = { onRemoveItem(entry) },
+                            onClick = {
+                                val nextTarget = history.getOrNull(index + 1) ?: history.getOrNull(index - 1)
+                                if (nextTarget != null) {
+                                    pendingFocusAfterRemove = entry.uri to nextTarget.uri
+                                    removeFocusRequesters[nextTarget.uri]?.let { runCatching { it.requestFocus() } }
+                                }
+                                onRemoveItem(entry)
+                            },
                             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
                             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
                             colors = ClickableSurfaceDefaults.colors(
@@ -201,7 +227,9 @@ fun ContinueWatchingScreen(
                             border = ClickableSurfaceDefaults.border(
                                 focusedBorder = Border(BorderStroke(2.dp, Color.White.copy(alpha = 0.7f)))
                             ),
-                            modifier = Modifier.size(width = 48.dp, height = 68.dp)
+                            modifier = Modifier
+                                .size(width = 48.dp, height = 68.dp)
+                                .focusRequester(removeFocusRequester)
                         ) {
                             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Icon(
