@@ -423,4 +423,7 @@
     <string name="delete_only_smb">Ștergerea este posibilă doar pe partajări de rețea SMB</string>
     <string name="connected_via_libvlc">Conectat prin LibVLC la %1$s</string>
     <string name="badge_folder">DOSAR</string>
+    <string name="auto_lower_bitrate">Reducere automată calitate la buffering</string>
+    <string name="auto_lower_bitrate_sub">Scade automat rata de biți a fluxului când apare buffering constant</string>
+    <string name="bitrate_lowered_to">Calitate redusă la %1$s</string>
 </resources>

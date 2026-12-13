@@ -36,6 +36,7 @@ data class AppSettings(
     val hwDecodingMode: HwDecodingMode = HwDecodingMode.AUTO,
     val networkCacheMs: Int = 1500,
     val iptvBufferMs: Int = 2500,
+    val autoLowerBitrate: Boolean = true,
     val audioPassthrough: Boolean = false,
     val skipIntervalSeconds: Int = 10,
     val resumeMode: ResumeMode = ResumeMode.AUTO,
@@ -87,6 +88,7 @@ class SettingsRepository(private val context: Context) {
         val HW_DECODING = stringPreferencesKey("hw_decoding")
         val NETWORK_CACHE_MS = intPreferencesKey("network_cache_ms")
         val IPTV_BUFFER_MS = intPreferencesKey("iptv_buffer_ms")
+        val AUTO_LOWER_BITRATE = booleanPreferencesKey("auto_lower_bitrate")
         val AUDIO_PASSTHROUGH = booleanPreferencesKey("audio_passthrough")
         val SKIP_INTERVAL = intPreferencesKey("skip_interval")
         val RESUME_MODE = stringPreferencesKey("resume_mode")
@@ -130,6 +132,7 @@ class SettingsRepository(private val context: Context) {
             hwDecodingMode = HwDecodingMode.fromName(prefs[Keys.HW_DECODING] ?: HwDecodingMode.AUTO.name),
             networkCacheMs = prefs[Keys.NETWORK_CACHE_MS] ?: 1500,
             iptvBufferMs = prefs[Keys.IPTV_BUFFER_MS] ?: 2500,
+            autoLowerBitrate = prefs[Keys.AUTO_LOWER_BITRATE] ?: true,
             audioPassthrough = prefs[Keys.AUDIO_PASSTHROUGH] ?: false,
             skipIntervalSeconds = prefs[Keys.SKIP_INTERVAL] ?: 10,
             resumeMode = ResumeMode.fromName(prefs[Keys.RESUME_MODE] ?: ResumeMode.AUTO.name),
@@ -171,6 +174,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setNetworkCacheMs(ms: Int) {
         context.avpDataStore.edit { it[Keys.NETWORK_CACHE_MS] = ms.coerceIn(300, 10000) }
+    }
+
+    suspend fun setAutoLowerBitrate(enabled: Boolean) {
+        context.avpDataStore.edit { it[Keys.AUTO_LOWER_BITRATE] = enabled }
     }
 
     suspend fun setIptvBufferMs(ms: Int) {

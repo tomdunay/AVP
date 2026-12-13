@@ -423,4 +423,7 @@
     <string name="delete_only_smb">目前仅支持在 SMB 网络共享上删除</string>
     <string name="connected_via_libvlc">已通过 LibVLC 连接到 %1$s</string>
     <string name="badge_folder">文件夹</string>
+    <string name="auto_lower_bitrate">缓冲时自动降低画质</string>
+    <string name="auto_lower_bitrate_sub">持续缓冲时自动切换到更低码率的清晰度</string>
+    <string name="bitrate_lowered_to">画质已降至 %1$s</string>
 </resources>

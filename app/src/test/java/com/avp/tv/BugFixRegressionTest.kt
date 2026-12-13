@@ -157,4 +157,24 @@ class BugFixRegressionTest {
         val p3 = p2.copy(favorites = listOf(favB.copy(alias = "Films")))
         assertTrue(MultiTvSyncManager.hasMeaningfulDiff(p1, p3))
     }
+
+    @Test
+    fun adaptiveQualityTier_stepsDownStrictlyBelowCurrentHeight() {
+        assertEquals(
+            com.avp.tv.player.AdaptiveQualityTier.CAP_720P,
+            com.avp.tv.player.AdaptiveQualityTier.AUTO.nextLowerForHeight(1080)
+        )
+        assertEquals(
+            com.avp.tv.player.AdaptiveQualityTier.CAP_480P,
+            com.avp.tv.player.AdaptiveQualityTier.AUTO.nextLowerForHeight(720)
+        )
+        assertEquals(
+            com.avp.tv.player.AdaptiveQualityTier.CAP_360P,
+            com.avp.tv.player.AdaptiveQualityTier.CAP_480P.nextLowerForHeight(480)
+        )
+        assertEquals(
+            null,
+            com.avp.tv.player.AdaptiveQualityTier.AUTO.nextLowerForHeight(360)
+        )
+    }
 }

@@ -487,4 +487,9 @@
 
     <!-- NetworkModels.kt -->
     <string name="badge_folder">FOLDER</string>
+
+    <!-- Auto Lower Bitrate -->
+    <string name="auto_lower_bitrate">Auto Lower Quality on Buffering</string>
+    <string name="auto_lower_bitrate_sub">Automatically step down stream bitrate when constant buffering occurs</string>
+    <string name="bitrate_lowered_to">Lowered quality to %1$s</string>
 </resources>

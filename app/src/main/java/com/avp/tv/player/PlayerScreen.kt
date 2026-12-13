@@ -256,12 +256,13 @@ fun PlayerScreen(
         }
     }
 
-    // Apply enhancement changes live to the active controller without recreating it
+    // Apply enhancement & ABR setting changes live to the active controller without recreating it
     LaunchedEffect(
         settings.sharpeningLevel,
         settings.debandingEnabled,
         settings.colorPreset,
-        settings.deinterlaceMode
+        settings.deinterlaceMode,
+        settings.autoLowerBitrate
     ) {
         controller.updateEnhancements(settings)
     }
@@ -1361,8 +1362,16 @@ fun PlayerScreen(
                         }
                     }
 
+                    val rateText = remember(uiState.playbackRate) {
+                        String.format(Locale.US, "%.2gx", uiState.playbackRate)
+                    }
+                    val statusText = buildString {
+                        append(uiState.scaleMode.label)
+                        uiState.activeBitrateCapLabel?.let { append("  •  ").append(it) }
+                        append("  •  ").append(rateText)
+                    }
                     Text(
-                        text = "${uiState.scaleMode.label}  •  ${String.format(Locale.US, "%.2gx", uiState.playbackRate)}",
+                        text = statusText,
                         style = MaterialTheme.typography.labelLarge,
                         color = AvpColors.Secondary
                     )

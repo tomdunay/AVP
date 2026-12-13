@@ -423,4 +423,7 @@
     <string name="delete_only_smb">Удаление сейчас поддерживается только для сетевых папок SMB</string>
     <string name="connected_via_libvlc">Подключено через LibVLC к %1$s</string>
     <string name="badge_folder">ПАПКА</string>
+    <string name="auto_lower_bitrate">Автоснижение качества при буферизации</string>
+    <string name="auto_lower_bitrate_sub">Автоматически снижать битрейт потока при постоянной буферизации</string>
+    <string name="bitrate_lowered_to">Качество снижено до %1$s</string>
 </resources>

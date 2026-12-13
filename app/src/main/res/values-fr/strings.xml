@@ -423,4 +423,7 @@
     <string name="delete_only_smb">La suppression n\'est possible que sur les partages réseau SMB</string>
     <string name="connected_via_libvlc">Connecté via LibVLC à %1$s</string>
     <string name="badge_folder">DOSSIER</string>
+    <string name="auto_lower_bitrate">Réduire la qualité si mise en mémoire tampon</string>
+    <string name="auto_lower_bitrate_sub">Réduire automatiquement le débit du flux en cas de mises en mémoire tampon répétées</string>
+    <string name="bitrate_lowered_to">Qualité réduite à %1$s</string>
 </resources>

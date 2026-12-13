@@ -423,4 +423,7 @@
     <string name="delete_only_smb">Törlés jelenleg csak SMB hálózati megosztásokon lehetséges</string>
     <string name="connected_via_libvlc">Csatlakozva LibVLC-n keresztül ehhez: %1$s</string>
     <string name="badge_folder">MAPPA</string>
+    <string name="auto_lower_bitrate">Minőség csökkentése puffereléskor</string>
+    <string name="auto_lower_bitrate_sub">A bitráta automatikus csökkentése folyamatos pufferelés esetén</string>
+    <string name="bitrate_lowered_to">Minőség csökkentve: %1$s</string>
 </resources>

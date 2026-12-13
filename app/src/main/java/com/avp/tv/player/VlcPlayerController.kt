@@ -174,6 +174,20 @@ object IptvAspectCache {
     }
 }
 
+enum class AdaptiveQualityTier(val maxHeight: Int, val maxBwKbps: Int, val label: String) {
+    AUTO(0, 0, ""),
+    CAP_720P(720, 2500, "720p"),
+    CAP_480P(480, 1200, "480p"),
+    CAP_360P(360, 600, "360p");
+
+    fun nextLowerForHeight(currentHeight: Int): AdaptiveQualityTier? {
+        val candidates = listOf(CAP_720P, CAP_480P, CAP_360P)
+        return candidates.firstOrNull { tier ->
+            tier.ordinal > this.ordinal && (currentHeight <= 0 || tier.maxHeight < currentHeight)
+        }
+    }
+}
+
 @Immutable
 data class PlayerUiState(
     val activeMediaUri: String? = null,
@@ -185,6 +199,7 @@ data class PlayerUiState(
     val playbackRate: Float = 1.0f,
     val scaleMode: AspectScaleMode = AspectScaleMode.AUTO,
     val autoDetectedScaleLabel: String? = null,
+    val activeBitrateCapLabel: String? = null,
     val audioTracks: List<TrackOption> = emptyList(),
     val selectedAudioTrackId: Int = -1,
     val audioDelayMs: Long = 0L,
@@ -285,6 +300,15 @@ class VlcPlayerController(
     private var reconnectAttempts: Int = 0
     private var reconnectRunnable: Runnable? = null
     private var trackRefreshRunnable: Runnable? = null
+    // Adaptive bitrate step-down guardian for streams suffering constant buffering
+    private var currentBitrateTier: AdaptiveQualityTier = AdaptiveQualityTier.AUTO
+    @Volatile private var lastKnownVideoHeight: Int = 0
+    @Volatile private var heightBeforeStepDown: Int = 0
+    @Volatile private var bitrateStepDownExhausted: Boolean = false
+    private var hasPlayedSinceOpen: Boolean = false
+    private var lastPlayingAtMs: Long = 0L
+    private val bufferingStallTimestamps = ArrayDeque<Long>()
+    private var sustainedStallRunnable: Runnable? = null
     @Volatile
     private var released = false
     /** Live stream stopped because AVP went to the background; restarted at the live edge on return. */
@@ -341,26 +365,40 @@ class VlcPlayerController(
         }
     }
 
+    // Android 7.x (API < 26, e.g. Fire OS 6 AFTMM): SurfaceFlinger rejects LibVLC's mediacodec-dr
+    // frame timestamps ("Timestamp ... seems implausible") and displays video early while
+    // DolbyAudioStreamOut buffers audio ~160ms; disabling mediacodec-dr keeps full HW decoding
+    // while letting LibVLC pace video frames to the audio clock.
+    private val isLegacyAndroid7: Boolean =
+        android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O
+
     init {
-        val liveDelayMs = initialSettings.iptvBufferMs.coerceAtLeast(5000)
+        val liveCacheMs = if (isLegacyAndroid7) initialSettings.iptvBufferMs.coerceAtLeast(3000) else initialSettings.iptvBufferMs
+        val netCacheMs = if (isLegacyAndroid7) initialSettings.networkCacheMs.coerceAtLeast(2000) else initialSettings.networkCacheMs
+        // Stay at least 12s (~2 standard 6s HLS segments) behind the live edge so segment
+        // boundaries never starve PCR or force MediaCodec flushes.
+        val liveDelayMs = liveCacheMs.coerceAtLeast(12000)
         val options = arrayListOf(
-            "--network-caching=${initialSettings.networkCacheMs}",
+            "--network-caching=$netCacheMs",
             "--file-caching=500",
-            "--live-caching=${initialSettings.iptvBufferMs}",
+            "--live-caching=$liveCacheMs",
             "--adaptive-livedelay=$liveDelayMs",
             "--adaptive-maxbuffer=30000",
             "--adaptive-lowlatency=0",
+            "--adaptive-logic=rate",
             "--ipv4-timeout=5000",
             // Plain HTTP / MPEG-TS IPTV: resume the connection inside LibVLC on a dropped socket
             "--http-reconnect",
             "--no-stats",
-            "--audio-time-stretch"
+            if (isLegacyAndroid7) "--no-audio-time-stretch" else "--audio-time-stretch"
         )
         if (initialSettings.audioPassthrough) {
             options.add("--spdif")
         }
         if (initialSettings.hwDecodingMode == HwDecodingMode.DISABLED) {
             options.add("--no-mediacodec")
+            options.add("--no-mediacodec-dr")
+        } else if (isLegacyAndroid7) {
             options.add("--no-mediacodec-dr")
         }
 
@@ -402,6 +440,7 @@ class VlcPlayerController(
                 val pct = event.buffering
                 val newBuffering = pct < 99.5f
                 val roundedPct = pct.toInt().coerceIn(0, 100).toFloat()
+                val wasBuffering = _uiState.value.isBuffering
                 _uiState.update { cur ->
                     if (cur.isBuffering == newBuffering && (!newBuffering || cur.bufferingPercent == roundedPct)) {
                         cur
@@ -409,11 +448,19 @@ class VlcPlayerController(
                         cur.copy(isBuffering = newBuffering, bufferingPercent = roundedPct)
                     }
                 }
+                if (newBuffering && !wasBuffering) {
+                    onBufferingStallStarted()
+                } else if (!newBuffering) {
+                    cancelSustainedStallTimer()
+                }
             }
 
             MediaPlayer.Event.Playing -> {
                 reconnectAttempts = 0
                 cancelPendingReconnect()
+                cancelSustainedStallTimer()
+                hasPlayedSinceOpen = true
+                lastPlayingAtMs = android.os.SystemClock.elapsedRealtime()
                 val gen = playGeneration.get()
                 _uiState.update {
                     it.copy(
@@ -631,6 +678,70 @@ class VlcPlayerController(
         mainHandler.postDelayed(r, 70L)
     }
 
+    private fun cancelSustainedStallTimer() {
+        sustainedStallRunnable?.let { mainHandler.removeCallbacks(it) }
+        sustainedStallRunnable = null
+    }
+
+    private fun resetBitrateGuardian() {
+        cancelSustainedStallTimer()
+        currentBitrateTier = AdaptiveQualityTier.AUTO
+        lastKnownVideoHeight = 0
+        heightBeforeStepDown = 0
+        bitrateStepDownExhausted = false
+        hasPlayedSinceOpen = false
+        bufferingStallTimestamps.clear()
+    }
+
+    private fun canStepDownBitrate(): Boolean {
+        if (released || stoppedForBackground) return false
+        if (!currentSettings.autoLowerBitrate || !isCurrentStreamLive) return false
+        if (bitrateStepDownExhausted || _uiState.value.activeCastDeviceName != null) return false
+        return currentBitrateTier.nextLowerForHeight(lastKnownVideoHeight) != null
+    }
+
+    private fun onBufferingStallStarted() {
+        if (!hasPlayedSinceOpen || !canStepDownBitrate()) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        // Ignore immediate micro-blips right after Playing fires
+        if (now - lastPlayingAtMs < 500L) return
+        bufferingStallTimestamps.addLast(now)
+        while (bufferingStallTimestamps.isNotEmpty() && now - bufferingStallTimestamps.first() > 18_000L) {
+            bufferingStallTimestamps.removeFirst()
+        }
+        if (bufferingStallTimestamps.size >= 2) {
+            tryStepDownBitrate()
+            return
+        }
+        // Also step down immediately if a single stall lasts longer than 4.5s
+        cancelSustainedStallTimer()
+        val expectedGen = playGeneration.get()
+        val r = Runnable {
+            sustainedStallRunnable = null
+            if (!released && playGeneration.get() == expectedGen && _uiState.value.isBuffering) {
+                tryStepDownBitrate()
+            }
+        }
+        sustainedStallRunnable = r
+        mainHandler.postDelayed(r, 4_500L)
+    }
+
+    private fun tryStepDownBitrate() {
+        val uri = lastUriString ?: return
+        if (!canStepDownBitrate()) return
+        val nextTier = currentBitrateTier.nextLowerForHeight(lastKnownVideoHeight) ?: run {
+            bitrateStepDownExhausted = true
+            return
+        }
+        cancelSustainedStallTimer()
+        heightBeforeStepDown = lastKnownVideoHeight
+        currentBitrateTier = nextTier
+        hasPlayedSinceOpen = false
+        bufferingStallTimestamps.clear()
+        val resumePos = if (isEffectivelyLive()) 0L else currentPositionMs()
+        playMedia(uri, lastSubtitles, resumePos, isRetry = true)
+    }
+
     private fun cancelPendingReconnect() {
         reconnectRunnable?.let { mainHandler.removeCallbacks(it) }
         reconnectRunnable = null
@@ -669,8 +780,12 @@ class VlcPlayerController(
         // Cancel any in-flight reconnect for a previous channel before retiring/queuing so a
         // stale timer can't overwrite pendingPlayRequest before the new surface attaches.
         cancelPendingReconnect()
+        cancelSustainedStallTimer()
         if (!isRetry) {
             reconnectAttempts = 0
+        }
+        if (!isRetry || uriString != lastUriString) {
+            resetBitrateGuardian()
         }
         // Reset UI state immediately (even before an early return on !attached) so Stage 1 auto
         // aspect detection never observes the previous channel's DAR or isPlaying=true.
@@ -688,6 +803,7 @@ class VlcPlayerController(
                 videoFps = 0f,
                 videoAspectRatio = 0f,
                 audioDelayMs = 0L,
+                activeBitrateCapLabel = currentBitrateTier.label.ifEmpty { null },
                 errorMessage = null,
                 errorUri = null,
                 hasEnded = false
@@ -745,8 +861,10 @@ class VlcPlayerController(
                 media.addOption(":gamma=${s.colorPreset.gamma}")
             }
 
-            if (filters.isNotEmpty()) {
-                media.addOption(":video-filter=${filters.joinToString(":")}")
+            if (filters.isNotEmpty() || isLegacyAndroid7) {
+                if (filters.isNotEmpty()) {
+                    media.addOption(":video-filter=${filters.joinToString(":")}")
+                }
                 media.addOption(":no-mediacodec-dr")
                 media.setHWDecoderEnabled(s.hwDecodingMode != HwDecodingMode.DISABLED, false)
             } else {
@@ -766,13 +884,26 @@ class VlcPlayerController(
             }
 
             if (live) {
-                val liveDelayMs = s.iptvBufferMs.coerceAtLeast(5000)
-                media.addOption(":network-caching=${s.iptvBufferMs}")
+                val liveCacheMs = if (isLegacyAndroid7) s.iptvBufferMs.coerceAtLeast(3000) else s.iptvBufferMs
+                val liveDelayMs = liveCacheMs.coerceAtLeast(12000)
+                val tier = currentBitrateTier
+                media.addOption(":network-caching=$liveCacheMs")
+                media.addOption(":live-caching=$liveCacheMs")
                 media.addOption(":adaptive-livedelay=$liveDelayMs")
                 media.addOption(":adaptive-maxbuffer=30000")
                 media.addOption(":adaptive-lowlatency=0")
+                if (tier == AdaptiveQualityTier.CAP_360P) {
+                    media.addOption(":adaptive-logic=lowest")
+                } else {
+                    media.addOption(":adaptive-logic=rate")
+                }
+                if (tier != AdaptiveQualityTier.AUTO) {
+                    media.addOption(":adaptive-maxheight=${tier.maxHeight}")
+                    media.addOption(":adaptive-bw=${tier.maxBwKbps}")
+                }
             } else {
-                media.addOption(":network-caching=${s.networkCacheMs}")
+                val netCacheMs = if (isLegacyAndroid7) s.networkCacheMs.coerceAtLeast(2000) else s.networkCacheMs
+                media.addOption(":network-caching=$netCacheMs")
             }
 
             sidecarSubtitles.forEachIndexed { idx, sub ->
@@ -845,6 +976,7 @@ class VlcPlayerController(
             backgroundWasPlaying = state.isPlaying || state.isBuffering || state.isReconnecting
             stoppedForBackground = !state.hasEnded && state.errorMessage == null
             cancelPendingReconnect()
+            cancelSustainedStallTimer()
             _uiState.update { it.copy(isPlaying = false, isBuffering = false, isReconnecting = false) }
             if (attached) detachedForBackground = true
             // Retire the player rather than stop() it: stopping closes the stream under the player
@@ -1128,6 +1260,15 @@ class VlcPlayerController(
                     fps = vt.frameRateNum.toFloat() / vt.frameRateDen.toFloat()
                 }
                 if (vt.width > 0 && vt.height > 0) {
+                    lastKnownVideoHeight = vt.height
+                    // If stepping down did not lower the stream height, no lower variant exists —
+                    // mark exhausted so we never loop reloads on a single-bitrate stream.
+                    if (heightBeforeStepDown > 0 && vt.height >= heightBeforeStepDown) {
+                        bitrateStepDownExhausted = true
+                        heightBeforeStepDown = 0
+                    } else if (heightBeforeStepDown > 0 && vt.height < heightBeforeStepDown) {
+                        heightBeforeStepDown = 0
+                    }
                     val sar = if (vt.sarNum > 0 && vt.sarDen > 0) {
                         vt.sarNum.toFloat() / vt.sarDen.toFloat()
                     } else 1f
@@ -1353,6 +1494,7 @@ class VlcPlayerController(
         com.avp.tv.CrashLog.notePlaying(null)
         playGeneration.incrementAndGet()
         cancelPendingReconnect()
+        cancelSustainedStallTimer()
         trackRefreshRunnable?.let { mainHandler.removeCallbacks(it) }
         trackRefreshRunnable = null
         reattachRunnable?.let { mainHandler.removeCallbacks(it) }

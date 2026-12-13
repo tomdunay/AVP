@@ -455,6 +455,7 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                                             onSetHwDecoding = viewModel::setHwDecodingMode,
                                             onSetNetworkCache = viewModel::setNetworkCacheMs,
                                             onSetIptvBuffer = viewModel::setIptvBufferMs,
+                                            onSetAutoLowerBitrate = viewModel::setAutoLowerBitrate,
                                             onSetAudioPassthrough = viewModel::setAudioPassthrough,
                                             onSetSkipInterval = viewModel::setSkipIntervalSeconds,
                                             onSetResumeMode = viewModel::setResumeMode,

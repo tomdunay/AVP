@@ -423,4 +423,7 @@
     <string name="delete_only_smb">Hiện chỉ hỗ trợ xóa trên thư mục chia sẻ SMB</string>
     <string name="connected_via_libvlc">Đã kết nối qua LibVLC tới %1$s</string>
     <string name="badge_folder">THƯ MỤC</string>
+    <string name="auto_lower_bitrate">Tự động giảm chất lượng khi đệm</string>
+    <string name="auto_lower_bitrate_sub">Tự động hạ tốc độ bit của luồng khi bị đệm liên tục</string>
+    <string name="bitrate_lowered_to">Đã giảm chất lượng xuống %1$s</string>
 </resources>

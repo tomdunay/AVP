@@ -89,6 +89,7 @@ fun SettingsScreen(
     onSetHwDecoding: (HwDecodingMode) -> Unit,
     onSetNetworkCache: (Int) -> Unit,
     onSetIptvBuffer: (Int) -> Unit,
+    onSetAutoLowerBitrate: (Boolean) -> Unit,
     onSetAudioPassthrough: (Boolean) -> Unit,
     onSetSkipInterval: (Int) -> Unit,
     onSetResumeMode: (ResumeMode) -> Unit,
@@ -244,6 +245,15 @@ fun SettingsScreen(
                     val curIdx = IPTV_BUFFER_OPTIONS.indexOf(settings.iptvBufferMs).let { if (it < 0) 2 else it }
                     onSetIptvBuffer(IPTV_BUFFER_OPTIONS[(curIdx + 1) % IPTV_BUFFER_OPTIONS.size])
                 }
+            )
+        }
+
+        item {
+            SettingToggleRow(
+                title = str(R.string.auto_lower_bitrate),
+                subtitle = str(R.string.auto_lower_bitrate_sub),
+                checked = settings.autoLowerBitrate,
+                onClick = { onSetAutoLowerBitrate(!settings.autoLowerBitrate) }
             )
         }
 
