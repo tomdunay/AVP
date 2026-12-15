@@ -438,6 +438,7 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                                             onHideOfflineChannels = viewModel::hideOfflineChannelsInActiveCountry,
                                             onSelectCategory = viewModel::selectIptvCategory,
                                             onUpdateSearch = viewModel::updateIptvSearch,
+                                            loadSearchSource = viewModel::loadSearchSource,
                                             onRefresh = { viewModel.loadIptv(forceRefresh = true) },
                                             onAddCustomM3uUrl = viewModel::addCustomIptvUrl
                                         )

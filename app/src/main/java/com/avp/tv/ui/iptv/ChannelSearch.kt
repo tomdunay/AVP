@@ -4,16 +4,20 @@ import com.avp.tv.data.iptv.*
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
-class ChannelSearch(groups: List<IptvCountryGroup>) {
+class ChannelSearch private constructor(private val entries: List<Entry>, val missing: Int) {
     private class Entry(val channel: IptvChannel, val country: String) {
         val name = channel.name.lowercase()
         val category = channel.category.lowercase()
     }
 
-    private val entries = groups.flatMap { group ->
+    constructor(groups: List<IptvCountryGroup>) : this(groups.flatMap { group ->
         val country = IptvSource.displayName(group.country).lowercase()
         group.channels.map { Entry(it, country) }
-    }
+    }, 0)
+
+    fun extend(groups: List<IptvCountryGroup>): ChannelSearch =
+        if (groups.isEmpty()) ChannelSearch(entries, missing + 1)
+        else ChannelSearch(entries + ChannelSearch(groups).entries, missing)
 
     suspend fun find(query: String, hidden: Set<String>, favorites: Set<String>): List<IptvChannel> {
         val term = query.trim().lowercase()
@@ -32,6 +36,23 @@ class ChannelSearch(groups: List<IptvCountryGroup>) {
             }
             buckets[if (channel.streamUrl in favorites) rank else rank + 1].add(channel)
         }
-        return buckets.flatten()
+        return buckets.asSequence().flatten().distinctBy { it.streamUrl }.toList()
+    }
+}
+
+// Keep provider downloads independent of each keystroke. Each repository load already
+// fetches up to six playlists concurrently, so process one provider at a time.
+internal fun searchCatalog(
+    current: IptvSource,
+    groups: List<IptvCountryGroup>,
+    load: suspend (IptvSource) -> Result<List<IptvCountryGroup>>
+) = kotlinx.coroutines.flow.flow {
+    var index = ChannelSearch(groups)
+    emit(index)
+    for (source in IptvSource.entries.sortedBy { it.playlists.size }) {
+        if (source == current && groups.isNotEmpty()) continue
+        currentCoroutineContext().ensureActive()
+        index = index.extend(load(source).getOrNull().orEmpty())
+        emit(index)
     }
 }

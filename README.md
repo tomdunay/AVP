@@ -19,13 +19,12 @@ The debug APK is under `app/build/outputs/apk/debug`. Reports are under `app/bui
 ## Using the changes
 
 - Choose Home on the rail. To open it by default, enable the custom startup screen in Settings and cycle to Home. Existing installations still start in Network unless configured otherwise.
-- Search on Home matches recent titles, saved locations, favorite names and channels from the loaded IPTV source. Channel search starts at two characters. Home does not crawl disconnected servers.
+- Search from any IPTV screen to find channels across countries, custom M3U playlists and every provider. Results appear as sources load. Clear the field to return to the current list.
 - In a network folder, use the movie icon for season progress, the next unwatched episode and files ordered by modification date. Hold OK on a file or folder to import or remove local cover art. The browser remembers layout and sort overrides for up to 256 folders.
-- The IPTV calendar icon opens the guide. Import a plain XMLTV file of up to 64 MiB using the Android document picker. The playlist needs matching tvg-id values and each programme needs start and stop times. AVP displays up to three shows per matching channel within the next 24 hours, with a 30,000-program memory limit. Select a row to tune in. Import a replacement file as schedules change.
 - In the player, open Playback details for resolution, frame rate, the configured decoding mode, audio track and timing, subtitle delay and a sleep timer. The timer exits playback. It does not turn the TV off. Track IDs and timing preferences are remembered locally for up to 512 media items. Providers can change track IDs.
 - Use the arrows next to favorites to change their order. Multi-TV sync carries the new order.
 - Settings export covers layout, resume behavior, play-next, seeking and buffering. Import asks before replacing those preferences. Server credentials, lock settings, source URLs, sync configuration, watch history and device-specific decoder choices are excluded.
-- On phones with narrow screens the navigation rail opens from the menu button. IPTV guide and settings file selection require a system document picker.
+- On phones with narrow screens the navigation rail opens from the menu button. Settings file selection requires a system document picker.
 
 ## Sync compatibility
 

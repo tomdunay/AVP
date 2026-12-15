@@ -564,6 +564,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
         }
     }
 
+    suspend fun loadSearchSource(source: IptvSource) =
+        if (source == IptvSource.COUNTRIES) iptvRepo.loadCountryGroups(customUrls = latestSettings.customIptvUrls)
+        else iptvRepo.loadSourceGroups(source)
+
     fun updateIptvSearch(query: String) {
         _iptvState.update { it.copy(searchQuery = query) }
     }
@@ -571,7 +575,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
     fun playIptvChannel(channel: IptvChannel, siblingChannels: List<IptvChannel>, clickedIndex: Int) {
         stopLanDiscovery()
         cancelStreamCheck()
-        if (_iptvState.value.selectedCountry == channel.country) {
+        if (_iptvState.value.searchQuery.isBlank() && _iptvState.value.selectedCountry == channel.country) {
             rememberIptvChannelIndex(channel.country, clickedIndex)
         }
         val playlist = siblingChannels.ifEmpty { listOf(channel) }.map { ch ->

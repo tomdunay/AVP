@@ -288,11 +288,12 @@
     <string name="cd_search">Tìm kiếm</string>
     <string name="add_m3u">Thêm M3U</string>
     <string name="filter_channels_in">Lọc kênh của %1$s…</string>
-    <string name="search_countries_channels">Tìm quốc gia hoặc kênh…</string>
+    <string name="search_countries_channels">Tìm trong tất cả các kênh IPTV…</string>
+    <string name="sources_unavailable">Nguồn IPTV không khả dụng: %1$d</string>
     <string name="loading_iptv_directory">Đang tải danh bạ IPTV miễn phí toàn cầu…</string>
     <string name="could_not_load_iptv">Không thể tải danh bạ IPTV</string>
     <string name="no_channels_countries_match">Không có kênh hay quốc gia nào khớp «%1$s»</string>
-    <string name="matching_channels_all">%1$s kênh khớp trên tất cả quốc gia</string>
+    <string name="matching_channels_all">%1$s kênh phù hợp</string>
     <string name="badge_offline">NGOẠI TUYẾN</string>
     <string name="badge_live">TRỰC TIẾP</string>
     <string name="no_countries_match">Không có quốc gia nào khớp «%1$s»</string>
@@ -432,8 +433,6 @@
     <string name="interface_scale">Tỷ lệ giao diện</string>
     <string name="contrast_mode">Độ tương phản cao</string>
     <string name="cached_offline">Tệp trong bộ nhớ đệm</string>
-    <string name="tv_guide">Lịch phát sóng</string>
-    <string name="guide_hint">Nhập XMLTV khớp tvg-id cho 24 giờ tới (tối đa 64 MB).</string>
     <string name="library">Thư viện thư mục</string>
     <string name="next_unwatched">Phát tập chưa xem</string>
     <string name="recent_added">Mới sửa đổi</string>

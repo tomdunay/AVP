@@ -288,11 +288,12 @@
     <string name="cd_search">Keresés</string>
     <string name="add_m3u">M3U hozzáadása</string>
     <string name="filter_channels_in">Csatornák szűrése itt: %1$s…</string>
-    <string name="search_countries_channels">Országok vagy csatornák keresése…</string>
+    <string name="search_countries_channels">Keresés az összes IPTV-csatornán…</string>
+    <string name="sources_unavailable">Nem elérhető IPTV-források: %1$d</string>
     <string name="loading_iptv_directory">A világméretű ingyenes IPTV-lista betöltése…</string>
     <string name="could_not_load_iptv">Nem sikerült betölteni az IPTV-listát</string>
     <string name="no_channels_countries_match">Nincs ennek megfelelő csatorna vagy ország: „%1$s”</string>
-    <string name="matching_channels_all">%1$s találat az összes országban</string>
+    <string name="matching_channels_all">%1$s találat</string>
     <string name="badge_offline">OFFLINE</string>
     <string name="badge_live">ÉLŐ</string>
     <string name="no_countries_match">Nincs ennek megfelelő ország: „%1$s”</string>
@@ -432,8 +433,6 @@
     <string name="interface_scale">Felület mérete</string>
     <string name="contrast_mode">Nagy kontraszt</string>
     <string name="cached_offline">Gyorsítótárazott fájlok</string>
-    <string name="tv_guide">Műsorújság</string>
-    <string name="guide_hint">XMLTV importálása egyező tvg-id értékekkel a következő 24 órára (max. 64 MB).</string>
     <string name="library">Mappatár</string>
     <string name="next_unwatched">Következő nem látott</string>
     <string name="recent_added">Nemrég módosítva</string>

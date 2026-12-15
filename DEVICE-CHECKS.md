@@ -18,7 +18,7 @@ These are proposed tests. Passing the JVM suite alone does not establish any dev
 3. Check 92.9% and 93% completion. Mark 55 other episodes watched and confirm the original completed item is still hidden with Hide Watched enabled. Confirm a manually unwatched episode returns.
 4. Navigate into a folder, change its layout, reorder the parent, return and verify focus by filename. Disconnect a test NAS, refresh and confirm the previous list remains visible and retry restores connectivity.
 5. Search a playlist with 10,000 channels. Type multiple characters quickly, clear, reopen and verify the latest query wins. Check exact names, favorites, hidden channels and more than 120 results.
-6. Import XMLTV with matching channel IDs and multiple time zones. Confirm local time, current title and tuning. Try malformed, empty and oversized replacements. A rejected import should preserve the previous file.
+6. Search from inside a provider group for a channel from a different service and one from a custom M3U. Check source labels, playback, duplicate streams, unavailable providers and clearing back to the original group.
 7. Change audio and subtitle tracks and timing, close and reopen the file. Switch files and confirm settings stay independent. Check sleep timer cancellation, expiry and automatic next episode.
 8. Repeat the same navigation at each scale in all seven locales. Test held OK, Back, fast repeated arrows, touch, and screen-reader labels. Confirm focus is always visible.
 9. Verify settings export and import using a test folder. Check that a canceled import and invalid file leave current settings intact.

@@ -29,8 +29,7 @@ data class IptvChannel(
     val streamUrl: String,
     val country: String,
     val category: String = "",
-    val logoUrl: String = "",
-    val guideId: String = ""
+    val logoUrl: String = ""
 ) {
     val firstLetter: Char
         get() {
@@ -467,7 +466,6 @@ class IptvRepository(private val context: Context) {
             var pendingName: String? = null
             var pendingCountry: String = defaultCountry
             var pendingCategory: String = ""
-            var pendingGuideId = ""
             var pendingLogo: String = ""
 
             lines.forEach { rawLine ->
@@ -484,7 +482,6 @@ class IptvRepository(private val context: Context) {
                     }
 
                     val rawGroup = extractAttr(line, attrEnd, "group-title")
-                    pendingGuideId = extractAttr(line, attrEnd, "tvg-id")
                     pendingLogo = extractAttr(line, attrEnd, "tvg-logo")
 
                     if (groupTitleAsCategory) {
@@ -521,15 +518,13 @@ class IptvRepository(private val context: Context) {
                                 streamUrl = url,
                                 country = pendingCountry,
                                 category = pendingCategory,
-                                logoUrl = pendingLogo,
-                                guideId = pendingGuideId
+                                logoUrl = pendingLogo
                             )
                         )
                     }
                     pendingName = null
                     pendingCountry = defaultCountry
                     pendingCategory = ""
-                    pendingGuideId = ""
                     pendingLogo = ""
                 }
             }

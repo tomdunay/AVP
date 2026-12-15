@@ -23,52 +23,22 @@ import com.avp.tv.i18n.str
 import com.avp.tv.ui.MainViewModel
 import com.avp.tv.ui.browser.CoverArt
 import androidx.compose.ui.graphics.graphicsLayer
-import com.avp.tv.ui.iptv.ChannelSearch
-import com.avp.tv.data.iptv.IptvChannel
 import com.avp.tv.ui.NavSection
-import com.avp.tv.ui.components.AvpSearchBar
 import com.avp.tv.ui.theme.AvpColors
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun HomeScreen(model: MainViewModel) {
-    val history by model.watchHistory.collectAsStateWithLifecycle()
-    val favorites by model.favorites.collectAsStateWithLifecycle()
-    val servers by model.servers.collectAsStateWithLifecycle()
-    val iptv by model.iptvState.collectAsStateWithLifecycle()
-    var query by remember { mutableStateOf("") }
-    val term = query.trim()
-    val recent = history.filter { it.title.contains(term, true) }
-    val pinned = favorites.filter { it.alias.contains(term, true) }
-    val locations = servers.filter { it.name.contains(term, true) }
+    val recent by model.watchHistory.collectAsStateWithLifecycle()
+    val pinned by model.favorites.collectAsStateWithLifecycle()
+    val locations by model.servers.collectAsStateWithLifecycle()
     val featured = recent.firstOrNull { !it.completed && it.positionMs > 5000 }
-    val settings by model.settings.collectAsStateWithLifecycle()
-    val index = remember(iptv.countries) { lazy { ChannelSearch(iptv.countries) } }
-    var matches by remember(index, term, settings.hiddenIptvChannels) { mutableStateOf(emptyList<IptvChannel>()) }
-    LaunchedEffect(index, term, settings.hiddenIptvChannels, favorites) {
-        if (term.length >= 2) {
-            kotlinx.coroutines.delay(150)
-            matches = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                index.value.find(term, settings.hiddenIptvChannels, favorites.map { it.fullUri }.toSet())
-            }
-        }
-    }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(22.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
             Text(str(R.string.nav_home), style = MaterialTheme.typography.displaySmall)
-            AvpSearchBar(true, query, str(R.string.cd_search)) { query = it }
         }
         if (featured != null) item { ResumeCard(featured) { model.playFromHistory(featured) } }
-        if (matches.isNotEmpty()) item {
-            Shelf(NavSection.IPTV.label) {
-                itemsIndexed(matches) { i, ch ->
-                    Tile(Icons.Rounded.LiveTv, ch.name, ch.category, AvpColors.Secondary) {
-                        model.playIptvChannel(ch, matches, i)
-                    }
-                }
-            }
-        }
         if (recent.isNotEmpty()) item {
             Shelf(NavSection.RECENT.label) {
                 items(recent, key = { it.uri }) { entry ->

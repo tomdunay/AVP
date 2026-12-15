@@ -6,6 +6,7 @@ import com.avp.tv.ui.PlaybackPolicy
 import com.avp.tv.ui.iptv.ChannelSearch
 import com.avp.tv.data.iptv.*
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.last
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -52,6 +53,24 @@ class PlaybackPolicyTest {
         assertEquals(0L, PlaybackPolicy.resume(ResumeMode.AUTO, 8000, true))
         assertEquals(0L, PlaybackPolicy.resume(ResumeMode.AUTO, 5000, false))
         assertEquals(8000L, PlaybackPolicy.resume(ResumeMode.ASK, 8000, false))
+    }
+
+    @Test fun searchesEverySourceEvenIfOneIsUnavailable() = runBlocking {
+        val loaded = mutableSetOf<IptvSource>()
+        fun groups(name: String) = listOf(IptvCountryGroup(name, listOf(
+            IptvChannel("same-id", "Local Sports", name, name),
+            IptvChannel("other", "Sports Plus", "shared", name)
+        )))
+        val catalog = com.avp.tv.ui.iptv.searchCatalog(IptvSource.XUMO, groups("current")) { source ->
+            assertTrue(loaded.add(source))
+            if (source == IptvSource.LG) Result.failure(Exception("offline"))
+            else Result.success(groups(source.name))
+        }.last()
+        assertEquals(IptvSource.entries.toSet() - IptvSource.XUMO, loaded)
+        assertEquals(1, catalog.missing)
+        val urls = catalog.find(" pOrT ", setOf("current"), emptySet()).map { it.streamUrl }
+        assertEquals((loaded - IptvSource.LG).map { it.name }.toSet() + "shared", urls.toSet())
+        assertEquals(1, urls.count { it == "shared" })
     }
 
     @Test fun searchRanksAndDoesNotTruncate() = runBlocking {

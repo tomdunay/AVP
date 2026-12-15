@@ -288,11 +288,12 @@
     <string name="cd_search">搜索</string>
     <string name="add_m3u">添加 M3U</string>
     <string name="filter_channels_in">筛选 %1$s 的频道…</string>
-    <string name="search_countries_channels">搜索国家或频道…</string>
+    <string name="search_countries_channels">搜索所有 IPTV 频道…</string>
+    <string name="sources_unavailable">不可用的 IPTV 来源：%1$d</string>
     <string name="loading_iptv_directory">正在加载全球免费 IPTV 目录…</string>
     <string name="could_not_load_iptv">无法加载 IPTV 目录</string>
     <string name="no_channels_countries_match">没有与「%1$s」匹配的频道或国家</string>
-    <string name="matching_channels_all">所有国家中共有 %1$s 个匹配频道</string>
+    <string name="matching_channels_all">找到 %1$s 个频道</string>
     <string name="badge_offline">离线</string>
     <string name="badge_live">直播</string>
     <string name="no_countries_match">没有与「%1$s」匹配的国家</string>
@@ -432,8 +433,6 @@
     <string name="interface_scale">界面缩放</string>
     <string name="contrast_mode">高对比度</string>
     <string name="cached_offline">正在显示缓存文件</string>
-    <string name="tv_guide">节目指南</string>
-    <string name="guide_hint">导入未来24小时内与 tvg-id 匹配的 XMLTV 文件（最大64 MB）。</string>
     <string name="library">文件夹媒体库</string>
     <string name="next_unwatched">播放下一个未观看视频</string>
     <string name="recent_added">最近修改</string>

@@ -29,7 +29,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import kotlinx.coroutines.flow.first
-import androidx.compose.material.icons.rounded.DateRange
+import androidx.compose.material.icons.rounded.Close
+import kotlinx.coroutines.flow.flowOn
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.Add
@@ -39,7 +40,6 @@ import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Visibility
@@ -178,15 +178,13 @@ fun IptvScreen(
     onCheckCountryStreams: () -> Unit,
     onHideOfflineChannels: () -> Unit,
     onSelectCategory: (String?) -> Unit,
+    loadSearchSource: suspend (IptvSource) -> Result<List<IptvCountryGroup>>,
     onUpdateSearch: (String) -> Unit,
     onRefresh: () -> Unit,
     onAddCustomM3uUrl: (String) -> Unit
 ) {
-    var guideOpen by remember { mutableStateOf(false) }
     val activeGroup = state.activeCountryGroup
-    if (guideOpen) GuideDialog(activeGroup?.let { listOf(it) } ?: state.countries,
-        hiddenChannels, onPlayChannel) { guideOpen = false }
-    var showSearchBar by remember { mutableStateOf(state.searchQuery.isNotEmpty()) }
+    val query = state.searchQuery.trim()
     var showAddM3uDialog by remember { mutableStateOf(false) }
     var contextChannel by remember { mutableStateOf<IptvChannel?>(null) }
     var contextCountry by remember { mutableStateOf<String?>(null) }
@@ -205,7 +203,6 @@ fun IptvScreen(
                     contentDescription = str(R.string.all_countries),
                     onClick = {
                         onSelectCountry(null, null)
-                        showSearchBar = false
                     }
                 )
             }
@@ -308,19 +305,13 @@ fun IptvScreen(
                 )
             }
 
-            AvpIconPill(icon = Icons.Rounded.DateRange, contentDescription = str(R.string.tv_guide),
-                onClick = { guideOpen = true })
-            AvpIconPill(
-                icon = Icons.Rounded.Search,
-                contentDescription = str(R.string.cd_search),
-                tint = if (showSearchBar || state.searchQuery.isNotEmpty()) AvpColors.Primary else AvpColors.TextPrimary,
-                onClick = {
-                    showSearchBar = !showSearchBar
-                    if (!showSearchBar && state.searchQuery.isNotEmpty()) {
-                        onUpdateSearch("")
-                    }
-                }
-            )
+            if (state.searchQuery.isNotEmpty()) {
+                AvpIconPill(
+                    icon = Icons.Rounded.Close,
+                    contentDescription = str(R.string.action_clear),
+                    onClick = { onUpdateSearch("") }
+                )
+            }
 
             if (activeGroup == null) {
                 AvpTextPill(
@@ -338,10 +329,9 @@ fun IptvScreen(
         }
 
         AvpSearchBar(
-            visible = showSearchBar,
+            visible = true,
             query = state.searchQuery,
-            placeholder = if (activeGroup != null) str(R.string.filter_channels_in, IptvSource.displayName(activeGroup.country))
-            else str(R.string.search_countries_channels),
+            placeholder = str(R.string.search_countries_channels),
             onQueryChange = onUpdateSearch
         )
 
@@ -350,73 +340,41 @@ fun IptvScreen(
         // --- Body ---
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when {
-                state.isLoading -> {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            CircularProgressIndicator(color = AvpColors.Primary, strokeWidth = 3.dp)
-                            Spacer(Modifier.height(14.dp))
-                            Text(
-                                if (state.source == IptvSource.COUNTRIES) str(R.string.loading_iptv_directory)
-                                else str(R.string.iptv_source_loading, state.source.label),
-                                color = AvpColors.TextSecondary
-                            )
+                query.isNotEmpty() && !state.isLoading -> androidx.compose.runtime.key(state.source, state.countries) {
+                    var index by remember { mutableStateOf<ChannelSearch?>(null) }
+                    var loading by remember { mutableStateOf(true) }
+                    LaunchedEffect(Unit) {
+                        delay(180)
+                        searchCatalog(state.source, state.countries, loadSearchSource)
+                            .flowOn(kotlinx.coroutines.Dispatchers.Default)
+                            .collect { index = it }
+                        loading = false
+                    }
+                    val excluded = if (state.showHiddenChannels) emptySet() else hiddenChannels
+                    var results by remember(query, excluded, favoriteUris) {
+                        mutableStateOf<List<IptvChannel>?>(null)
+                    }
+                    LaunchedEffect(query, excluded, favoriteUris) {
+                        delay(120)
+                        androidx.compose.runtime.snapshotFlow { index }.collect { search ->
+                            if (search != null) results = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                search.find(query, excluded, favoriteUris)
+                            }
                         }
                     }
-                }
-
-                state.errorMessage != null && state.countries.isEmpty() -> {
-                    AvpErrorState(
-                        title = str(R.string.could_not_load_iptv),
-                        message = state.errorMessage,
-                        onRetry = onRefresh
-                    )
-                }
-
-                activeGroup != null -> {
-                    CountryChannelList(
-                        group = activeGroup,
-                        isGridView = channelGridView,
-                        selectedCategory = state.activeSelectedCategory,
-                        onSelectCategory = onSelectCategory,
-                        savedChannelIndex = state.activeSavedChannelIndex,
-                        searchQuery = state.searchQuery,
-                        favoriteUris = favoriteUris,
-                        pinnedChannels = pinnedChannels,
-                        hiddenChannels = hiddenChannels,
-                        showHiddenChannels = state.showHiddenChannels,
-                        deadChannelUrls = state.deadChannelUrls,
-                        onPlayChannel = onPlayChannel,
-                        onLongClickChannel = { ch -> contextChannel = ch }
-                    )
-                }
-
-                else -> {
-                    val query = state.searchQuery.trim()
-                    if (query.length >= 2) {
-                        // Global IPTV Search across ALL countries & channels!
-                        var index by remember(state.countries) { mutableStateOf<ChannelSearch?>(null) }
-                        LaunchedEffect(state.countries) {
-                            index = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                                ChannelSearch(state.countries)
-                            }
-                        }
-                        var results by remember(index, query, hiddenChannels, favoriteUris) {
-                            mutableStateOf<List<IptvChannel>?>(null)
-                        }
-                        LaunchedEffect(index, query, hiddenChannels, favoriteUris) {
-                            val search = index ?: return@LaunchedEffect
-                            delay(120)
-                            results = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                                search.find(query, hiddenChannels, favoriteUris)
-                            }
+                    Column(Modifier.fillMaxSize()) {
+                        val missing = index?.missing ?: 0
+                        if (missing > 0) Text(str(R.string.sources_unavailable, missing), color = AvpColors.TextSecondary)
+                        if (loading && !results.isNullOrEmpty()) {
+                            androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
                         }
                         val globalResults = results.orEmpty()
-                        if (results == null) {
+                        if (results == null || (loading && globalResults.isEmpty())) {
                             androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
                         } else if (globalResults.isEmpty()) {
                             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Text(
-                                    text = str(R.string.no_channels_countries_match, query),
+                                    text = str(R.string.no_channels_match, query),
                                     style = MaterialTheme.typography.titleMedium,
                                     color = AvpColors.TextSecondary
                                 )
@@ -437,7 +395,7 @@ fun IptvScreen(
                                 }
                                 itemsIndexed(
                                     items = globalResults,
-                                    key = { _, ch -> "global_${ch.id}" },
+                                    key = { _, ch -> ch.streamUrl },
                                     contentType = { _, _ -> "global_channel" }
                                 ) { index, channel ->
                                     val isFav = channel.streamUrl in favoriteUris
@@ -479,7 +437,7 @@ fun IptvScreen(
                                                 )
                                                 Text(
                                                     text = buildString {
-                                                        append(IptvSource.displayName(channel.country))
+                                                        append(channel.country)
                                                         if (channel.category.isNotBlank()) append("  •  ${channel.category}")
                                                     },
                                                     style = MaterialTheme.typography.labelMedium,
@@ -503,10 +461,51 @@ fun IptvScreen(
                                 }
                             }
                         }
-                    } else {
-                    val filteredCountries = remember(state.countries, query, pinnedCountries) {
-                        val base = if (query.isEmpty()) state.countries
-                        else state.countries.filter { IptvSource.displayName(it.country).contains(query, ignoreCase = true) }
+                    }
+                }
+
+                state.isLoading -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressIndicator(color = AvpColors.Primary, strokeWidth = 3.dp)
+                            Spacer(Modifier.height(14.dp))
+                            Text(
+                                if (state.source == IptvSource.COUNTRIES) str(R.string.loading_iptv_directory)
+                                else str(R.string.iptv_source_loading, state.source.label),
+                                color = AvpColors.TextSecondary
+                            )
+                        }
+                    }
+                }
+
+                state.errorMessage != null && state.countries.isEmpty() -> {
+                    AvpErrorState(
+                        title = str(R.string.could_not_load_iptv),
+                        message = state.errorMessage,
+                        onRetry = onRefresh
+                    )
+                }
+
+                activeGroup != null -> {
+                    CountryChannelList(
+                        group = activeGroup,
+                        isGridView = channelGridView,
+                        selectedCategory = state.activeSelectedCategory,
+                        onSelectCategory = onSelectCategory,
+                        savedChannelIndex = state.activeSavedChannelIndex,
+                        favoriteUris = favoriteUris,
+                        pinnedChannels = pinnedChannels,
+                        hiddenChannels = hiddenChannels,
+                        showHiddenChannels = state.showHiddenChannels,
+                        deadChannelUrls = state.deadChannelUrls,
+                        onPlayChannel = onPlayChannel,
+                        onLongClickChannel = { ch -> contextChannel = ch }
+                    )
+                }
+
+                else -> {
+                    val filteredCountries = remember(state.countries, pinnedCountries) {
+                        val base = state.countries
                         if (pinnedCountries.isEmpty()) base
                         else base.sortedByDescending { it.country in pinnedCountries }
                     }
@@ -514,8 +513,8 @@ fun IptvScreen(
                     val restoreCountryFocus = remember { FocusRequester() }
                     val restoreGridIdx = state.savedCountryGridIndex.coerceIn(0, (filteredCountries.size - 1).coerceAtLeast(0))
 
-                    LaunchedEffect(state.source, filteredCountries.size, state.savedCountryGridIndex, showSearchBar) {
-                        if (filteredCountries.isNotEmpty() && query.isEmpty() && !showSearchBar) {
+                    LaunchedEffect(state.source, filteredCountries.size, state.savedCountryGridIndex) {
+                        if (filteredCountries.isNotEmpty()) {
                             gridState.scrollToItem(restoreGridIdx)
                             androidx.compose.runtime.snapshotFlow {
                                 gridState.layoutInfo.visibleItemsInfo.any { it.index == restoreGridIdx }
@@ -567,7 +566,6 @@ fun IptvScreen(
                                         isPinnedToTop = isTopPinned,
                                         modifier = if (idx == restoreGridIdx) Modifier.focusRequester(restoreCountryFocus) else Modifier,
                                         onClick = {
-                                            showSearchBar = false
                                             onSelectCountry(group.country, idx)
                                         },
                                         onLongClick = { contextCountry = group.country }
@@ -584,7 +582,6 @@ fun IptvScreen(
                                 )
                             }
                         }
-                    }
                     }
                 }
             }
@@ -737,7 +734,6 @@ private fun CountryChannelList(
     selectedCategory: String?,
     onSelectCategory: (String?) -> Unit,
     savedChannelIndex: Int,
-    searchQuery: String,
     favoriteUris: Set<String>,
     pinnedChannels: Set<String>,
     hiddenChannels: Set<String>,
@@ -771,16 +767,10 @@ private fun CountryChannelList(
             .map { it.key to it.value }
     }
 
-    val visibleChannels = remember(baseUnfilteredChannels, searchQuery, selectedCategory, pinnedChannels, deadChannelUrls) {
-        val q = searchQuery.trim()
+    val visibleChannels = remember(baseUnfilteredChannels, selectedCategory, pinnedChannels, deadChannelUrls) {
         val byCat = if (selectedCategory == null) baseUnfilteredChannels
         else baseUnfilteredChannels.filter { it.category.equals(selectedCategory, ignoreCase = true) }
-        val filtered = if (q.isEmpty()) byCat
-        else byCat.filter {
-            it.name.contains(q, ignoreCase = true) ||
-                it.category.contains(q, ignoreCase = true)
-        }
-        filtered.sortedWith(
+        byCat.sortedWith(
             compareByDescending<IptvChannel> { it.streamUrl in pinnedChannels }
                 .thenBy { it.streamUrl in deadChannelUrls }
         )
@@ -790,7 +780,7 @@ private fun CountryChannelList(
 
     // Restore exact channel scroll & D-pad focus when returning from a live stream!
     LaunchedEffect(group.country, savedChannelIndex, isGridView, visibleChannels.isNotEmpty()) {
-        if (visibleChannels.isNotEmpty() && searchQuery.isBlank()) {
+        if (visibleChannels.isNotEmpty()) {
             if (isGridView) {
                 gridState.scrollToItem(restoreIdx)
             } else {
@@ -866,8 +856,7 @@ private fun CountryChannelList(
         if (visibleChannels.isEmpty()) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Text(
-                    text = if (searchQuery.isNotBlank()) str(R.string.no_channels_match, searchQuery)
-                    else str(R.string.no_channels_in, selectedCategory ?: str(R.string.this_country)),
+                    text = str(R.string.no_channels_in, selectedCategory ?: str(R.string.this_country)),
                     style = MaterialTheme.typography.titleMedium,
                     color = AvpColors.TextSecondary
                 )
