@@ -12,6 +12,23 @@ import org.junit.Test
 
 class SyncMergeTest {
 
+    @Test
+    fun incompleteAndNewerSnapshotsCannotReplaceLocalData() {
+        assertTrue(runCatching { MultiTvSyncManager.parsePayload("{}") }.isFailure)
+        val newer = MultiTvSyncManager.serializePayload(SyncPayload(version = 99))
+        assertTrue(runCatching { MultiTvSyncManager.parsePayload(newer) }.isFailure)
+    }
+
+    @Test
+    fun retentionDoesNotTurnOldEntriesIntoDeletions() {
+        val entries = (1..1200).map { watch("movie-$it", now - it) }
+        val merged = MultiTvSyncManager.mergePayloads(
+            SyncPayload(watchHistory = entries.take(600)),
+            SyncPayload(watchHistory = entries.drop(600))
+        )
+        assertEquals(entries, merged.watchHistory)
+    }
+
     private val now = System.currentTimeMillis()
 
     private fun fav(uri: String, alias: String = uri, addedAt: Long = now - 10_000, updatedAt: Long = 0L) =

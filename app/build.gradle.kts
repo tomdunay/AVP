@@ -5,24 +5,45 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+ksp { arg("room.schemaLocation", "$projectDir/schemas") }
+
+val avpAbi = providers.gradleProperty("avpAbi").orNull
+val supportedAbis = listOf("armeabi-v7a", "arm64-v8a")
+require(avpAbi == null || avpAbi in supportedAbis)
+val releaseStore = providers.environmentVariable("AVP_STORE_FILE").orNull
+
 android {
+    if (!releaseStore.isNullOrBlank()) {
+        signingConfigs.create("production") {
+            storeFile = rootProject.file(releaseStore)
+            storePassword = providers.environmentVariable("AVP_STORE_PASSWORD").get()
+            keyAlias = providers.environmentVariable("AVP_KEY_ALIAS").get()
+            keyPassword = providers.environmentVariable("AVP_KEY_PASSWORD").get()
+        }
+    }
     namespace = "com.avp.tv"
     compileSdk = 36
+    bundle { language { enableSplit = false } }
 
     defaultConfig {
         applicationId = "com.avp.tv"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = providers.gradleProperty("avpVersionCode").orNull?.toInt() ?: 4
+        versionName = providers.gradleProperty("avpVersionName").orNull ?: "1.1.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // One APK for every device: 32-bit and 64-bit ARM libraries side by side
         // (Android picks the right one at install time). x86 libraries are left out.
         ndk {
-            abiFilters += listOf("armeabi-v7a", "arm64-v8a")
+            abiFilters += avpAbi?.let { listOf(it) } ?: supportedAbis
         }
+    }
+
+    if (providers.gradleProperty("avpLab").isPresent) {
+        buildTypes.getByName("debug").applicationIdSuffix = ".lab"
+        sourceSets.getByName("androidTest").assets.srcDir("build/fixtures")
     }
 
     buildTypes {
@@ -30,11 +51,17 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             isDebuggable = false
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("production")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+        }
+        create("benchmark") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            signingConfig = signingConfigs.getByName("debug")
+            versionNameSuffix = "-benchmark"
         }
     }
 
@@ -43,9 +70,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
+    kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
     buildFeatures {
         compose = true
@@ -110,6 +135,12 @@ dependencies {
     // Share AVP (phones/tablets): QR code for the download address, and ADB client to push the app onto TVs
     implementation(libs.zxing.core)
     implementation(libs.dadb)
+
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 
     testImplementation(libs.junit)
     // Real org.json for unit tests (the Android stub throws "not mocked")

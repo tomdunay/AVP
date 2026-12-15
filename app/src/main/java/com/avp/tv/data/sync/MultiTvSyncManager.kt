@@ -167,23 +167,20 @@ class MultiTvSyncManager(
                 val folder = settings.syncFolderPath.trim().trim('/', '\\')
                 val relativeFilePath = if (folder.isBlank()) SYNC_FILENAME else "$folder/$SYNC_FILENAME"
 
-                // 1. Read remote avp_sync.json (null if first time). A damaged file (e.g. from an
-                // interrupted write by an older app version) is replaced instead of failing every sync.
+                // Only a missing file starts a new sync set. Recover damaged data from the
+                // previous good snapshot, while leaving unknown versions untouched.
                 val remoteJson = smbBrowser.readTextFile(server, relativeFilePath).getOrThrow()
-                var remoteNeedsWrite = remoteJson.isNullOrBlank()
-                val remote = if (remoteJson.isNullOrBlank()) {
-                    SyncPayload()
-                } else {
-                    try {
-                        parsePayload(remoteJson).also {
-                            if (it.version != PAYLOAD_VERSION) remoteNeedsWrite = true
-                        }
-                    } catch (e: JSONException) {
-                        Log.w(SYNC_TAG, "Remote $relativeFilePath is not valid JSON, rebuilding it: ${e.message}")
-                        remoteNeedsWrite = true
-                        SyncPayload()
-                    }
+                val backupPath = "$relativeFilePath.bak"
+                var recovered = false
+                val remote = if (remoteJson == null) SyncPayload() else try {
+                    parsePayload(remoteJson)
+                } catch (e: JSONException) {
+                    val backup = smbBrowser.readTextFile(server, backupPath).getOrThrow()
+                        ?: error(str(R.string.sync_invalid))
+                    recovered = true
+                    parsePayload(backup)
                 }
+                val remoteNeedsWrite = recovered || remoteJson == null || remote.version != PAYLOAD_VERSION
 
                 // 2. Read fresh local snapshot AFTER slow SMB read so concurrent local edits are never clobbered
                 val freshSettings = settingsRepo.settingsFlow.first()
@@ -198,6 +195,11 @@ class MultiTvSyncManager(
                 // 4. Write merged JSON back to SMB share ONLY if remote was missing/corrupt or changed
                 if (remoteNeedsWrite || hasMeaningfulDiff(remote, merged)) {
                     val serialized = serializePayload(merged)
+                    if (remoteJson != null && !recovered) {
+                        smbBrowser.writeTextFile(server, backupPath, remoteJson).getOrThrow()
+                    }
+                    val current = smbBrowser.readTextFile(server, relativeFilePath).getOrThrow()
+                    if (current != remoteJson) error(str(R.string.sync_changed))
                     smbBrowser.writeTextFile(server, relativeFilePath, serialized).getOrThrow()
                 }
 
@@ -405,7 +407,6 @@ class MultiTvSyncManager(
             }
             val mergedWatch = watchMap.values
                 .sortedByDescending { it.lastPlayedMs }
-                .take(200)
 
             // Merge tombstones for deleted favorites (keep newest deletion timestamp, prune >30 days old)
             val deletedMap = mergeTombstones(local.deletedFavorites, remote.deletedFavorites, cutoffMs)
@@ -578,6 +579,11 @@ class MultiTvSyncManager(
 
         fun parsePayload(jsonText: String): SyncPayload {
             val root = JSONObject(jsonText)
+            val version = root.optInt("version", 1)
+            require(version in 1..PAYLOAD_VERSION) { "Unsupported AVP sync format $version" }
+            if (root.optJSONArray("watchHistory") == null || root.optJSONArray("favorites") == null) {
+                throw JSONException("Missing AVP collections")
+            }
 
             val watchList = mutableListOf<WatchHistoryEntity>()
             root.optJSONArray("watchHistory")?.let { arr ->

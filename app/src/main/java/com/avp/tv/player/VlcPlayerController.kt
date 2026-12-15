@@ -193,8 +193,10 @@ data class PlayerUiState(
     val audioTracks: List<TrackOption> = emptyList(),
     val selectedAudioTrackId: Int = -1,
     val audioDelayMs: Long = 0L,
+    val subtitleDelayMs: Long = 0L,
     val subtitleTracks: List<TrackOption> = emptyList(),
     val selectedSubtitleTrackId: Int = -1,
+    val resolution: String = "",
     val videoFps: Float = 0f,
     val videoAspectRatio: Float = 0f,
     val activeCastDeviceName: String? = null,
@@ -208,6 +210,8 @@ class VlcPlayerController(
     initialSettings: AppSettings
 ) {
     private val appContext = context.applicationContext
+    private val trackPreferences = TrackPreferences(appContext)
+    private var restoredGeneration = -1L
     private val libVlc: LibVLC
 
     /**
@@ -364,9 +368,20 @@ class VlcPlayerController(
     private val isLegacyAndroid7: Boolean =
         android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O
 
+    // Amazon Fire TV devices route PCM through Dolby MS12 (135-250ms HAL latency) and MediaTek
+    // OMX.MTK decoders whose SurfaceFlinger direct-rendering timestamps (mediacodec-dr /
+    // releaseOutputBufferAtTime) drift and drop bursts of frames on high-bitrate streams.
+    // Using android_audiotrack and disabling mediacodec-dr (unless the user explicitly forces
+    // FULL in Settings) keeps 100% hardware decoding while letting LibVLC pace video frames
+    // directly against the AudioTrack clock.
+    private val isFireTv: Boolean =
+        android.os.Build.MANUFACTURER.equals("Amazon", ignoreCase = true)
+
+    private val device = DevicePlaybackProfile(isLegacyAndroid7, isFireTv)
+
     init {
-        val liveCacheMs = if (isLegacyAndroid7) initialSettings.iptvBufferMs.coerceAtLeast(3000) else initialSettings.iptvBufferMs
-        val netCacheMs = if (isLegacyAndroid7) initialSettings.networkCacheMs.coerceAtLeast(2000) else initialSettings.networkCacheMs
+        val liveCacheMs = device.liveCache(initialSettings.iptvBufferMs)
+        val netCacheMs = device.networkCache(initialSettings.networkCacheMs)
         // Stay at least 12s (~2 standard 6s HLS segments) behind the live edge so segment
         // boundaries never starve PCR or force MediaCodec flushes.
         val liveDelayMs = liveCacheMs.coerceAtLeast(12000)
@@ -382,15 +397,19 @@ class VlcPlayerController(
             // Plain HTTP / MPEG-TS IPTV: resume the connection inside LibVLC on a dropped socket
             "--http-reconnect",
             "--no-stats",
-            if (isLegacyAndroid7) "--no-audio-time-stretch" else "--audio-time-stretch"
+            if (isLegacyAndroid7 || isFireTv) "--no-audio-time-stretch" else "--audio-time-stretch"
         )
+        if (isFireTv) {
+            options.add("--aout=android_audiotrack")
+            options.add("-v")
+        }
         if (initialSettings.audioPassthrough) {
             options.add("--spdif")
         }
         if (initialSettings.hwDecodingMode == HwDecodingMode.DISABLED) {
             options.add("--no-mediacodec")
             options.add("--no-mediacodec-dr")
-        } else if (isLegacyAndroid7) {
+        } else if (device.disableDirectRendering(initialSettings.hwDecodingMode)) {
             options.add("--no-mediacodec-dr")
         }
 
@@ -790,9 +809,11 @@ class VlcPlayerController(
                 audioTracks = emptyList(),
                 subtitleTracks = emptyList(),
                 selectedSubtitleTrackId = -1,
+                resolution = "",
                 videoFps = 0f,
                 videoAspectRatio = 0f,
                 audioDelayMs = 0L,
+                subtitleDelayMs = 0L,
                 activeBitrateCapLabel = currentBitrateTier.label.ifEmpty { null },
                 errorMessage = null,
                 errorUri = null,
@@ -848,7 +869,7 @@ class VlcPlayerController(
                 media.addOption(":gamma=${s.colorPreset.gamma}")
             }
 
-            val disableDr = filters.isNotEmpty() || isLegacyAndroid7
+            val disableDr = device.disableDirectRendering(s.hwDecodingMode, filters.isNotEmpty())
             if (filters.isNotEmpty()) media.addOption(":video-filter=${filters.joinToString(":")}")
             if (disableDr) media.addOption(":no-mediacodec-dr")
             media.setHWDecoderEnabled(
@@ -864,7 +885,7 @@ class VlcPlayerController(
             }
 
             if (live) {
-                val liveCacheMs = if (isLegacyAndroid7) s.iptvBufferMs.coerceAtLeast(3000) else s.iptvBufferMs
+                val liveCacheMs = device.liveCache(s.iptvBufferMs)
                 val liveDelayMs = liveCacheMs.coerceAtLeast(12000)
                 val tier = currentBitrateTier
                 media.addOption(":network-caching=$liveCacheMs")
@@ -878,7 +899,7 @@ class VlcPlayerController(
                     media.addOption(":adaptive-bw=${tier.maxBwKbps}")
                 }
             } else {
-                val netCacheMs = if (isLegacyAndroid7) s.networkCacheMs.coerceAtLeast(2000) else s.networkCacheMs
+                val netCacheMs = device.networkCache(s.networkCacheMs)
                 media.addOption(":network-caching=$netCacheMs")
             }
 
@@ -1088,21 +1109,42 @@ class VlcPlayerController(
     fun setAudioTrack(trackId: Int) {
         if (released) return
         _uiState.update { it.copy(selectedAudioTrackId = trackId) }
-        runVlcOnPlayer { mp -> mp.audioTrack = trackId }
+        val uri = _uiState.value.activeMediaUri ?: return
+        runVlcOnPlayer { mp ->
+            mp.audioTrack = trackId
+            trackPreferences.update(uri) { it.copy(audio = trackId) }
+        }
     }
 
     fun adjustAudioDelay(deltaMs: Long) {
         if (released) return
         val nextMs = (_uiState.value.audioDelayMs + deltaMs).coerceIn(-10_000L, 10_000L)
         _uiState.update { it.copy(audioDelayMs = nextMs) }
-        runVlcOnPlayer { mp -> mp.setAudioDelay(nextMs * 1000L) } // LibVLC uses microseconds
+        val uri = _uiState.value.activeMediaUri ?: return
+        runVlcOnPlayer { mp ->
+            mp.setAudioDelay(nextMs * 1000L)
+            trackPreferences.update(uri) { it.copy(audioMs = nextMs) }
+        }
+    }
+
+    fun setSubtitleDelay(milliseconds: Long) {
+        val uri = _uiState.value.activeMediaUri ?: return
+        _uiState.update { it.copy(subtitleDelayMs = milliseconds) }
+        runVlcOnPlayer { mp ->
+            mp.setSpuDelay(milliseconds * 1000L)
+            trackPreferences.update(uri) { it.copy(subtitleMs = milliseconds) }
+        }
     }
 
     fun setSubtitleTrack(trackId: Int) {
         if (released) return
         userSelectedSubtitleForCurrentMedia = true
         _uiState.update { it.copy(selectedSubtitleTrackId = trackId) }
-        runVlcOnPlayer { mp -> mp.spuTrack = trackId }
+        val uri = _uiState.value.activeMediaUri ?: return
+        runVlcOnPlayer { mp ->
+            mp.spuTrack = trackId
+            trackPreferences.update(uri) { it.copy(subtitle = trackId) }
+        }
     }
 
     fun cyclePlaybackRate() {
@@ -1157,6 +1199,7 @@ class VlcPlayerController(
         val audio = mp.audioTracks?.map { TrackOption(it.id, it.name ?: str(R.string.track_n, it.id)) } ?: emptyList()
         val subs = mp.spuTracks?.map { TrackOption(it.id, it.name ?: str(R.string.subtitle_n, it.id)) } ?: emptyList()
         var fps = 0f
+        var resolution = ""
         var dar = 0f
         runCatching {
             val vt = mp.currentVideoTrack
@@ -1165,6 +1208,7 @@ class VlcPlayerController(
                     fps = vt.frameRateNum.toFloat() / vt.frameRateDen.toFloat()
                 }
                 if (vt.width > 0 && vt.height > 0) {
+                    resolution = vt.width.toString() + " x " + vt.height
                     lastKnownVideoHeight = vt.height
                     // If stepping down did not lower the stream height, no lower variant exists —
                     // mark exhausted so we never loop reloads on a single-bitrate stream.
@@ -1182,6 +1226,23 @@ class VlcPlayerController(
                 }
             }
         }
+        if (restoredGeneration != expectedGen && _uiState.value.isPlaying) {
+            val uri = _uiState.value.activeMediaUri ?: return
+            val choices = trackPreferences.read(uri)
+            if (released || playGeneration.get() != expectedGen) return
+            restoredGeneration = expectedGen
+            choices.audio?.takeIf { id -> audio.any { it.id == id } }?.let { mp.audioTrack = it }
+            choices.subtitle?.takeIf { id -> subs.any { it.id == id } }?.let {
+                userSelectedSubtitleForCurrentMedia = true
+                mp.spuTrack = it
+            }
+            if (choices.audioMs != 0L) mp.setAudioDelay(choices.audioMs * 1000)
+            if (choices.subtitleMs != 0L) mp.setSpuDelay(choices.subtitleMs * 1000)
+            _uiState.update { state ->
+                if (playGeneration.get() == expectedGen) state.copy(audioDelayMs = choices.audioMs,
+                    subtitleDelayMs = choices.subtitleMs) else state
+            }
+        }
         val audioTrack = mp.audioTrack
         var spuTrack = mp.spuTrack
         if (!userSelectedSubtitleForCurrentMedia && spuTrack != -1) {
@@ -1197,6 +1258,7 @@ class VlcPlayerController(
                 cur.selectedAudioTrackId == audioTrack &&
                 cur.subtitleTracks == subs &&
                 cur.selectedSubtitleTrackId == spuTrack &&
+                (resolution.isEmpty() || cur.resolution == resolution) &&
                 cur.videoFps == nextFps &&
                 cur.videoAspectRatio == nextDar
             ) {
@@ -1207,6 +1269,7 @@ class VlcPlayerController(
                     selectedAudioTrackId = audioTrack,
                     subtitleTracks = subs,
                     selectedSubtitleTrackId = spuTrack,
+                    resolution = resolution.ifEmpty { cur.resolution },
                     videoFps = nextFps,
                     videoAspectRatio = nextDar
                 )

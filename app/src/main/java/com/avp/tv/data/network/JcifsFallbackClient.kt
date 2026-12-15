@@ -205,7 +205,7 @@ object JcifsFallbackClient {
             runCatching { Log.d(JCIFS_TAG, "Writing via jCIFS: $url") }
             val bytes = content.toByteArray(Charsets.UTF_8)
             SmbFile(url, ctx).use { target ->
-                SmbFile("$url.tmp", ctx).use { tmp ->
+                SmbFile(url + "." + java.util.UUID.randomUUID() + ".tmp", ctx).use { tmp ->
                     // Write a temp file first so the existing sync file stays intact if the write is cut off
                     tmp.openOutputStream().use { out ->
                         out.write(bytes)

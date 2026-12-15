@@ -27,7 +27,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -123,11 +122,10 @@ fun ShareAvpDialog(onDismiss: () -> Unit) {
 
     val address = if (localIp != null && port != null) "${localIp.hostAddress}:$port" else null
     val downloadUrl = address?.let { "http://$it/AVP.apk" }
-    val qr by produceState<ImageBitmap?>(initialValue = null, key1 = downloadUrl) {
-        value = if (downloadUrl != null) {
-            withContext(Dispatchers.Default) { runCatching { qrBitmap(downloadUrl) }.getOrNull() }
-        } else {
-            null
+    var qr by remember(downloadUrl) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(downloadUrl) {
+        if (downloadUrl != null) {
+            qr = withContext(Dispatchers.Default) { runCatching { qrBitmap(downloadUrl) }.getOrNull() }
         }
     }
 

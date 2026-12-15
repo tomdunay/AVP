@@ -20,6 +20,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
@@ -58,6 +61,7 @@ fun FavoritesScreen(
     favorites: List<FavoriteEntity>,
     onOpenFavorite: (FavoriteEntity) -> Unit,
     onRenameFavorite: (FavoriteEntity, String) -> Unit,
+    onMoveFavorite: (Long, Int) -> Unit,
     onRemoveFavorite: (Long) -> Unit
 ) {
     var renamingFav by remember { mutableStateOf<FavoriteEntity?>(null) }
@@ -92,7 +96,7 @@ fun FavoritesScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 contentPadding = PaddingValues(bottom = 36.dp)
             ) {
-                items(favorites, key = { it.id }) { fav ->
+                itemsIndexed(favorites, key = { _, fav -> fav.id }) { index, fav ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -149,6 +153,16 @@ fun FavoritesScreen(
                             }
                         }
 
+                        if (index > 0) AvpRowIconButton(
+                            icon = Icons.Rounded.KeyboardArrowUp,
+                            contentDescription = str(R.string.move_up),
+                            onClick = { onMoveFavorite(fav.id, -1) }
+                        )
+                        if (index < favorites.lastIndex) AvpRowIconButton(
+                            icon = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = str(R.string.move_down),
+                            onClick = { onMoveFavorite(fav.id, 1) }
+                        )
                         AvpRowIconButton(
                             icon = Icons.Rounded.Edit,
                             contentDescription = str(R.string.action_rename),

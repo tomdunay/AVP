@@ -145,8 +145,11 @@ interface WatchHistoryDao {
     @Query("SELECT * FROM watch_history ORDER BY lastPlayedMs DESC LIMIT 50")
     fun observeRecent(): Flow<List<WatchHistoryEntity>>
 
-    @Query("SELECT * FROM watch_history ORDER BY lastPlayedMs DESC LIMIT 200")
+    @Query("SELECT * FROM watch_history ORDER BY lastPlayedMs DESC")
     suspend fun getAll(): List<WatchHistoryEntity>
+
+    @Query("SELECT * FROM watch_history WHERE uri IN (:uris)")
+    fun observeFiles(uris: List<String>): Flow<List<WatchHistoryEntity>>
 
     @Query("SELECT uri FROM watch_history")
     suspend fun getAllUris(): List<String>
@@ -167,7 +170,7 @@ interface WatchHistoryDao {
 @Database(
     entities = [ServerEntity::class, FavoriteEntity::class, WatchHistoryEntity::class],
     version = 2,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class AvpDatabase : RoomDatabase() {
     abstract fun serverDao(): ServerDao

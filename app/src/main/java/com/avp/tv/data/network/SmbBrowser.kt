@@ -370,10 +370,11 @@ class SmbBrowser {
             smbjBlock = {
                 val share = getFreshShare(server, shareName)
                 val smbPath = filePath.toSmbPath()
+                val temporaryPath = smbPath + "." + java.util.UUID.randomUUID() + ".tmp"
                 val bytes = content.toByteArray(Charsets.UTF_8)
                 try {
                     share.openFile(
-                        "$smbPath.tmp",
+                        temporaryPath,
                         EnumSet.of(AccessMask.GENERIC_WRITE, AccessMask.DELETE),
                         EnumSet.of(FileAttributes.FILE_ATTRIBUTE_NORMAL),
                         SMB2ShareAccess.ALL,
@@ -386,7 +387,7 @@ class SmbBrowser {
                     }
                 } catch (atomicErr: Exception) {
                     Log.w("AVP_SMB_WRITE", "Atomic write failed (${atomicErr.message}), overwriting in place")
-                    runCatching { share.rm("$smbPath.tmp") }
+                    runCatching { share.rm(temporaryPath) }
                     share.openFile(
                         smbPath,
                         EnumSet.of(AccessMask.GENERIC_WRITE),

@@ -64,6 +64,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
@@ -94,8 +95,8 @@ import com.avp.tv.ui.theme.AvpColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private fun WatchHistoryEntity?.isWatched(): Boolean =
-    this != null && (completed || progressFraction >= 0.90f)
+internal fun WatchHistoryEntity?.isWatched(): Boolean =
+    this != null && (completed || com.avp.tv.ui.PlaybackPolicy.completed(positionMs, durationMs))
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -117,6 +118,9 @@ fun FileBrowserScreen(
     onRefresh: () -> Unit,
     onSearchQueryChange: (String) -> Unit
 ) {
+    var library by remember(state.currentFolderUri) { mutableStateOf(false) }
+    if (library) FolderLibrary(state.visibleItems, state.currentPath, watchHistoryMap,
+        onPlay = { library = false; onPlayVideo(it, false) }, dismiss = { library = false })
     val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
@@ -146,23 +150,31 @@ fun FileBrowserScreen(
     }
     val restoreFocusRequester = remember { FocusRequester() }
 
+    val restoreIdx = remember(displayedItems, state.initialFocusUri, state.initialScrollIndex) {
+        displayedItems.indexOfFirst { it.fullUri == state.initialFocusUri }.takeIf { it >= 0 }
+            ?: state.initialScrollIndex.coerceIn(0, displayedItems.lastIndex.coerceAtLeast(0))
+    }
+
     // Restore scroll position & exact item focus cleanly whenever a folder finishes loading or changes
     LaunchedEffect(
         state.server?.id,
         state.currentPath,
         state.currentDirectUri,
         state.isLoading,
-        state.initialScrollIndex,
+        state.initialScrollIndex, state.initialFocusUri, state.viewMode,
         displayedItems.isNotEmpty()
     ) {
         if (state.isLoading || displayedItems.isEmpty() || showSearchBar || state.searchQuery.isNotBlank()) return@LaunchedEffect
-        val target = state.initialScrollIndex.coerceIn(0, (displayedItems.size - 1).coerceAtLeast(0))
+        val target = restoreIdx
         if (state.viewMode == ViewMode.LIST) {
             listState.scrollToItem(target)
         } else {
             gridState.scrollToItem(target)
         }
-        delay(50)
+        androidx.compose.runtime.snapshotFlow {
+            if (state.viewMode == ViewMode.LIST) listState.layoutInfo.visibleItemsInfo.any { it.index == target }
+            else gridState.layoutInfo.visibleItemsInfo.any { it.index == target }
+        }.first { it }
         runCatching { restoreFocusRequester.requestFocus() }
     }
 
@@ -217,11 +229,7 @@ fun FileBrowserScreen(
             .padding(horizontal = 24.dp, vertical = 16.dp)
     ) {
         // --- Top Header: Back + Breadcrumbs + Action Pills ---
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
+        com.avp.tv.ui.components.AdaptiveHeader(heading = {
             AvpIconPill(
                 icon = Icons.AutoMirrored.Rounded.ArrowBack,
                 contentDescription = str(R.string.cd_back),
@@ -271,7 +279,7 @@ fun FileBrowserScreen(
                     }
                 }
             }
-
+        }) {
             if (state.isRefreshing) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(18.dp),
@@ -320,6 +328,8 @@ fun FileBrowserScreen(
                 }
             )
 
+            AvpIconPill(icon = Icons.Rounded.Movie, contentDescription = str(R.string.library),
+                onClick = { library = true })
             AvpIconPill(
                 icon = Icons.Rounded.Refresh,
                 contentDescription = str(R.string.cd_refresh),
@@ -363,13 +373,18 @@ fun FileBrowserScreen(
         }
 
         // --- Main Content Area + Right A-Z Quick Jump Rail ---
+        if (state.errorMessage != null && state.rawItems.isNotEmpty()) {
+            androidx.compose.material3.TextButton(onClick = onRefresh) {
+                Text(str(R.string.cached_offline) + "  -  " + str(R.string.action_retry), color = AvpColors.FavoriteGold)
+            }
+        }
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when {
                 state.isLoading -> {
                     ShimmerLoadingList()
                 }
 
-                state.errorMessage != null -> {
+                state.errorMessage != null && state.rawItems.isEmpty() -> {
                     AvpErrorState(
                         title = str(R.string.could_not_load_folder),
                         message = state.errorMessage,
@@ -394,7 +409,6 @@ fun FileBrowserScreen(
                 else -> {
                     Row(modifier = Modifier.fillMaxSize()) {
                         // Main File List or Grid
-                        val restoreIdx = state.initialScrollIndex.coerceIn(0, (displayedItems.size - 1).coerceAtLeast(0))
                         Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                             if (state.viewMode == ViewMode.LIST) {
                                 LazyColumn(
@@ -587,6 +601,7 @@ private fun FileListRow(
                         tint = if (item.isDirectory) AvpColors.Primary else AvpColors.Secondary,
                         modifier = Modifier.size(22.dp)
                     )
+                    CoverArt(item.fullUri, Modifier.fillMaxSize())
                 }
 
                 Spacer(Modifier.width(14.dp))
@@ -733,6 +748,7 @@ private fun FileGridCard(
             .height(132.dp)
             .onFocusChanged { if (it.isFocused) onFocused() }
     ) {
+        CoverArt(item.fullUri, Modifier.fillMaxSize().graphicsLayer { alpha = 0.38f })
         Column(
             modifier = Modifier.fillMaxSize().padding(14.dp),
             verticalArrangement = Arrangement.SpaceBetween
@@ -867,7 +883,7 @@ private fun ItemContextDialog(
     onToggleWatched: () -> Unit,
     onRequestDelete: () -> Unit
 ) {
-    AvpContextDialog(title = item.name, onDismiss = onDismiss) { firstItemFocus ->
+    AvpContextDialog(title = item.name, scrollActions = true, onDismiss = onDismiss) { firstItemFocus ->
         AvpDialogActionRow(
             icon = if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
             label = if (isFavorite) str(R.string.remove_from_favorites) else str(R.string.pin_to_favorites),
@@ -887,6 +903,8 @@ private fun ItemContextDialog(
                 onClick = onToggleWatched
             )
         }
+
+        ArtworkActions(item.fullUri, onDismiss)
 
         AvpDialogActionRow(
             icon = Icons.Rounded.DeleteForever,

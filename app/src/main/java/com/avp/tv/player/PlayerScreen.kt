@@ -11,17 +11,10 @@ import android.util.LruCache
 import android.view.KeyEvent
 import android.view.SurfaceView
 import android.view.View
-import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -31,7 +24,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -39,17 +31,13 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -60,12 +48,9 @@ import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ChevronLeft
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -88,10 +73,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -104,15 +85,11 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.tv.material3.Border
@@ -125,13 +102,11 @@ import androidx.tv.material3.Text
 import com.avp.tv.data.model.FileFormatUtils
 import com.avp.tv.data.prefs.AppSettings
 import com.avp.tv.ui.PlaybackSession
-import com.avp.tv.ui.components.AvpDialogContainer
 import com.avp.tv.ui.theme.AvpColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
+import androidx.compose.material.icons.rounded.Info
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -161,7 +136,8 @@ fun PlayerScreen(
     onReportDeadIptvChannel: (String) -> Unit = {},
     isLocked: Boolean = false,
     onExit: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onController: ((VlcPlayerController) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
@@ -189,6 +165,7 @@ fun PlayerScreen(
     // Keep one stable VlcPlayerController instance for the lifetime of PlayerScreen
     // so toggling enhancements NEVER destroys the player or detaches VLCVideoLayout!
     val controller = remember { VlcPlayerController(context, settings) }
+    LaunchedEffect(controller) { onController?.invoke(controller) }
     val uiState by controller.uiState.collectAsState()
     var upNextDismissed by remember(session.currentItem.fullUri) { mutableStateOf(false) }
     var isUpNextVisible by remember(session.currentItem.fullUri) { mutableStateOf(false) }
@@ -280,6 +257,8 @@ fun PlayerScreen(
     var showAudioDialog by remember { mutableStateOf(false) }
     var showAudioSyncOverlay by remember { mutableStateOf(false) }
     var showSubtitleDialog by remember { mutableStateOf(false) }
+    var showTools by remember { mutableStateOf(false) }
+    var sleepDeadline by remember { mutableStateOf(0L) }
     var showCastDialog by remember { mutableStateOf(false) }
     var isProgressBarFocused by remember { mutableStateOf(false) }
 
@@ -669,13 +648,27 @@ fun PlayerScreen(
         else -> false
     }
 
+    val exitOnTimer by rememberUpdatedState {
+        saveCurrentProgress()
+        onExit()
+    }
+    LaunchedEffect(sleepDeadline) {
+        if (sleepDeadline > 0) {
+            delay((sleepDeadline - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+            sleepDeadline = 0
+            exitOnTimer()
+        }
+    }
+
     // Periodically save resume position
     LaunchedEffect(session.currentItem.fullUri) {
+        var savedPosition = -1L
         while (true) {
             delay(5000)
             val pos = controller.currentPositionMs()
             val dur = controller.currentDurationMs()
-            if (dur > 0L && pos > 0L) {
+            if (dur > 0L && pos > 0L && pos != savedPosition) {
+                savedPosition = pos
                 onSaveProgress(pos, dur)
             }
         }
@@ -1512,6 +1505,12 @@ fun PlayerScreen(
                                     }
                                 )
                             }
+                            HudPillButton(
+                                icon = Icons.Rounded.Info,
+                                label = str(R.string.playback_info),
+                                highlighted = sleepDeadline > 0,
+                                onClick = { showTools = true }
+                            )
                             val aspectLabel = if (uiState.scaleMode == AspectScaleMode.AUTO && uiState.autoDetectedScaleLabel != null) {
                                 str(R.string.scale_auto_detected, uiState.autoDetectedScaleLabel.orEmpty())
                             } else {
@@ -1672,6 +1671,18 @@ fun PlayerScreen(
         }
     }
 
+    if (showTools && !isPipMode && !isLocked) {
+        PlaybackTools(uiState, settings, sleepDeadline, uiState.subtitleDelayMs,
+            onTimer = { minutes ->
+                sleepDeadline = if (minutes == 0) 0L else android.os.SystemClock.elapsedRealtime() + minutes * 60_000L
+                showTools = false
+            },
+            onDelay = {
+                controller.setSubtitleDelay(it.coerceIn(-30_000L, 30_000L))
+            },
+            onDismiss = { showTools = false })
+    }
+
     if (!isPipMode && showAudioDialog) {
         AudioSettingsDialog(
             tracks = uiState.audioTracks,
@@ -1720,929 +1731,5 @@ fun PlayerScreen(
             },
             onDismiss = { showCastDialog = false }
         )
-    }
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun CastDeviceRow(
-    icon: ImageVector,
-    label: String,
-    isSelected: Boolean,
-    selectedBg: Color,
-    checkDesc: String,
-    iconTint: Color = Color.White,
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (isSelected) selectedBg else AvpColors.Surface,
-            focusedContainerColor = AvpColors.Primary,
-            contentColor = Color.White
-        ),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Icon(imageVector = icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            if (isSelected) {
-                Icon(
-                    imageVector = Icons.Rounded.Check,
-                    contentDescription = checkDesc,
-                    tint = AvpColors.Secondary,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun CastPickerDialog(
-    devices: List<CastDeviceOption>,
-    activeDeviceName: String?,
-    isScanning: Boolean,
-    onSelectDevice: (String?) -> Unit,
-    onDismiss: () -> Unit
-) {
-    AvpDialogContainer(
-        width = 440.dp,
-        verticalSpacing = 10.dp,
-        border = BorderStroke(1.dp, AvpColors.Divider),
-        onDismiss = onDismiss
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(imageVector = Icons.Rounded.Cast, contentDescription = null, tint = AvpColors.Secondary, modifier = Modifier.size(22.dp))
-                Text(text = str(R.string.cast_to_device), style = MaterialTheme.typography.headlineSmall, color = AvpColors.TextPrimary)
-            }
-            if (isScanning) {
-                CircularProgressIndicator(color = AvpColors.Primary, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
-            }
-        }
-
-        CastDeviceRow(
-            icon = Icons.Rounded.Tv,
-            label = str(R.string.this_device_local),
-            isSelected = activeDeviceName == null,
-            selectedBg = AvpColors.Primary.copy(alpha = 0.22f),
-            checkDesc = str(R.string.cd_selected),
-            onClick = { onSelectDevice(null) }
-        )
-
-        if (devices.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = if (isScanning) str(R.string.searching_chromecast) else str(R.string.no_chromecast_found),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = AvpColors.TextSecondary
-                )
-            }
-        } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                items(devices, key = { it.id }) { dev ->
-                    val isSelected = activeDeviceName == dev.name
-                    CastDeviceRow(
-                        icon = if (isSelected) Icons.Rounded.CastConnected else Icons.Rounded.Cast,
-                        label = dev.name,
-                        isSelected = isSelected,
-                        selectedBg = AvpColors.Secondary.copy(alpha = 0.25f),
-                        checkDesc = str(R.string.cd_connected),
-                        iconTint = if (isSelected) AvpColors.Secondary else Color.White,
-                        onClick = { onSelectDevice(dev.id) }
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun UpNextOverlaySlot(
-    positionFlow: StateFlow<Long>,
-    durationMs: Long,
-    nextTitle: String,
-    onPlayNow: () -> Unit,
-    onDismiss: () -> Unit,
-    onVisibilityChanged: (Boolean) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    // Only emit when secondsRemaining actually changes (0 recompositions until final 30s, then 1Hz)
-    val secondsRemaining by remember(positionFlow, durationMs) {
-        positionFlow.map { pos ->
-            val rem = if (pos > 0L) (durationMs - pos).coerceAtLeast(0L) else -1L
-            if (rem in 1_000L..30_000L) ((rem + 999L) / 1000L).toInt().coerceAtLeast(1) else null
-        }.distinctUntilChanged()
-    }.collectAsState(initial = null)
-    val show = secondsRemaining != null
-    LaunchedEffect(show) {
-        onVisibilityChanged(show)
-    }
-    DisposableEffect(Unit) {
-        onDispose { onVisibilityChanged(false) }
-    }
-    androidx.compose.animation.AnimatedVisibility(
-        visible = show,
-        enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
-        exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
-        modifier = modifier
-    ) {
-        UpNextCornerCard(
-            nextTitle = nextTitle,
-            secondsRemaining = secondsRemaining ?: 1,
-            onPlayNow = onPlayNow,
-            onDismiss = onDismiss
-        )
-    }
-}
-
-private val ScrubFillBrush = Brush.horizontalGradient(listOf(AvpColors.Primary, AvpColors.Secondary))
-private val ScrubOverlayScrimBrush = Brush.verticalGradient(
-    listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))
-)
-private val HudTopScrimBrush = Brush.verticalGradient(
-    listOf(Color.Black.copy(alpha = 0.86f), Color.Black.copy(alpha = 0.42f), Color.Transparent)
-)
-private val HudBottomScrimBrush = Brush.verticalGradient(
-    listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f), Color.Black.copy(alpha = 0.92f))
-)
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun InteractiveScrubBar(
-    positionFlow: StateFlow<Long>,
-    scrubTargetMs: Long,
-    originProgress: Float,
-    durationMs: Long,
-    deltaMs: Long,
-    isScrubbing: Boolean,
-    isHolding: Boolean,
-    isFocused: Boolean,
-    speedTier: Int,
-    thumbnail: ImageBitmap?,
-    focusable: Boolean,
-    onSeekToFraction: ((Float) -> Unit)? = null,
-    modifier: Modifier = Modifier
-) {
-    val livePositionMs by positionFlow.collectAsState()
-    val displayedPosMs = if (isScrubbing) scrubTargetMs else livePositionMs
-    val rawProgress = if (durationMs > 0L) {
-        (displayedPosMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-    } else 0f
-    // Keep animatedProgress as State<Float> so draw/offset lambdas read it without 60fps recomposition!
-    val animatedProgressState = animateFloatAsState(
-        targetValue = rawProgress,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = if (isScrubbing) Spring.StiffnessMediumLow else Spring.StiffnessHigh
-        ),
-        label = "scrubProgress"
-    )
-    val barHeight by animateDpAsState(
-        targetValue = if (isFocused || isScrubbing) 10.dp else 6.dp,
-        label = "barHeight"
-    )
-    val thumbSize by animateDpAsState(
-        targetValue = if (isFocused || isScrubbing) 20.dp else 0.dp,
-        label = "thumbSize"
-    )
-    val density = LocalDensity.current
-
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .then(if (focusable) Modifier.focusable() else Modifier)
-    ) {
-        // Floating Preview Window (Live Decoded Frame + Timestamp + Delta + Play Prompt)
-        AnimatedVisibility(
-            visible = isScrubbing || isFocused,
-            enter = fadeIn(),
-            exit = fadeOut()
-        ) {
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 12.dp)
-            ) {
-                val trackWidthPx = constraints.maxWidth.toFloat()
-                val cardWidthDp = if (isScrubbing) 224.dp else 184.dp
-                val cardWidthPx = with(density) { cardWidthDp.toPx() }
-
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .offset {
-                            val rawX = (animatedProgressState.value * trackWidthPx) - (cardWidthPx / 2f)
-                            val clampedX = rawX.coerceIn(0f, (trackWidthPx - cardWidthPx).coerceAtLeast(0f))
-                            IntOffset(clampedX.roundToInt(), 0)
-                        }
-                        .width(cardWidthDp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(AvpColors.SurfaceElevated.copy(alpha = 0.96f))
-                        .border(1.5.dp, AvpColors.Primary.copy(alpha = 0.9f), RoundedCornerShape(12.dp))
-                        .padding(6.dp)
-                ) {
-                    if (isScrubbing) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(118.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color.Black),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (thumbnail != null) {
-                                Image(
-                                    bitmap = thumbnail,
-                                    contentDescription = str(R.string.cd_preview_frame),
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Rounded.Movie,
-                                    contentDescription = null,
-                                    tint = AvpColors.Primary.copy(alpha = 0.6f),
-                                    modifier = Modifier.size(28.dp)
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(6.dp))
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = FileFormatUtils.formatDuration(displayedPosMs),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
-                        if (isScrubbing && deltaMs != 0L) {
-                            val sign = if (deltaMs > 0L) "+" else "-"
-                            Text(
-                                text = "$sign${FileFormatUtils.formatDuration(abs(deltaMs))}",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = AvpColors.Secondary
-                            )
-                        }
-                    }
-
-                    when {
-                        isScrubbing && isHolding && speedTier >= 2 -> {
-                            val speedLabel = when (speedTier) {
-                                2 -> str(R.string.seek_fast)
-                                3 -> str(R.string.seek_faster)
-                                else -> str(R.string.seek_turbo)
-                            }
-                            Text(
-                                text = if (deltaMs >= 0) "⏩ $speedLabel" else "⏪ $speedLabel",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = AvpColors.FavoriteGold,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        isScrubbing && !isHolding -> {
-                            Text(
-                                text = str(R.string.paused_press_ok),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = AvpColors.Secondary,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                        isFocused && !isScrubbing -> {
-                            Text(
-                                text = str(R.string.hold_to_scrub),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = AvpColors.TextSecondary
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Timestamp header row
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = FileFormatUtils.formatDuration(displayedPosMs),
-                style = MaterialTheme.typography.labelLarge,
-                color = if (isScrubbing) AvpColors.Secondary else Color.White
-            )
-            Text(
-                text = FileFormatUtils.formatDuration(durationMs),
-                style = MaterialTheme.typography.labelLarge,
-                color = AvpColors.TextSecondary
-            )
-        }
-
-        Spacer(Modifier.height(8.dp))
-
-        // Smooth scrub track with origin marker + glowing thumb (tap or drag to seek on tablets)
-        val currentOnSeek by rememberUpdatedState(onSeekToFraction)
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(28.dp)
-                .then(
-                    if (onSeekToFraction != null && durationMs > 0L) {
-                        Modifier
-                            .pointerInput(durationMs) {
-                                detectTapGestures { offset ->
-                                    if (size.width > 0) {
-                                        currentOnSeek?.invoke((offset.x / size.width.toFloat()).coerceIn(0f, 1f))
-                                    }
-                                }
-                            }
-                            .pointerInput(durationMs) {
-                                detectHorizontalDragGestures { change, _ ->
-                                    change.consume()
-                                    if (size.width > 0) {
-                                        currentOnSeek?.invoke((change.position.x / size.width.toFloat()).coerceIn(0f, 1f))
-                                    }
-                                }
-                            }
-                    } else {
-                        Modifier
-                    }
-                ),
-            contentAlignment = Alignment.CenterStart
-        ) {
-            val trackWidthPx = constraints.maxWidth.toFloat()
-
-            val trackColor = Color.White.copy(alpha = if (isFocused || isScrubbing) 0.30f else 0.22f)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(barHeight)
-                    .clip(CircleShape)
-                    .drawBehind {
-                        drawRect(color = trackColor)
-                        val fillWidth = size.width * animatedProgressState.value.coerceIn(0f, 1f)
-                        if (fillWidth > 0f) {
-                            drawRoundRect(
-                                brush = ScrubFillBrush,
-                                size = androidx.compose.ui.geometry.Size(fillWidth, size.height),
-                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2f)
-                            )
-                        }
-                    }
-            )
-
-            if (isScrubbing && durationMs > 0L) {
-                Box(
-                    modifier = Modifier
-                        .offset { IntOffset((originProgress * trackWidthPx).roundToInt(), 0) }
-                        .width(3.dp)
-                        .height(14.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.7f))
-                )
-            }
-
-            if (thumbSize > 0.dp) {
-                val thumbPx = with(density) { thumbSize.toPx() }
-                Box(
-                    modifier = Modifier
-                        .offset {
-                            val thumbOffsetX = ((animatedProgressState.value * trackWidthPx) - (thumbPx / 2f))
-                                .coerceIn(0f, (trackWidthPx - thumbPx).coerceAtLeast(0f))
-                            IntOffset(thumbOffsetX.roundToInt(), 0)
-                        }
-                        .size(thumbSize)
-                        .clip(CircleShape)
-                        .background(Color.White)
-                        .border(3.dp, AvpColors.Primary, CircleShape)
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun HudIconButton(
-    icon: ImageVector,
-    contentDescription: String,
-    primary: Boolean = false,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        shape = ClickableSurfaceDefaults.shape(CircleShape),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.12f),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (primary) AvpColors.Primary else Color.White.copy(alpha = 0.16f),
-            focusedContainerColor = if (primary) AvpColors.PrimaryGlow else AvpColors.Primary,
-            contentColor = if (primary) Color(0xFF061124) else Color.White,
-            focusedContentColor = Color.White
-        ),
-        modifier = modifier.size(if (primary) 52.dp else 44.dp)
-    ) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = contentDescription, modifier = Modifier.size(if (primary) 28.dp else 22.dp))
-        }
-    }
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun HudPillButton(
-    icon: ImageVector,
-    label: String,
-    highlighted: Boolean = false,
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (highlighted) AvpColors.Secondary.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.14f),
-            focusedContainerColor = AvpColors.Primary,
-            contentColor = if (highlighted) AvpColors.Secondary else Color.White,
-            focusedContentColor = Color.White
-        ),
-        border = ClickableSurfaceDefaults.border(
-            focusedBorder = Border(BorderStroke(1.5.dp, Color.White.copy(alpha = 0.7f)))
-        ),
-        modifier = Modifier.height(40.dp)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(17.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                maxLines = 1,
-                softWrap = false
-            )
-        }
-    }
-}
-
-private fun formatAudioDelayMs(ms: Long): String = if (ms > 0L) "+$ms ms" else "$ms ms"
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun AudioSyncStepButton(
-    onClick: () -> Unit,
-    content: @Composable () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = AvpColors.SurfaceElevated,
-            focusedContainerColor = AvpColors.Primary,
-            contentColor = Color.White,
-            focusedContentColor = Color.White
-        )
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            content()
-        }
-    }
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun LiveAudioSyncBar(
-    audioDelayMs: Long,
-    onDecrease: () -> Unit,
-    onIncrease: () -> Unit
-) {
-    val barFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        runCatching { barFocus.requestFocus() }
-    }
-
-    val subtitleText = when {
-        audioDelayMs == 0L -> str(R.string.audio_synced_hint)
-        audioDelayMs > 0L -> str(R.string.audio_delayed_hint)
-        else -> str(R.string.audio_advanced_hint)
-    }
-
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier
-            .width(620.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(AvpColors.Background.copy(alpha = 0.86f))
-            .border(1.5.dp, AvpColors.Primary.copy(alpha = 0.85f), RoundedCornerShape(18.dp))
-            .focusRequester(barFocus)
-            .focusable()
-            .padding(horizontal = 24.dp, vertical = 18.dp)
-    ) {
-        Text(text = str(R.string.live_audio_sync), style = MaterialTheme.typography.titleMedium, color = AvpColors.TextSecondary)
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(24.dp)
-        ) {
-            AudioSyncStepButton(onClick = onDecrease) {
-                Icon(Icons.Rounded.ChevronLeft, contentDescription = str(R.string.cd_advance_audio), modifier = Modifier.size(26.dp))
-                Text("− 50ms", style = MaterialTheme.typography.titleMedium)
-            }
-
-            Text(
-                text = formatAudioDelayMs(audioDelayMs),
-                style = MaterialTheme.typography.displaySmall,
-                fontWeight = FontWeight.Bold,
-                color = if (audioDelayMs == 0L) AvpColors.Secondary else AvpColors.FavoriteGold
-            )
-
-            AudioSyncStepButton(onClick = onIncrease) {
-                Text("+ 50ms", style = MaterialTheme.typography.titleMedium)
-                Icon(Icons.Rounded.ChevronRight, contentDescription = str(R.string.cd_delay_audio), modifier = Modifier.size(26.dp))
-            }
-        }
-
-        Text(text = subtitleText, style = MaterialTheme.typography.labelMedium, color = AvpColors.TextSecondary)
-    }
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun TrackOptionList(
-    tracks: List<TrackOption>,
-    selectedId: Int,
-    emptyText: String,
-    onSelect: (Int) -> Unit
-) {
-    if (tracks.isEmpty()) {
-        Text(emptyText, style = MaterialTheme.typography.bodyMedium, color = AvpColors.TextSecondary)
-    } else {
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(tracks, key = { it.id }) { track ->
-                val isSelected = track.id == selectedId
-                Surface(
-                    onClick = { onSelect(track.id) },
-                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                    colors = ClickableSurfaceDefaults.colors(
-                        containerColor = if (isSelected) AvpColors.Primary.copy(alpha = 0.25f) else AvpColors.Surface,
-                        focusedContainerColor = AvpColors.Primary,
-                        contentColor = AvpColors.TextPrimary,
-                        focusedContentColor = Color.White
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(track.name, style = MaterialTheme.typography.titleMedium)
-                        if (isSelected) {
-                            Text(str(R.string.badge_active), style = MaterialTheme.typography.labelMedium, color = AvpColors.Secondary)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun AudioSettingsDialog(
-    tracks: List<TrackOption>,
-    selectedId: Int,
-    audioDelayMs: Long,
-    onSelectTrack: (Int) -> Unit,
-    onOpenLiveSync: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    AvpDialogContainer(width = 460.dp, verticalSpacing = 12.dp, onDismiss = onDismiss) {
-        Text(str(R.string.audio), style = MaterialTheme.typography.headlineMedium, color = AvpColors.TextPrimary)
-
-        Surface(
-            onClick = onOpenLiveSync,
-            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-            colors = ClickableSurfaceDefaults.colors(
-                containerColor = AvpColors.Surface,
-                focusedContainerColor = AvpColors.Primary,
-                contentColor = AvpColors.TextPrimary,
-                focusedContentColor = Color.White
-            ),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(str(R.string.audio_sync_live), style = MaterialTheme.typography.titleMedium)
-                    Text(text = str(R.string.audio_sync_live_hint), style = MaterialTheme.typography.labelMedium, color = AvpColors.TextSecondary)
-                }
-                Text(
-                    text = formatAudioDelayMs(audioDelayMs),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = if (audioDelayMs == 0L) AvpColors.Secondary else AvpColors.FavoriteGold
-                )
-            }
-        }
-
-        Text(str(R.string.audio_tracks), style = MaterialTheme.typography.labelMedium, color = AvpColors.TextMuted)
-        TrackOptionList(tracks = tracks, selectedId = selectedId, emptyText = str(R.string.no_audio_tracks), onSelect = onSelectTrack)
-    }
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun TrackPickerDialog(
-    title: String,
-    tracks: List<TrackOption>,
-    selectedId: Int,
-    onSelect: (Int) -> Unit,
-    onDismiss: () -> Unit
-) {
-    AvpDialogContainer(width = 420.dp, verticalSpacing = 10.dp, onDismiss = onDismiss) {
-        Text(title, style = MaterialTheme.typography.titleLarge, color = AvpColors.TextPrimary)
-        TrackOptionList(tracks = tracks, selectedId = selectedId, emptyText = str(R.string.no_tracks), onSelect = onSelect)
-    }
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun UpNextCornerCard(
-    nextTitle: String,
-    secondsRemaining: Int,
-    onPlayNow: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    val playNowFocusRequester = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        // Request focus after any HUD-hide focus pass (30ms) so Play Now always wins focus cleanly
-        delay(60)
-        runCatching { playNowFocusRequester.requestFocus() }
-    }
-    Column(
-        modifier = Modifier
-            .width(340.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(Color(0xEB101524))
-            .border(BorderStroke(1.5.dp, AvpColors.Primary.copy(alpha = 0.7f)), RoundedCornerShape(16.dp))
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Text(
-            text = str(R.string.up_next_in, secondsRemaining),
-            style = MaterialTheme.typography.labelMedium,
-            color = AvpColors.Secondary,
-            fontWeight = FontWeight.Bold
-        )
-        Text(
-            text = nextTitle,
-            style = MaterialTheme.typography.titleMedium,
-            color = Color.White,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Surface(
-                onClick = onPlayNow,
-                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
-                colors = ClickableSurfaceDefaults.colors(
-                    containerColor = AvpColors.Primary,
-                    focusedContainerColor = AvpColors.PrimaryGlow,
-                    contentColor = Color.White,
-                    focusedContentColor = Color.White
-                ),
-                border = ClickableSurfaceDefaults.border(
-                    focusedBorder = Border(BorderStroke(2.dp, Color.White))
-                ),
-                modifier = Modifier
-                    .weight(1f)
-                    .focusRequester(playNowFocusRequester)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(str(R.string.play_now), style = MaterialTheme.typography.labelLarge)
-                }
-            }
-            Surface(
-                onClick = onDismiss,
-                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
-                colors = ClickableSurfaceDefaults.colors(
-                    containerColor = AvpColors.SurfaceElevated,
-                    focusedContainerColor = AvpColors.Primary,
-                    contentColor = AvpColors.TextSecondary,
-                    focusedContentColor = Color.White
-                ),
-                border = ClickableSurfaceDefaults.border(
-                    focusedBorder = Border(BorderStroke(2.dp, Color.White))
-                )
-            ) {
-                Text(
-                    text = str(R.string.action_dismiss),
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
-                )
-            }
-        }
-    }
-}
-
-/**
- * Android 8.1 and older: shows LibVLC's video view as a plain window view behind the Compose
- * content instead of inside an AndroidView. LibVLC resizes its views from inside the layout pass;
- * inside Compose 1.7 on Android 7 that stalls the window's drawing for good, both when the player
- * opens and when it closes (frozen controls, IPTV video never sized, app hangs on Back).
- *
- * The view follows this placeholder's bounds (full screen, or the mini player in its corner), and
- * the placeholder clears its pixels so the video shows through, as a SurfaceView inside Compose does.
- */
-@Composable
-private fun WindowVideoHost(activity: Activity, controller: VlcPlayerController, isPipMode: Boolean) {
-    val host = remember {
-        VideoLayoutBoundary(activity).apply {
-            keepScreenOn = true
-            isFocusable = false
-            descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-        }
-    }
-    DisposableEffect(host) {
-        val root = activity.findViewById<ViewGroup>(android.R.id.content)
-        // Index 0: behind the ComposeView
-        root.addView(host, 0, android.widget.FrameLayout.LayoutParams(0, 0))
-        controller.attachView(host.videoLayout)
-        onDispose {
-            controller.detachView(host.videoLayout)
-            root.removeView(host)
-        }
-    }
-    LaunchedEffect(host, isPipMode) { applySurfaceOverlayMode(host, isPipMode) }
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .onGloballyPositioned { coords ->
-                val bounds = coords.boundsInRoot()
-                val lp = host.layoutParams ?: return@onGloballyPositioned
-                val w = bounds.width.roundToInt()
-                val h = bounds.height.roundToInt()
-                if (lp.width != w || lp.height != h) {
-                    lp.width = w
-                    lp.height = h
-                    host.layoutParams = lp
-                }
-                host.translationX = bounds.left
-                host.translationY = bounds.top
-            }
-            .drawBehind { drawRect(Color.Transparent, blendMode = BlendMode.Clear) }
-    )
-}
-
-private fun applySurfaceOverlayMode(view: View, mediaOverlay: Boolean) {
-    // Only adjust the video SurfaceView; never touch LibVLC's surface_subtitles which must stay
-    // above surface_video (setZOrderMediaOverlay(true)) so subtitles aren't obscured behind video.
-    val videoSurface = view.findViewById<View>(org.videolan.R.id.surface_video) as? SurfaceView
-    if (videoSurface != null) {
-        videoSurface.setZOrderMediaOverlay(mediaOverlay)
-        videoSurface.setZOrderOnTop(false)
-    }
-}
-
-private enum class BarVerdict {
-    TOO_DARK,
-    CROP_TO_FIT,
-    FULL_FRAME
-}
-
-/**
- * Fast (<1ms) Stage 2 pixel analysis on a 160x90 frame to detect burned-in black bars
- * (letterboxed, pillarboxed, or windowboxed) while ignoring dark/fade-in scenes.
- */
-private fun analyzeFrameBlackBars(bitmap: Bitmap, reusableBuffer: IntArray? = null): BarVerdict {
-    val w = bitmap.width
-    val h = bitmap.height
-    if (w < 32 || h < 32) return BarVerdict.TOO_DARK
-
-    val needed = w * h
-    val pixels = if (reusableBuffer != null && reusableBuffer.size >= needed) reusableBuffer else IntArray(needed)
-    bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
-
-    fun luma(px: Int): Int {
-        val r = (px shr 16) and 0xFF
-        val g = (px shr 8) and 0xFF
-        val b = px and 0xFF
-        return (77 * r + 150 * g + 29 * b) shr 8
-    }
-
-    // Verify center 50% of the frame has real visual content (avoid false crops on black fades)
-    var centerSum = 0L
-    var centerCount = 0
-    val cx0 = w / 4
-    val cx1 = (w * 3) / 4
-    val cy0 = h / 4
-    val cy1 = (h * 3) / 4
-    for (y in cy0 until cy1 step 2) {
-        val rowOff = y * w
-        for (x in cx0 until cx1 step 2) {
-            centerSum += luma(pixels[rowOff + x])
-            centerCount++
-        }
-    }
-    if (centerCount == 0 || (centerSum / centerCount) < 16L) {
-        return BarVerdict.TOO_DARK
-    }
-
-    val blackThreshold = 18
-    fun isBlackRow(y: Int): Boolean {
-        val rowOff = y * w
-        var nonBlack = 0
-        val maxAllowed = (w * 0.05f).toInt().coerceAtLeast(1)
-        for (x in 0 until w) {
-            if (luma(pixels[rowOff + x]) > blackThreshold) {
-                nonBlack++
-                if (nonBlack > maxAllowed) return false
-            }
-        }
-        return true
-    }
-
-    fun isBlackCol(x: Int): Boolean {
-        var nonBlack = 0
-        val maxAllowed = (h * 0.05f).toInt().coerceAtLeast(1)
-        for (y in 0 until h) {
-            if (luma(pixels[y * w + x]) > blackThreshold) {
-                nonBlack++
-                if (nonBlack > maxAllowed) return false
-            }
-        }
-        return true
-    }
-
-    var top = 0
-    while (top < h / 3 && isBlackRow(top)) top++
-    var bottom = 0
-    while (bottom < h / 3 && isBlackRow(h - 1 - bottom)) bottom++
-
-    var left = 0
-    while (left < w / 3 && isBlackCol(left)) left++
-    var right = 0
-    while (right < w / 3 && isBlackCol(w - 1 - right)) right++
-
-    val topFrac = top.toFloat() / h.toFloat()
-    val bottomFrac = bottom.toFloat() / h.toFloat()
-    val leftFrac = left.toFloat() / w.toFloat()
-    val rightFrac = right.toFloat() / w.toFloat()
-
-    val symmetricVert = topFrac >= 0.08f && bottomFrac >= 0.08f && abs(topFrac - bottomFrac) <= 0.05f
-    val symmetricHoriz = leftFrac >= 0.10f && rightFrac >= 0.10f && abs(leftFrac - rightFrac) <= 0.05f
-    val windowBoxed = topFrac >= 0.07f && bottomFrac >= 0.07f && leftFrac >= 0.07f && rightFrac >= 0.07f
-
-    return if (windowBoxed || symmetricVert || symmetricHoriz) {
-        BarVerdict.CROP_TO_FIT
-    } else {
-        BarVerdict.FULL_FRAME
     }
 }

@@ -29,7 +29,8 @@ data class IptvChannel(
     val streamUrl: String,
     val country: String,
     val category: String = "",
-    val logoUrl: String = ""
+    val logoUrl: String = "",
+    val guideId: String = ""
 ) {
     val firstLetter: Char
         get() {
@@ -130,60 +131,49 @@ class IptvRepository(private val context: Context) {
         return String(chars)
     }
 
-    suspend fun isCacheStale(maxAgeMs: Long = 12L * 60L * 60L * 1000L): Boolean = withContext(Dispatchers.IO) {
-        val newestFile = cacheDir.listFiles()?.maxOfOrNull { it.lastModified() } ?: 0L
-        if (newestFile == 0L) return@withContext true
-        lastUpdatedMs = newestFile
-        (System.currentTimeMillis() - newestFile) >= maxAgeMs
+    private fun sources(urls: Set<String>) = defaultPlaylists + urls.map { it.trim() }
+        .filter { it.isNotEmpty() }.distinct().map { ("custom_" + stableUrlHash(it)) to it }
+
+    suspend fun isCacheStale(): Boolean = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        sources(cachedCustomUrls.orEmpty()).any { (name, _) ->
+            now - File(cacheDir, "$name.m3u").lastModified() !in 0 until COUNTRY_TTL_MS
+        }
     }
 
     suspend fun loadCountryGroups(
         customUrls: Set<String> = emptySet(),
+        refreshStale: Boolean = false,
         forceRefresh: Boolean = false
     ): Result<List<IptvCountryGroup>> = withContext(Dispatchers.IO) {
-        if (!forceRefresh && cachedCustomUrls == customUrls) {
+        if (!forceRefresh && !refreshStale && cachedCustomUrls == customUrls) {
             memoryCache?.let { return@withContext Result.success(it) }
         }
 
         try {
             val loadStartMs = android.os.SystemClock.elapsedRealtime()
             val semaphore = Semaphore(6)
-            val cleanCustomUrls = customUrls.map { it.trim() }.filter { it.isNotBlank() }.distinct()
-
-            // Fetch all default + custom playlists concurrently in one coroutineScope, then merge in deterministic order
-            val jobs = defaultPlaylists + cleanCustomUrls.map { "custom_${stableUrlHash(it)}" to it }
-            val texts = coroutineScope {
+            val jobs = sources(customUrls)
+            val files = coroutineScope {
                 jobs.map { (cacheName, url) ->
                     async {
                         semaphore.withPermit {
                             kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                            fetchOrReadCache(cacheName, url, forceRefresh)
+                            fetchOrReadCache(cacheName, url, forceRefresh, ttl = COUNTRY_TTL_MS)
                         }
                     }
                 }.awaitAll()
             }
-            val defaultTexts = texts.take(defaultPlaylists.size)
-            val customTexts = texts.drop(defaultPlaylists.size)
-
             val allChannels = ArrayList<IptvChannel>(16384)
             val seenUrls = HashSet<String>(16384)
-            var anySuccess = false
-
-            for ((texts, fallbackCountry) in listOf(defaultTexts to "International", customTexts to "Custom Playlist")) {
-                for (text in texts) {
-                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                    if (!text.isNullOrBlank()) {
-                        anySuccess = true
-                        for (ch in parseM3u(text, defaultCountry = fallbackCountry)) {
-                            if (seenUrls.add(ch.streamUrl)) allChannels.add(ch)
-                        }
-                    }
+            for ((index, file) in files.withIndex()) {
+                if (file == null) continue
+                val country = if (index < defaultPlaylists.size) "International" else "Custom Playlist"
+                for (ch in readPlaylist(file, country, false)) {
+                    if (seenUrls.add(ch.streamUrl)) allChannels.add(ch)
                 }
             }
-
-            if (!anySuccess && allChannels.isEmpty()) {
-                error(str(R.string.err_download_iptv))
-            }
+            if (allChannels.isEmpty()) error(str(R.string.err_download_iptv))
 
             val grouped = groupByCountry(allChannels)
             memoryCache = grouped
@@ -221,7 +211,7 @@ class IptvRepository(private val context: Context) {
         try {
             val startMs = android.os.SystemClock.elapsedRealtime()
             val semaphore = Semaphore(6)
-            val texts = coroutineScope {
+            val files = coroutineScope {
                 source.playlists.mapIndexed { idx, playlist ->
                     async {
                         semaphore.withPermit {
@@ -233,11 +223,9 @@ class IptvRepository(private val context: Context) {
             val other = str(R.string.iptv_group_other)
             val seenUrls = HashSet<String>()
             val byGroup = LinkedHashMap<String, MutableList<IptvChannel>>()
-            var anySuccess = false
-            for ((playlist, text) in texts) {
-                if (text.isNullOrBlank()) continue
-                anySuccess = true
-                for (ch in parseM3u(text, defaultCountry = playlist.region.orEmpty(), groupTitleAsCategory = true)) {
+            for ((playlist, file) in files) {
+                if (file == null) continue
+                for (ch in readPlaylist(file, playlist.region.orEmpty(), true)) {
                     if (!seenUrls.add(ch.streamUrl)) continue
                     val name = playlist.fixedGroup ?: when (source.grouping) {
                         IptvGrouping.REGION -> playlist.region ?: ch.category.ifBlank { other }
@@ -247,7 +235,7 @@ class IptvRepository(private val context: Context) {
                     byGroup.getOrPut(key) { ArrayList() }.add(ch.copy(country = key))
                 }
             }
-            if (!anySuccess) error(str(R.string.err_download_iptv))
+            if (byGroup.isEmpty()) error(str(R.string.err_download_iptv))
             val groups = sortChannelGroups(byGroup, trailingLabel = other) { IptvSource.displayName(it) }
             sourceCache.put(source, groups)
             Log.i(IPTV_TAG, "Loaded ${source.label}: ${groups.sumOf { it.channels.size }} channels in ${groups.size} groups in ${android.os.SystemClock.elapsedRealtime() - startMs} ms")
@@ -356,48 +344,65 @@ class IptvRepository(private val context: Context) {
         return null
     }
 
-    private fun fetchOrReadCache(cacheName: String, urlString: String, forceRefresh: Boolean, dir: File = cacheDir): String? {
-        val cacheFile = File(dir, "$cacheName.m3u")
-        if (!forceRefresh && cacheFile.exists() && (System.currentTimeMillis() - cacheFile.lastModified()) < ONE_DAY_MS) {
-            runCatching { return cacheFile.readText() }
+    /** Keep concurrent downloads on disk. Parse one source at a time in playlist order. */
+    private suspend fun fetchOrReadCache(
+        cacheName: String, urlString: String, forceRefresh: Boolean, dir: File = cacheDir,
+        ttl: Long = ONE_DAY_MS
+    ): File? {
+        val cache = File(dir, "$cacheName.m3u")
+        val stale = cache.takeIf { it.isFile && it.length() > 0 }
+        if (!forceRefresh && stale != null && System.currentTimeMillis() - stale.lastModified() in 0 until ttl) {
+            return stale
         }
-
-        val downloaded = downloadText(urlString)
-        if (!downloaded.isNullOrBlank()) {
-            runCatching { cacheFile.writeTextAtomic(downloaded, "$cacheName.${Thread.currentThread().id}.tmp") }
-            return downloaded
-        }
-
-        // Fallback to stale cache if offline
-        if (cacheFile.exists()) {
-            return runCatching { cacheFile.readText() }.getOrNull()
-        }
-        return null
-    }
-
-    private fun downloadText(urlString: String): String? {
-        return runCatching {
-            val conn = openConnectionWithRedirects(
-                urlString = urlString,
-                connectTimeoutMs = 10_000,
-                readTimeoutMs = 15_000
-            ) ?: return@runCatching null
+        try {
+            val connection = openConnectionWithRedirects(urlString, 10_000, 15_000) ?: return stale
             try {
-                if (conn.responseCode in 200..299) {
-                    conn.inputStream.bufferedReader().use { it.readText() }
-                } else {
-                    Log.w(IPTV_TAG, "HTTP ${conn.responseCode} fetching $urlString")
-                    null
+                if (connection.responseCode !in 200..299) return stale
+                val temp = File.createTempFile("playlist", ".tmp", dir)
+                try {
+                    connection.inputStream.buffered().use { input ->
+                        temp.outputStream().buffered().use { output ->
+                            val buffer = ByteArray(32768)
+                            while (true) {
+                                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                                val size = input.read(buffer)
+                                if (size < 0) break
+                                output.write(buffer, 0, size)
+                            }
+                        }
+                    }
+                    val valid = temp.useLines { lines ->
+                        lines.any { it.trimStart().startsWith("#EXTINF", ignoreCase = true) }
+                    }
+                    if (!valid || !temp.renameTo(cache)) return stale
+                    return cache
+                } finally {
+                    temp.delete()
                 }
             } finally {
-                conn.disconnect()
+                connection.disconnect()
             }
-        }.onFailure {
-            Log.w(IPTV_TAG, "Failed to download $urlString: ${it.message}")
-        }.getOrNull()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(IPTV_TAG, "Playlist $cacheName unavailable: " + e.javaClass.simpleName)
+            return stale
+        }
+    }
+
+    private suspend fun readPlaylist(file: File, fallback: String, asCategory: Boolean): List<IptvChannel> {
+        val context = kotlinx.coroutines.currentCoroutineContext()
+        return try {
+            file.useLines { lines ->
+                parseLines(lines.onEach { context.ensureActive() }, fallback, asCategory)
+            }
+        } catch (_: java.io.IOException) {
+            emptyList()
+        }
     }
 
     companion object {
+        private const val COUNTRY_TTL_MS = 12L * 60 * 60 * 1000
         private const val ONE_DAY_MS = 24L * 60L * 60L * 1000L
         private val HEX_CHARS = "0123456789abcdef".toCharArray()
         private val COUNTRY_NOISE = setOf("undefined", "uncategorized", "other")
@@ -453,14 +458,19 @@ class IptvRepository(private val context: Context) {
             content: String,
             defaultCountry: String = "International",
             groupTitleAsCategory: Boolean = false
+        ): List<IptvChannel> = parseLines(content.lineSequence(), defaultCountry, groupTitleAsCategory)
+
+        private fun parseLines(
+            lines: Sequence<String>, defaultCountry: String, groupTitleAsCategory: Boolean
         ): List<IptvChannel> {
             val result = ArrayList<IptvChannel>(2048)
             var pendingName: String? = null
             var pendingCountry: String = defaultCountry
             var pendingCategory: String = ""
+            var pendingGuideId = ""
             var pendingLogo: String = ""
 
-            content.lineSequence().forEach { rawLine ->
+            lines.forEach { rawLine ->
                 val line = rawLine.trim()
                 if (line.isEmpty()) return@forEach
 
@@ -474,6 +484,7 @@ class IptvRepository(private val context: Context) {
                     }
 
                     val rawGroup = extractAttr(line, attrEnd, "group-title")
+                    pendingGuideId = extractAttr(line, attrEnd, "tvg-id")
                     pendingLogo = extractAttr(line, attrEnd, "tvg-logo")
 
                     if (groupTitleAsCategory) {
@@ -510,13 +521,15 @@ class IptvRepository(private val context: Context) {
                                 streamUrl = url,
                                 country = pendingCountry,
                                 category = pendingCategory,
-                                logoUrl = pendingLogo
+                                logoUrl = pendingLogo,
+                                guideId = pendingGuideId
                             )
                         )
                     }
                     pendingName = null
                     pendingCountry = defaultCountry
                     pendingCategory = ""
+                    pendingGuideId = ""
                     pendingLogo = ""
                 }
             }

@@ -1,6 +1,11 @@
 package com.avp.tv
 
 import com.avp.tv.i18n.str
+import androidx.compose.material.icons.rounded.Home
+import com.avp.tv.ui.components.AvpContextDialog
+import com.avp.tv.ui.components.AvpDialogActionRow
+import com.avp.tv.data.model.FileFormatUtils
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
@@ -17,52 +22,35 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import com.avp.tv.data.iptv.IptvSource
 import com.avp.tv.data.prefs.SettingsRepository.Keys
-import androidx.compose.material.icons.rounded.ChevronLeft
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Lan
-import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.PlayCircleFilled
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -82,21 +70,14 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
-import androidx.tv.material3.Border
-import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
-import androidx.tv.material3.MaterialTheme
 import com.avp.tv.ui.theme.Surface
 import androidx.tv.material3.Text
 import com.avp.tv.player.PlayerScreen
@@ -126,9 +107,19 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK) &&
+            packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN)) {
+            requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER
+        }
         setContent {
-            AvpTheme {
-                AvpRootApp(viewModel = viewModel)
+            val preferences by viewModel.settings.collectAsStateWithLifecycle()
+            val density = LocalDensity.current
+            val scale = preferences.interfaceScale / 100f
+            androidx.compose.runtime.CompositionLocalProvider(
+                com.avp.tv.ui.theme.LocalHighContrast provides preferences.highContrast,
+                LocalDensity provides androidx.compose.ui.unit.Density(density.density * scale, density.fontScale)
+            ) {
+                AvpTheme { AvpRootApp(viewModel = viewModel) }
             }
         }
     }
@@ -147,23 +138,24 @@ private enum class PipCorner {
 @OptIn(ExperimentalTvMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
 private fun AvpRootApp(viewModel: MainViewModel) {
-    val selectedSection by viewModel.selectedSection.collectAsState()
-    val settings by viewModel.settings.collectAsState()
-    val settingsLoaded by viewModel.settingsLoaded.collectAsState()
-    val isAppUnlocked by viewModel.isAppUnlocked.collectAsState()
-    val playbackSession by viewModel.playbackSession.collectAsState()
-    val isPipMode by viewModel.isPipMode.collectAsState()
+    val selectedSection by viewModel.selectedSection.collectAsStateWithLifecycle()
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val settingsLoaded by viewModel.settingsLoaded.collectAsStateWithLifecycle()
+    val isAppUnlocked by viewModel.isAppUnlocked.collectAsStateWithLifecycle()
+    val playbackSession by viewModel.playbackSession.collectAsStateWithLifecycle()
+    val isPipMode by viewModel.isPipMode.collectAsStateWithLifecycle()
     val isBrowserOpen by remember(viewModel) {
         viewModel.browserState.map { it.server != null }.distinctUntilChanged()
-    }.collectAsState(initial = false)
+    }.collectAsStateWithLifecycle(initialValue = false)
     val isIptvCountryOpen by remember(viewModel) {
         viewModel.iptvState.map { it.selectedCountry != null }.distinctUntilChanged()
-    }.collectAsState(initial = false)
+    }.collectAsStateWithLifecycle(initialValue = false)
     val iptvSource by remember(viewModel) {
         viewModel.iptvState.map { it.source }.distinctUntilChanged()
-    }.collectAsState(initial = IptvSource.COUNTRIES)
+    }.collectAsStateWithLifecycle(initialValue = IptvSource.COUNTRIES)
 
-    val isNavRailHidden = settings.navRailHidden
+    val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600
+    val isNavRailHidden = settings.navRailHidden || compact
     var isNavRailPeeking by remember { mutableStateOf(false) }
     var lastPeekDismissMs by remember { mutableLongStateOf(0L) }
     var bounceFocusToken by remember { mutableIntStateOf(0) }
@@ -212,7 +204,7 @@ private fun AvpRootApp(viewModel: MainViewModel) {
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(AvpColors.AmbientBackdrop)
+            .then(if (settings.highContrast) Modifier.background(Color.Black) else Modifier.background(AvpColors.AmbientBackdrop))
             .onPreviewKeyEvent { keyEvent ->
                 val native = keyEvent.nativeKeyEvent
                 val showingMain = playbackSession == null || isPipMode
@@ -245,6 +237,16 @@ private fun AvpRootApp(viewModel: MainViewModel) {
             // Brief blank obsidian backdrop while DataStore loads lock state (<15ms)
         } else {
             val isLocked = settings.passwordProtectEnabled && settings.appPassword.isNotBlank() && !isAppUnlocked
+            val pending by viewModel.resumeRequest.collectAsStateWithLifecycle()
+            if (!isLocked) pending?.let { request ->
+                AvpContextDialog(request.currentItem.name, onDismiss = { viewModel.resolveResume(null) }) { focus ->
+                    AvpDialogActionRow(Icons.Rounded.PlayCircleFilled,
+                        str(R.string.continue_watching) + "  " + FileFormatUtils.formatDuration(request.startPositionMs),
+                        modifier = Modifier.focusRequester(focus)) { viewModel.resolveResume(true) }
+                    AvpDialogActionRow(Icons.Rounded.History, str(R.string.play_from_beginning)) { viewModel.resolveResume(false) }
+                    AvpDialogActionRow(Icons.Rounded.Close, str(R.string.action_cancel)) { viewModel.resolveResume(null) }
+                }
+            }
             val activeSession = playbackSession
             val showMainApp = !isLocked && (activeSession == null || isPipMode)
 
@@ -345,9 +347,9 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                         ) { pane ->
                             if (pane == "BROWSER") {
                                 if (isBrowserOpen) {
-                                    val browserState by viewModel.browserState.collectAsState()
-                                    val favoriteUris by viewModel.favoriteUris.collectAsState()
-                                    val watchHistoryMap by viewModel.watchHistoryMap.collectAsState()
+                                    val browserState by viewModel.browserState.collectAsStateWithLifecycle()
+                                    val favoriteUris by viewModel.favoriteUris.collectAsStateWithLifecycle()
+                                    val watchHistoryMap by viewModel.watchHistoryMap.collectAsStateWithLifecycle()
                                     FileBrowserScreen(
                                         state = browserState,
                                         favoriteUris = favoriteUris,
@@ -370,20 +372,22 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                             } else {
                                 val targetSection = NavSection.entries.firstOrNull { it.name == pane } ?: selectedSection
                                 when (targetSection) {
+                                    NavSection.HOME -> com.avp.tv.ui.home.HomeScreen(viewModel)
                                     NavSection.FAVORITES -> {
-                                        val favorites by viewModel.favorites.collectAsState()
+                                        val favorites by viewModel.favorites.collectAsStateWithLifecycle()
                                         FavoritesScreen(
                                             favorites = favorites,
                                             onOpenFavorite = viewModel::openFavorite,
+                                            onMoveFavorite = viewModel::moveFavorite,
                                             onRenameFavorite = viewModel::renameFavorite,
                                             onRemoveFavorite = viewModel::removeFavorite
                                         )
                                     }
 
                                     NavSection.NETWORK -> {
-                                        val servers by viewModel.servers.collectAsState()
-                                        val discoveredDevices by viewModel.discoveredDevices.collectAsState()
-                                        val isScanningLan by viewModel.isScanningLan.collectAsState()
+                                        val servers by viewModel.servers.collectAsStateWithLifecycle()
+                                        val discoveredDevices by viewModel.discoveredDevices.collectAsStateWithLifecycle()
+                                        val isScanningLan by viewModel.isScanningLan.collectAsStateWithLifecycle()
                                         NetworkScreen(
                                             servers = servers,
                                             discoveredDevices = discoveredDevices,
@@ -399,7 +403,7 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                                     }
 
                                     NavSection.RECENT -> {
-                                        val watchHistory by viewModel.watchHistory.collectAsState()
+                                        val watchHistory by viewModel.watchHistory.collectAsStateWithLifecycle()
                                         ContinueWatchingScreen(
                                             history = watchHistory,
                                             onResume = viewModel::playFromHistory,
@@ -411,8 +415,8 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                                     }
 
                                     NavSection.IPTV -> {
-                                        val iptvState by viewModel.iptvState.collectAsState()
-                                        val favoriteUris by viewModel.favoriteUris.collectAsState()
+                                        val iptvState by viewModel.iptvState.collectAsStateWithLifecycle()
+                                        val favoriteUris by viewModel.favoriteUris.collectAsStateWithLifecycle()
                                         IptvScreen(
                                             state = iptvState,
                                             favoriteUris = favoriteUris,
@@ -440,10 +444,10 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                                     }
 
                                     NavSection.SETTINGS -> {
-                                        val servers by viewModel.servers.collectAsState()
-                                        val discoveredDevices by viewModel.discoveredDevices.collectAsState()
-                                        val isSyncing by viewModel.isSyncing.collectAsState()
-                                        val syncStatusText by viewModel.syncStatusText.collectAsState()
+                                        val servers by viewModel.servers.collectAsStateWithLifecycle()
+                                        val discoveredDevices by viewModel.discoveredDevices.collectAsStateWithLifecycle()
+                                        val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
+                                        val syncStatusText by viewModel.syncStatusText.collectAsStateWithLifecycle()
                                         SettingsScreen(
                                             settings = settings,
                                             servers = servers,
@@ -681,491 +685,5 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                 .align(Alignment.BottomEnd)
                 .padding(28.dp)
         )
-    }
-}
-
-@Composable
-private fun AvpToastOverlay(
-    viewModel: MainViewModel,
-    modifier: Modifier = Modifier
-) {
-    val toastMessage by viewModel.toastMessage.collectAsState()
-    LaunchedEffect(toastMessage) {
-        if (toastMessage != null) {
-            delay(2600)
-            viewModel.clearToast()
-        }
-    }
-    AnimatedVisibility(
-        visible = toastMessage != null,
-        enter = fadeIn(),
-        exit = fadeOut(),
-        modifier = modifier
-    ) {
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(12.dp))
-                .background(AvpColors.SurfaceElevated)
-                .padding(horizontal = 20.dp, vertical = 12.dp)
-        ) {
-            Text(
-                text = toastMessage ?: "",
-                style = MaterialTheme.typography.titleMedium,
-                color = AvpColors.TextPrimary
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class, ExperimentalComposeUiApi::class)
-@Composable
-private fun PasswordLockScreen(
-    onUnlockAttempt: (String) -> Boolean
-) {
-    var password by remember { mutableStateOf("") }
-    var showError by remember { mutableStateOf(false) }
-    val passwordFocus = remember { FocusRequester() }
-
-    LaunchedEffect(Unit) {
-        delay(50)
-        runCatching { passwordFocus.requestFocus() }
-    }
-
-    // Consume Back presses while locked so they cannot interact with any underlying PlayerScreen
-    BackHandler(enabled = true) {}
-
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(AvpColors.AmbientBackdrop)
-            .focusGroup()
-            .focusProperties {
-                @Suppress("DEPRECATION")
-                exit = { FocusRequester.Cancel }
-            }
-            .pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) {
-                        awaitPointerEvent().changes.forEach { it.consume() }
-                    }
-                }
-            },
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            modifier = Modifier
-                .width(420.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .background(AvpColors.SurfaceElevated)
-                .border(1.dp, AvpColors.Divider, RoundedCornerShape(22.dp))
-                .padding(32.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(56.dp)
-                    .clip(CircleShape)
-                    .background(AvpColors.Primary.copy(alpha = 0.18f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Lock,
-                    contentDescription = null,
-                    tint = AvpColors.Primary,
-                    modifier = Modifier.size(28.dp)
-                )
-            }
-
-            Text(
-                text = str(R.string.app_locked),
-                style = MaterialTheme.typography.headlineMedium,
-                color = AvpColors.TextPrimary
-            )
-            Text(
-                text = str(R.string.enter_password_continue),
-                style = MaterialTheme.typography.bodyMedium,
-                color = AvpColors.TextSecondary
-            )
-
-            OutlinedTextField(
-                value = password,
-                onValueChange = {
-                    password = it
-                    showError = false
-                },
-                label = { Text(str(R.string.password)) },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = AvpColors.Primary,
-                    unfocusedBorderColor = AvpColors.Divider,
-                    focusedTextColor = AvpColors.TextPrimary,
-                    unfocusedTextColor = AvpColors.TextPrimary,
-                    focusedLabelColor = AvpColors.Primary,
-                    unfocusedLabelColor = AvpColors.TextSecondary,
-                    cursorColor = AvpColors.Primary
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRequester(passwordFocus)
-            )
-
-            if (showError) {
-                Text(
-                    text = str(R.string.incorrect_password),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = AvpColors.Danger
-                )
-            }
-
-            Surface(
-                onClick = {
-                    if (!onUnlockAttempt(password)) {
-                        showError = true
-                        password = ""
-                    }
-                },
-                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-                scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
-                colors = ClickableSurfaceDefaults.colors(
-                    containerColor = AvpColors.Primary,
-                    focusedContainerColor = AvpColors.PrimaryGlow,
-                    contentColor = Color(0xFF061124),
-                    focusedContentColor = Color.White
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Box(modifier = Modifier.padding(vertical = 13.dp), contentAlignment = Alignment.Center) {
-                    Text(str(R.string.action_unlock), style = MaterialTheme.typography.titleMedium)
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun AvpNavRail(
-    selected: NavSection,
-    isHidden: Boolean,
-    pipTitle: String?,
-    initialFocusRequester: FocusRequester? = null,
-    onToggleHideRail: () -> Unit,
-    onExpandPip: () -> Unit,
-    onClosePip: () -> Unit,
-    iptvSource: IptvSource = IptvSource.COUNTRIES,
-    onSelectIptvSource: (IptvSource) -> Unit = {},
-    onSelect: (NavSection) -> Unit
-) {
-    var railHasFocus by remember { mutableStateOf(false) }
-    // IPTV is a drop-down: Countries plus one entry per FAST service
-    var iptvExpanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(selected == NavSection.IPTV) }
-    val railAlphaState = animateFloatAsState(
-        targetValue = if (railHasFocus) 1f else 0.84f,
-        animationSpec = tween(160),
-        label = "railAlpha"
-    )
-
-    Column(
-        modifier = Modifier
-            .width(178.dp)
-            .fillMaxHeight()
-            .background(AvpColors.SurfaceGlass)
-            .onFocusChanged { railHasFocus = it.hasFocus }
-            .graphicsLayer { alpha = railAlphaState.value }
-            .padding(horizontal = 14.dp, vertical = 22.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        // Brand Header
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.PlayCircleFilled,
-                contentDescription = null,
-                tint = AvpColors.Primary,
-                modifier = Modifier.size(30.dp)
-            )
-            Column {
-                Text(
-                    text = "AVP",
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = AvpColors.TextPrimary,
-                    letterSpacing = 1.sp
-                )
-                Text(
-                    text = str(R.string.app_tagline),
-                    fontSize = 10.sp,
-                    color = AvpColors.Secondary
-                )
-            }
-        }
-
-        Spacer(Modifier.height(14.dp))
-
-        val focusMod: (NavSection) -> Modifier = { section ->
-            if (selected == section && initialFocusRequester != null) Modifier.focusRequester(initialFocusRequester) else Modifier
-        }
-        listOf(
-            Triple(NavSection.FAVORITES, Icons.Rounded.Star, AvpColors.FavoriteGold),
-            Triple(NavSection.NETWORK, Icons.Rounded.Lan, AvpColors.Primary),
-            Triple(NavSection.RECENT, Icons.Rounded.History, AvpColors.Secondary)
-        ).forEach { (section, icon, accent) ->
-            NavRailItem(
-                icon = icon,
-                label = section.label,
-                selected = selected == section,
-                accent = accent,
-                modifier = focusMod(section),
-                onClick = { onSelect(section) }
-            )
-        }
-        NavRailItem(
-            icon = Icons.Rounded.LiveTv,
-            label = NavSection.IPTV.label,
-            selected = selected == NavSection.IPTV,
-            accent = Color(0xFF9B7BFF),
-            modifier = focusMod(NavSection.IPTV),
-            trailingIcon = if (iptvExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-            onClick = {
-                if (selected != NavSection.IPTV) {
-                    iptvExpanded = true
-                    onSelect(NavSection.IPTV)
-                } else {
-                    iptvExpanded = !iptvExpanded
-                }
-            }
-        )
-
-        if (iptvExpanded) {
-            // Scrolls on its own so a long list of services never pushes Settings off screen
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(start = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                IptvSource.entries.forEach { source ->
-                    NavRailSubItem(
-                        label = if (source == IptvSource.COUNTRIES) str(R.string.iptv_source_countries) else source.label,
-                        selected = selected == NavSection.IPTV && iptvSource == source,
-                        accent = Color(0xFF9B7BFF),
-                        onClick = { onSelectIptvSource(source) }
-                    )
-                }
-            }
-        } else {
-            Spacer(Modifier.weight(1f))
-        }
-
-        if (pipTitle != null) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(AvpColors.Primary.copy(alpha = 0.16f))
-                    .border(1.dp, AvpColors.Primary.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
-                    .padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = str(R.string.now_playing),
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = AvpColors.Secondary,
-                    letterSpacing = 0.8.sp
-                )
-                Text(
-                    text = pipTitle,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                )
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    PipRailActionButton(
-                        icon = Icons.Rounded.OpenInFull,
-                        label = str(R.string.full_screen),
-                        contentDescription = str(R.string.cd_expand),
-                        primary = true,
-                        onClick = onExpandPip
-                    )
-                    PipRailActionButton(
-                        icon = Icons.Rounded.Close,
-                        label = str(R.string.close_pip),
-                        contentDescription = str(R.string.close_pip),
-                        primary = false,
-                        onClick = onClosePip
-                    )
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-        }
-
-        NavRailItem(
-            icon = if (isHidden) Icons.Rounded.ChevronRight else Icons.Rounded.ChevronLeft,
-            label = if (isHidden) str(R.string.action_unhide) else str(R.string.action_hide),
-            selected = false,
-            accent = AvpColors.Primary,
-            onClick = onToggleHideRail
-        )
-
-        NavRailItem(
-            icon = Icons.Rounded.Settings,
-            label = NavSection.SETTINGS.label,
-            selected = selected == NavSection.SETTINGS,
-            accent = AvpColors.TextSecondary,
-            modifier = focusMod(NavSection.SETTINGS),
-            onClick = { onSelect(NavSection.SETTINGS) }
-        )
-    }
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun PipRailActionButton(
-    icon: ImageVector,
-    label: String,
-    contentDescription: String,
-    primary: Boolean,
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (primary) AvpColors.Primary else AvpColors.SurfaceElevated,
-            focusedContainerColor = if (primary) AvpColors.PrimaryGlow else AvpColors.Danger,
-            contentColor = if (primary) Color.White else AvpColors.TextSecondary,
-            focusedContentColor = Color.White
-        ),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = if (primary) 6.dp else 5.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(icon, contentDescription = contentDescription, modifier = Modifier.size(13.dp))
-            Spacer(Modifier.width(5.dp))
-            Text(label, fontSize = 11.sp, fontWeight = if (primary) FontWeight.Bold else FontWeight.SemiBold)
-        }
-    }
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun navRailColors(selected: Boolean) = ClickableSurfaceDefaults.colors(
-    containerColor = if (selected) AvpColors.SurfaceElevated else Color.Transparent,
-    focusedContainerColor = AvpColors.SurfaceFocused,
-    contentColor = if (selected) Color.White else AvpColors.TextSecondary,
-    focusedContentColor = Color.White
-)
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun navRailBorder() = ClickableSurfaceDefaults.border(
-    focusedBorder = Border(BorderStroke(2.dp, AvpColors.Primary))
-)
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun NavRailItem(
-    icon: ImageVector,
-    label: String,
-    selected: Boolean,
-    accent: Color,
-    modifier: Modifier = Modifier,
-    trailingIcon: ImageVector? = null,
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
-        colors = navRailColors(selected),
-        border = navRailBorder(),
-        modifier = modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .width(3.dp)
-                    .height(20.dp)
-                    .clip(CircleShape)
-                    .background(if (selected) accent else Color.Transparent)
-            )
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = if (selected) accent else AvpColors.TextSecondary,
-                modifier = Modifier.size(21.dp)
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.weight(1f)
-            )
-            if (trailingIcon != null) {
-                Icon(
-                    imageVector = trailingIcon,
-                    contentDescription = null,
-                    tint = AvpColors.TextSecondary,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        }
-    }
-}
-
-/** A compact entry under an expanded rail item (the IPTV sources). */
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun NavRailSubItem(
-    label: String,
-    selected: Boolean,
-    accent: Color,
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.03f),
-        colors = navRailColors(selected),
-        border = navRailBorder(),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(6.dp)
-                    .clip(CircleShape)
-                    .background(if (selected) accent else AvpColors.TextSecondary.copy(alpha = 0.35f))
-            )
-            Text(
-                text = label,
-                fontSize = 13.sp,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-            )
-        }
     }
 }

@@ -3,15 +3,14 @@ package com.avp.tv.ui
 import com.avp.tv.i18n.str
 import com.avp.tv.R
 import android.app.Application
-import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
+import androidx.room.withTransaction
 import androidx.lifecycle.viewModelScope
 import com.avp.tv.AvpApplication
 import com.avp.tv.data.db.FavoriteEntity
 import com.avp.tv.data.db.ServerEntity
 import com.avp.tv.data.db.WatchHistoryEntity
 import com.avp.tv.data.iptv.IptvChannel
-import com.avp.tv.data.iptv.IptvCountryGroup
 import com.avp.tv.data.iptv.IptvSource
 import com.avp.tv.data.model.DiscoveredDevice
 import com.avp.tv.data.model.FileFormatUtils
@@ -42,107 +41,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-enum class NavSection(@androidx.annotation.StringRes val labelRes: Int) {
-    FAVORITES(R.string.nav_favorites),
-    NETWORK(R.string.nav_network),
-    RECENT(R.string.nav_recent),
-    IPTV(R.string.nav_iptv),
-    SETTINGS(R.string.nav_settings);
-
-    val label: String get() = str(labelRes)
-}
-
-@Immutable
-data class IptvUiState(
-    /** Which IPTV menu entry is showing: the country lists, or one FAST service. */
-    val source: IptvSource = IptvSource.COUNTRIES,
-    val countries: List<IptvCountryGroup> = emptyList(),
-    val selectedCountry: String? = null,
-    val isLoading: Boolean = false,
-    val isBackgroundUpdating: Boolean = false,
-    val lastUpdatedMs: Long = 0L,
-    val errorMessage: String? = null,
-    val searchQuery: String = "",
-    val savedChannelIndexByCountry: Map<String, Int> = emptyMap(),
-    val selectedCategoryByCountry: Map<String, String?> = emptyMap(),
-    val savedCountryGridIndex: Int = 0,
-    val deadChannelUrls: Set<String> = emptySet(),
-    val showHiddenChannels: Boolean = false,
-    val isCheckingStreams: Boolean = false,
-    val streamCheckCheckedCount: Int = 0,
-    val streamCheckTotalCount: Int = 0
-) {
-    val totalChannels: Int
-        get() = countries.sumOf { it.channels.size }
-
-    val activeCountryGroup: IptvCountryGroup?
-        get() = selectedCountry?.let { name -> countries.firstOrNull { it.country == name } }
-
-    val activeSavedChannelIndex: Int
-        get() = selectedCountry?.let { savedChannelIndexByCountry[it] } ?: 0
-
-    val activeSelectedCategory: String?
-        get() = selectedCountry?.let { selectedCategoryByCountry[it] }
-}
-
-@Immutable
-data class BrowserStackEntry(
-    val label: String,
-    val path: String,
-    val directUri: String? = null
-)
-
-@Immutable
-data class BrowserUiState(
-    val server: NetworkServer? = null,
-    val currentPath: String = "",
-    val currentDirectUri: String? = null,
-    val navStack: List<BrowserStackEntry> = emptyList(),
-    val rawItems: List<NetworkFileItem> = emptyList(),
-    val visibleItems: List<NetworkFileItem> = emptyList(),
-    val isLoading: Boolean = false,
-    val isRefreshing: Boolean = false,
-    val errorMessage: String? = null,
-    val sortOrder: SortOrder = SortOrder.NAME_ASC,
-    val viewMode: ViewMode = ViewMode.LIST,
-    val searchQuery: String = "",
-    val initialScrollIndex: Int = 0
-) {
-    val breadcrumbs: List<String>
-        get() {
-            if (navStack.isNotEmpty()) return navStack.map { it.label }
-            val srv = server ?: return emptyList()
-            val list = mutableListOf(srv.name)
-            if (currentPath.isNotBlank()) {
-                list.addAll(currentPath.split('/').filter { it.isNotBlank() })
-            }
-            return list
-        }
-
-    val currentFolderUri: String
-        get() = currentDirectUri?.takeIf { it.isNotBlank() }
-            ?: server?.let { FileFormatUtils.buildVlcUri(it, currentPath) }
-            ?: ""
-}
-
-@Immutable
-data class PlaybackSession(
-    val currentItem: NetworkFileItem,
-    val playlist: List<NetworkFileItem>,
-    val currentIndex: Int,
-    val sidecarSubtitles: List<NetworkFileItem>,
-    val startPositionMs: Long,
-    val server: NetworkServer?,
-    val parentPath: String,
-    val parentDirectUri: String? = null,
-    val isIptv: Boolean = false,
-    val previousChannelItem: NetworkFileItem? = null
-)
 
 class MainViewModel(application: Application) : AndroidViewModel(application), PrefWriter {
 
@@ -174,11 +80,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
     val watchHistory: StateFlow<List<WatchHistoryEntity>> = db.watchHistoryDao().observeRecent()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val watchHistoryMap: StateFlow<Map<String, WatchHistoryEntity>> = watchHistory
-        .map { list -> list.associateBy { it.uri } }
-        .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
-
     val favoriteUris: StateFlow<Set<String>> = favorites
         .map { list -> list.map { it.fullUri }.toSet() }
         .flowOn(Dispatchers.Default)
@@ -191,6 +92,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
     val selectedSection: StateFlow<NavSection> = _selectedSection.asStateFlow()
 
     private val _browserState = MutableStateFlow(BrowserUiState())
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val watchHistoryMap = _browserState
+        .map { it.rawItems }
+        .distinctUntilChanged()
+        .map { items -> items.filter { !it.isDirectory }.map { it.fullUri } }
+        .flatMapLatest { uris ->
+            if (uris.isEmpty()) flowOf(emptyMap<String, WatchHistoryEntity>())
+            else combine(uris.chunked(900).map { db.watchHistoryDao().observeFiles(it) }) { chunks ->
+                chunks.asSequence().flatten().associateBy { it.uri }
+            }
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
     val browserState: StateFlow<BrowserUiState> = _browserState.asStateFlow()
 
     private val _iptvState = MutableStateFlow(IptvUiState())
@@ -217,8 +132,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
     private val _syncStatusText = MutableStateFlow<String?>(null)
     val syncStatusText: StateFlow<String?> = _syncStatusText.asStateFlow()
 
-    private val scrollMemory = object : LinkedHashMap<String, Int>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Int>?): Boolean = size > 256
+    private data class FolderFocus(val index: Int, val uri: String?)
+    private val scrollMemory = object : LinkedHashMap<String, FolderFocus>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, FolderFocus>?): Boolean = size > 256
     }
     private val deadChannelTimestamps = HashMap<String, Long>()
     private var loadJob: Job? = null
@@ -269,7 +185,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
                         networkRepo.sortAndFilter(curBrowser.rawItems, curBrowser.sortOrder, s.showHiddenFiles, curBrowser.searchQuery)
                     }
                     _browserState.update { state ->
-                        if (state.rawItems === curBrowser.rawItems) {
+                        if (state.rawItems === curBrowser.rawItems && state.searchQuery == curBrowser.searchQuery &&
+                            state.sortOrder == curBrowser.sortOrder) {
                             state.copy(visibleItems = sorted)
                         } else state
                     }
@@ -414,7 +331,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
             }
             val result = iptvRepo.loadCountryGroups(
                 customUrls = latestSettings.customIptvUrls,
-                forceRefresh = true
+                refreshStale = true
             )
             result.onSuccess { groups ->
                 _iptvState.update {
@@ -762,10 +679,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
         lanDiscovery.stopDiscovery()
     }
 
-    fun rememberScrollIndex(index: Int) {
+    private fun rememberScrollIndex(index: Int, uri: String? = null) {
         val st = _browserState.value
         val srv = st.server ?: return
-        scrollMemory[networkRepo.cacheKey(srv, st.currentPath, st.currentDirectUri)] = index
+        scrollMemory[networkRepo.cacheKey(srv, st.currentPath, st.currentDirectUri)] =
+            FolderFocus(index, uri ?: st.visibleItems.getOrNull(index)?.fullUri)
     }
 
     fun openDiscoveredDevice(device: DiscoveredDevice) {
@@ -779,9 +697,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
         openServer(transientServer, initialPath = "", initialDirectUri = device.uri)
     }
 
+    private fun folderKey(server: NetworkServer, path: String, direct: String?) =
+        java.util.UUID.nameUUIDFromBytes(networkRepo.cacheKey(server, path, direct).toByteArray()).toString()
+
+    private fun layoutFor(server: NetworkServer, path: String, direct: String?): Pair<ViewMode, SortOrder> {
+        val key = folderKey(server, path, direct)
+        val prefs = settings.value
+        val row = prefs.folderLayouts.find { it.startsWith("$key|") }?.split('|')
+        val view = ViewMode.entries.find { it.name == row?.getOrNull(1) } ?: prefs.defaultViewMode
+        val sort = SortOrder.entries.find { it.name == row?.getOrNull(2) } ?: prefs.defaultSortOrder
+        return view to sort
+    }
+
+    private fun rememberLayout() {
+        val state = _browserState.value
+        val key = folderKey(state.server ?: return, state.currentPath, state.currentDirectUri)
+        viewModelScope.launch { settingsRepo.saveFolderLayout(key, state.viewMode, state.sortOrder) }
+    }
+
     fun openServer(server: NetworkServer, initialPath: String = "", initialDirectUri: String? = null) {
-        val currentSettings = settings.value
         val cleanPath = initialPath.trim('/')
+        val (view, sort) = layoutFor(server, cleanPath, initialDirectUri)
         val rootStack = mutableListOf(
             BrowserStackEntry(
                 label = server.name,
@@ -809,8 +745,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
                 currentDirectUri = initialDirectUri,
                 navStack = rootStack,
                 searchQuery = "",
-                sortOrder = currentSettings.defaultSortOrder,
-                viewMode = currentSettings.defaultViewMode,
+                sortOrder = sort,
+                viewMode = view,
                 errorMessage = null
             )
         }
@@ -860,7 +796,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
     }
 
     fun openDirectory(item: NetworkFileItem, currentFocusedIndex: Int) {
-        rememberScrollIndex(currentFocusedIndex)
+        rememberScrollIndex(currentFocusedIndex, item.fullUri)
         val newEntry = BrowserStackEntry(
             label = item.name,
             path = item.path.trim('/'),
@@ -871,8 +807,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
 
     private fun applyBrowserStack(stack: List<BrowserStackEntry>) {
         val top = stack.last()
+        val (view, sort) = layoutFor(_browserState.value.server ?: return, top.path, top.directUri)
         _browserState.update {
             it.copy(
+                viewMode = view,
+                sortOrder = sort,
                 currentPath = top.path,
                 currentDirectUri = top.directUri,
                 navStack = stack,
@@ -909,8 +848,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
         val server = state.server ?: return
         val path = state.currentPath
         val directUri = state.currentDirectUri
-        val showHidden = settings.value.showHiddenFiles
-        val savedIndex = scrollMemory[networkRepo.cacheKey(server, path, directUri)] ?: 0
+        val saved = scrollMemory[networkRepo.cacheKey(server, path, directUri)] ?: FolderFocus(0, null)
 
         loadJob?.cancel()
         filterJob?.cancel()
@@ -923,45 +861,40 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
                 }
             }
 
-            val cachedEntry = networkRepo.getCachedEntry(server, path, directUri)
-            val cacheAgeMs = cachedEntry?.let { System.currentTimeMillis() - it.timestampMs } ?: Long.MAX_VALUE
-            val isFreshCache = cachedEntry != null && cachedEntry.items.isNotEmpty() && cacheAgeMs < 5 * 60_000L
-
-            if (isFreshCache && !forceRefresh) {
-                val sorted = withContext(Dispatchers.Default) {
-                    networkRepo.sortAndFilter(cachedEntry!!.items, _browserState.value.sortOrder, showHidden, _browserState.value.searchQuery)
+            // A search or sort can change while a NAS is responding or while sorting a large folder.
+            suspend fun publish(items: List<NetworkFileItem>, refreshing: Boolean) {
+                while (true) {
+                    val filter = _browserState.value
+                    val hidden = latestSettings.showHiddenFiles
+                    val sorted = withContext(Dispatchers.Default) {
+                        networkRepo.sortAndFilter(items, filter.sortOrder, hidden, filter.searchQuery)
+                    }
+                    val current = _browserState.value
+                    if (filter.sortOrder != current.sortOrder || filter.searchQuery != current.searchQuery ||
+                        hidden != latestSettings.showHiddenFiles) continue
+                    updateIfSameDir {
+                        it.copy(rawItems = items, visibleItems = sorted, isLoading = false,
+                            isRefreshing = refreshing, errorMessage = null,
+                            initialScrollIndex = saved.index, initialFocusUri = saved.uri)
+                    }
+                    return
                 }
+            }
+
+            val cached = networkRepo.getCachedEntry(server, path, directUri)
+            if (cached != null && cached.items.isNotEmpty()) {
+                val fresh = !forceRefresh && System.currentTimeMillis() - cached.timestampMs in 0 until 300_000L
+                publish(cached.items, refreshing = !fresh)
+                if (fresh) return@launch
+            } else {
                 updateIfSameDir {
-                    it.copy(rawItems = cachedEntry!!.items, visibleItems = sorted, isLoading = false, isRefreshing = false, errorMessage = null, initialScrollIndex = savedIndex)
+                    it.copy(rawItems = emptyList(), visibleItems = emptyList(), isLoading = true,
+                        isRefreshing = false, errorMessage = null, initialScrollIndex = saved.index, initialFocusUri = saved.uri)
                 }
-                return@launch
             }
-
-            val needsFullLoad = cachedEntry == null || cachedEntry.items.isEmpty()
-            val staleSorted = if (!needsFullLoad) {
-                withContext(Dispatchers.Default) {
-                    networkRepo.sortAndFilter(cachedEntry!!.items, _browserState.value.sortOrder, showHidden, _browserState.value.searchQuery)
-                }
-            } else emptyList()
-            updateIfSameDir {
-                it.copy(
-                    rawItems = if (needsFullLoad) emptyList() else cachedEntry!!.items,
-                    visibleItems = staleSorted,
-                    isLoading = needsFullLoad,
-                    isRefreshing = !needsFullLoad,
-                    errorMessage = null,
-                    initialScrollIndex = savedIndex
-                )
-            }
-
             val result = networkRepo.listDirectory(server, path, directUri = directUri, forceRefresh = true)
             result.onSuccess { items ->
-                val sorted = withContext(Dispatchers.Default) {
-                    networkRepo.sortAndFilter(items, _browserState.value.sortOrder, settings.value.showHiddenFiles, _browserState.value.searchQuery)
-                }
-                updateIfSameDir {
-                    it.copy(rawItems = items, visibleItems = sorted, isLoading = false, isRefreshing = false, errorMessage = null, initialScrollIndex = savedIndex)
-                }
+                publish(items, refreshing = false)
             }.onFailure { err ->
                 updateIfSameDir {
                     it.copy(isLoading = false, isRefreshing = false, errorMessage = err.message ?: str(R.string.err_open_location))
@@ -987,6 +920,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
                 if (cur.server?.id == expectedServerId &&
                     cur.currentPath == expectedPath &&
                     cur.currentDirectUri == expectedDirectUri &&
+                    latestSettings.showHiddenFiles == showHidden &&
                     cur.rawItems === items &&
                     cur.searchQuery == query &&
                     cur.sortOrder == sortOrder
@@ -999,11 +933,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
         val snapshot = _browserState.value
         val next = SortOrder.entries[(snapshot.sortOrder.ordinal + 1) % SortOrder.entries.size]
         refilterCurrentDirectory(sortOrder = next, query = snapshot.searchQuery)
+        rememberLayout()
     }
 
     fun toggleViewMode() {
         val next = if (_browserState.value.viewMode == ViewMode.LIST) ViewMode.GRID else ViewMode.LIST
         _browserState.update { it.copy(viewMode = next) }
+        rememberLayout()
     }
 
     fun updateSearchQuery(query: String) {
@@ -1039,6 +975,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
             ),
             addedToast = str(R.string.pinned_to_favorites_name, defaultAlias)
         )
+    }
+
+    fun moveFavorite(id: Long, direction: Int) {
+        viewModelScope.launch {
+            db.withTransaction {
+                val dao = db.favoriteDao()
+                val items = dao.getAll().toMutableList()
+                val from = items.indexOfFirst { it.id == id }
+                val to = from + direction
+                if (from < 0 || to !in items.indices) return@withTransaction
+                Collections.swap(items, from, to)
+                val now = System.currentTimeMillis()
+                items.forEachIndexed { index, item ->
+                    if (index != item.sortOrder) dao.update(item.copy(sortOrder = index, updatedAtMs = now))
+                }
+            }
+            scheduleBackgroundSync()
+        }
     }
 
     fun renameFavorite(favorite: FavoriteEntity, newAlias: String) {
@@ -1097,7 +1051,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
         val visibleIdx = state.visibleItems.indexOfFirst { it.fullUri == item.fullUri }
         if (visibleIdx >= 0) {
             rememberScrollIndex(visibleIdx)
-            _browserState.update { it.copy(initialScrollIndex = visibleIdx) }
+            _browserState.update { it.copy(initialScrollIndex = visibleIdx, initialFocusUri = item.fullUri) }
         }
         val subtitles = if (server != null) {
             networkRepo.findSidecarSubtitles(server, state.currentPath, item.name, state.currentDirectUri)
@@ -1116,7 +1070,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
                     0L
                 }
             }
-            startSession(PlaybackSession(
+            if (!requestPlayback(PlaybackSession(
                 currentItem = item,
                 playlist = if (videoPlaylist.isEmpty()) listOf(item) else videoPlaylist,
                 currentIndex = index,
@@ -1125,7 +1079,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
                 server = server,
                 parentPath = state.currentPath,
                 parentDirectUri = state.currentDirectUri
-            ))
+            ))) return@launch
         }
     }
 
@@ -1135,6 +1089,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
         "http", "https", "rtsp", "rtmp" -> NetworkProtocol.HTTP
         "upnp" -> NetworkProtocol.UPNP
         else -> NetworkProtocol.SMB
+    }
+
+    private val _resumeRequest = MutableStateFlow<PlaybackSession?>(null)
+    val resumeRequest = _resumeRequest.asStateFlow()
+    private var decision: kotlinx.coroutines.CompletableDeferred<Boolean?>? = null
+
+    fun resolveResume(resume: Boolean?) {
+        _resumeRequest.value = null
+        decision?.complete(resume)
+        decision = null
+    }
+
+    private suspend fun requestPlayback(session: PlaybackSession): Boolean {
+        resolveResume(null)
+        val position = PlaybackPolicy.resume(settings.value.resumeMode, session.startPositionMs, session.isIptv)
+        val resume = if (position > 0 && settings.value.resumeMode == ResumeMode.ASK) {
+            val answer = kotlinx.coroutines.CompletableDeferred<Boolean?>()
+            decision = answer
+            _resumeRequest.value = session
+            answer.await() ?: return false
+        } else true
+        startSession(session.copy(startPositionMs = if (resume) position else 0L))
+        return true
     }
 
     /** Shows [session] in the player and remembers it for saving progress after the player closes. */
@@ -1158,7 +1135,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
                 0L
             }
             val parentUri = if (!isLiveIptv) entry.uri.substringBeforeLast('/', "").ifBlank { null } else null
-            startSession(PlaybackSession(
+            if (!requestPlayback(PlaybackSession(
                 currentItem = item,
                 playlist = listOf(item),
                 currentIndex = 0,
@@ -1168,7 +1145,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
                 parentPath = entry.parentPath,
                 parentDirectUri = parentUri,
                 isIptv = isLiveIptv
-            ))
+            ))) return@launch
 
             // Hydrate the sibling folder playlist in the background so Up Next, Auto-Play Next,
             // and Previous/Next episode controls work seamlessly when resuming from Continue Watching.
@@ -1224,7 +1201,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
             val startPos = if (!isLiveIptv && history != null && !history.completed && settings.value.resumeMode != ResumeMode.OFF) {
                 history.positionMs
             } else 0L
-            _playbackSession.value = PlaybackSession(
+            requestPlayback(PlaybackSession(
                 currentItem = item,
                 playlist = listOf(item),
                 currentIndex = 0,
@@ -1233,7 +1210,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
                 server = null,
                 parentPath = "",
                 isIptv = isLiveIptv
-            )
+            ))
         }
     }
 
@@ -1280,7 +1257,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
     fun saveWatchProgress(positionMs: Long, durationMs: Long) {
         val session = _playbackSession.value ?: lastPlaybackSession ?: return
         if (durationMs <= 0L) return
-        val completed = (positionMs.toFloat() / durationMs.toFloat()) >= 0.93f
+        val completed = PlaybackPolicy.completed(positionMs, durationMs)
         viewModelScope.launch {
             db.watchHistoryDao().upsert(
                 WatchHistoryEntity(
@@ -1430,7 +1407,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
                 val itemIdx = browser.visibleItems.indexOfFirst { it.fullUri == closingSession.currentItem.fullUri }
                 if (itemIdx >= 0) {
                     rememberScrollIndex(itemIdx)
-                    _browserState.update { it.copy(initialScrollIndex = itemIdx) }
+                    _browserState.update { it.copy(initialScrollIndex = itemIdx, initialFocusUri = closingSession.currentItem.fullUri) }
                 }
             } else {
                 val targetServer = closingSession.server

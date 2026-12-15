@@ -50,7 +50,7 @@ object AppLanguage {
     /** Saves the choice and rebuilds the UI in the new language. */
     fun set(activity: Activity, tag: String) {
         if (tag == currentTag(activity)) return
-        activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_TAG, tag).commit()
+        activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_TAG, tag).apply()
         Strings.init(wrap(activity.applicationContext))
         activity.recreate()
     }
@@ -65,14 +65,14 @@ object AppLanguage {
  */
 object Strings {
     @Volatile
-    private var context: Context? = null
+    private var resources: android.content.res.Resources? = null
 
     fun init(localized: Context) {
-        context = localized
+        resources = localized.resources
     }
 
     fun get(@StringRes id: Int, vararg args: Any): String {
-        val ctx = context ?: error("Strings.init() not called")
+        val ctx = resources ?: error("Strings.init() not called")
         return if (args.isEmpty()) ctx.getString(id) else ctx.getString(id, *args)
     }
 }

@@ -49,6 +49,7 @@ fun Surface(
     content: @Composable BoxScope.() -> Unit
 ) {
     val context = LocalContext.current
+    val contrast = LocalHighContrast.current
     val hasTouchscreen = remember(context) {
         context.packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
     }
@@ -80,7 +81,9 @@ fun Surface(
         shape = shape,
         colors = colors,
         scale = scale,
-        border = border,
+        border = if (contrast) ClickableSurfaceDefaults.border(
+            focusedBorder = Border(androidx.compose.foundation.BorderStroke(3.dp, androidx.compose.ui.graphics.Color.White))
+        ) else border,
         glow = glow,
         interactionSource = interactionSource,
         content = content

@@ -157,6 +157,19 @@ fun SettingsScreen(
             )
         }
 
+        item {
+            SettingCycleRow(str(R.string.interface_scale), "", settings.interfaceScale.toString() + "%") {
+                prefs.setPref(Keys.INTERFACE_SCALE, if (settings.interfaceScale >= 120) 90 else settings.interfaceScale + 10)
+            }
+        }
+        item {
+            SettingToggleRow(str(R.string.contrast_mode), "", settings.highContrast) {
+                prefs.setPref(Keys.HIGH_CONTRAST, !settings.highContrast)
+            }
+        }
+
+        item { SettingsTransfer(settings) }
+
         // --- Startup Screen ---
         item { SectionHeader(str(R.string.section_startup)) }
 
@@ -904,7 +917,7 @@ private fun SettingCycleRow(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(text = title, style = MaterialTheme.typography.titleMedium)
-                Text(text = subtitle, style = MaterialTheme.typography.bodyMedium, color = AvpColors.TextSecondary)
+                if (subtitle.isNotBlank()) Text(text = subtitle, style = MaterialTheme.typography.bodyMedium, color = AvpColors.TextSecondary)
             }
             Text(
                 text = value,

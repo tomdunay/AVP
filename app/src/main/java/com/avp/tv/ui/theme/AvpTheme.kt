@@ -12,6 +12,8 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Typography
 import androidx.tv.material3.darkColorScheme
 
+internal val LocalHighContrast = androidx.compose.runtime.staticCompositionLocalOf { false }
+
 object AvpColors {
     val Background = Color(0xFF090C12)
     val Surface = Color(0xFF121824)
@@ -25,7 +27,7 @@ object AvpColors {
     val Danger = Color(0xFFFF5C6C)
     val TextPrimary = Color(0xFFF2F6FF)
     val TextSecondary = Color(0xFF94A3B8)
-    val TextMuted = Color(0xFF64748B)
+    val TextMuted = Color(0xFF8999AF)
     val Divider = Color(0xFF1F2A3E)
 
     val AmbientBackdrop = Brush.linearGradient(
@@ -95,7 +97,7 @@ private val AvpTypography = Typography(
     ),
     labelMedium = TextStyle(
         fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
+        fontSize = 12.sp,
         lineHeight = 14.sp
     )
 )

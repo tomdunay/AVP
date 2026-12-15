@@ -29,6 +29,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -244,6 +246,7 @@ fun AvpDialogButton(
 @Composable
 fun AvpContextDialog(
     title: String,
+    scrollActions: Boolean = false,
     width: Dp = 420.dp,
     onDismiss: () -> Unit,
     content: @Composable ColumnScope.(firstItemFocus: FocusRequester) -> Unit
@@ -252,9 +255,6 @@ fun AvpContextDialog(
     // accidentally triggering the first menu item the moment the dialog opens.
     var hasSeenFreshKeyDown by remember { mutableStateOf(false) }
     val firstItemFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        runCatching { firstItemFocus.requestFocus() }
-    }
 
     AvpDialogContainer(
         width = width,
@@ -284,6 +284,7 @@ fun AvpContextDialog(
             false
         }
     ) {
+        LaunchedEffect(firstItemFocus) { runCatching { firstItemFocus.requestFocus() } }
         Text(
             text = title,
             style = MaterialTheme.typography.titleLarge,
@@ -292,7 +293,10 @@ fun AvpContextDialog(
             overflow = TextOverflow.Ellipsis
         )
         Spacer(Modifier.height(4.dp))
-        content(firstItemFocus)
+        if (scrollActions) Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            content(firstItemFocus)
+        } else content(firstItemFocus)
     }
 }
 

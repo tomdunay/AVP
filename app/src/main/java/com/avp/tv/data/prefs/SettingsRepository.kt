@@ -64,6 +64,9 @@ data class AppSettings(
     val iptvChannelGridView: Boolean = false,
     val customStartScreenEnabled: Boolean = false,
     val customStartScreen: String = "NETWORK",
+    val folderLayouts: Set<String> = emptySet(),
+    val interfaceScale: Int = 100,
+    val highContrast: Boolean = false,
     val navRailHidden: Boolean = false
 ) {
     val activeEnhancementCount: Int
@@ -117,6 +120,9 @@ class SettingsRepository(private val context: Context) {
         val IPTV_CHANNEL_GRID_VIEW = booleanPreferencesKey("iptv_channel_grid_view")
         val CUSTOM_START_SCREEN_ENABLED = booleanPreferencesKey("startup_custom_enabled")
         val CUSTOM_START_SCREEN = stringPreferencesKey("startup_custom_screen")
+        val FOLDER_LAYOUTS = stringSetPreferencesKey("folder_layouts")
+        val INTERFACE_SCALE = intPreferencesKey("interface_scale")
+        val HIGH_CONTRAST = booleanPreferencesKey("high_contrast")
         val NAV_RAIL_HIDDEN = booleanPreferencesKey("ui_nav_rail_hidden")
     }
 
@@ -157,6 +163,9 @@ class SettingsRepository(private val context: Context) {
             iptvChannelGridView = prefs[Keys.IPTV_CHANNEL_GRID_VIEW] ?: false,
             customStartScreenEnabled = prefs[Keys.CUSTOM_START_SCREEN_ENABLED] ?: false,
             customStartScreen = prefs[Keys.CUSTOM_START_SCREEN] ?: "NETWORK",
+            folderLayouts = prefs[Keys.FOLDER_LAYOUTS].orEmpty(),
+            interfaceScale = (prefs[Keys.INTERFACE_SCALE] ?: 100).coerceIn(90, 120),
+            highContrast = prefs[Keys.HIGH_CONTRAST] ?: false,
             navRailHidden = prefs[Keys.NAV_RAIL_HIDDEN] ?: false
         )
     }
@@ -244,6 +253,31 @@ class SettingsRepository(private val context: Context) {
             it[Keys.PINNED_IPTV_CHANNELS] = pinnedChannels
             it[Keys.HIDDEN_IPTV_CHANNELS] = hiddenChannels
             it[Keys.CUSTOM_IPTV_URLS] = customIptvUrls
+        }
+    }
+
+    suspend fun importPortableSettings(s: AppSettings) {
+        context.avpDataStore.edit {
+            it[Keys.INTERFACE_SCALE] = s.interfaceScale
+            it[Keys.HIGH_CONTRAST] = s.highContrast
+            it[Keys.SKIP_INTERVAL] = s.skipIntervalSeconds
+            it[Keys.RESUME_MODE] = s.resumeMode.name
+            it[Keys.AUTO_PLAY_NEXT] = s.autoPlayNext
+            it[Keys.VIEW_MODE] = s.defaultViewMode.name
+            it[Keys.SORT_ORDER] = s.defaultSortOrder.name
+            it[Keys.SHOW_ALPHABET_OVERLAY] = s.showAlphabetOverlay
+            it[Keys.IPTV_CHANNEL_GRID_VIEW] = s.iptvChannelGridView
+            it[Keys.NETWORK_CACHE_MS] = s.networkCacheMs
+            it[Keys.IPTV_BUFFER_MS] = s.iptvBufferMs
+            it[Keys.AUTO_LOWER_BITRATE] = s.autoLowerBitrate
+        }
+    }
+
+    suspend fun saveFolderLayout(key: String, view: ViewMode, sort: SortOrder) {
+        context.avpDataStore.edit { prefs ->
+            val kept = prefs[Keys.FOLDER_LAYOUTS].orEmpty().filterNot { it.startsWith("$key|") }
+                .sortedByDescending { it.substringAfterLast('|').toLongOrNull() ?: 0L }.take(255)
+            prefs[Keys.FOLDER_LAYOUTS] = kept.toSet() + listOf(key, view.name, sort.name, System.currentTimeMillis()).joinToString("|")
         }
     }
 
