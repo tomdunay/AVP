@@ -8,7 +8,6 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
-import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -52,15 +51,10 @@ data class AppSettings(
     val autoFrameRateMatch: Boolean = false,
     val passwordProtectEnabled: Boolean = false,
     val appPassword: String = "",
-    val passwordUpdatedAtMs: Long = 0L,
     val customIptvUrls: Set<String> = emptySet(),
     val pinnedIptvCountries: Set<String> = emptySet(),
     val pinnedIptvChannels: Set<String> = emptySet(),
     val hiddenIptvChannels: Set<String> = emptySet(),
-    val syncEnabled: Boolean = false,
-    val syncServerId: Long = -1L,
-    val syncFolderPath: String = "",
-    val lastSyncMs: Long = 0L,
     val iptvChannelGridView: Boolean = false,
     val customStartScreenEnabled: Boolean = false,
     val customStartScreen: String = "NETWORK",
@@ -108,15 +102,10 @@ class SettingsRepository(private val context: Context) {
         val AUTO_FPS = booleanPreferencesKey("enh_auto_fps")
         val PASSWORD_ENABLED = booleanPreferencesKey("sec_password_enabled")
         val APP_PASSWORD = stringPreferencesKey("sec_app_password")
-        val PASSWORD_UPDATED_AT_MS = longPreferencesKey("sec_password_updated_at_ms")
         val CUSTOM_IPTV_URLS = stringSetPreferencesKey("iptv_custom_urls")
         val PINNED_IPTV_COUNTRIES = stringSetPreferencesKey("iptv_pinned_countries")
         val PINNED_IPTV_CHANNELS = stringSetPreferencesKey("iptv_pinned_channels")
         val HIDDEN_IPTV_CHANNELS = stringSetPreferencesKey("iptv_hidden_channels")
-        val SYNC_ENABLED = booleanPreferencesKey("sync_enabled")
-        val SYNC_SERVER_ID = longPreferencesKey("sync_server_id")
-        val SYNC_FOLDER_PATH = stringPreferencesKey("sync_folder_path")
-        val LAST_SYNC_MS = longPreferencesKey("sync_last_ms")
         val IPTV_CHANNEL_GRID_VIEW = booleanPreferencesKey("iptv_channel_grid_view")
         val CUSTOM_START_SCREEN_ENABLED = booleanPreferencesKey("startup_custom_enabled")
         val CUSTOM_START_SCREEN = stringPreferencesKey("startup_custom_screen")
@@ -151,15 +140,10 @@ class SettingsRepository(private val context: Context) {
             autoFrameRateMatch = prefs[Keys.AUTO_FPS] ?: false,
             passwordProtectEnabled = prefs[Keys.PASSWORD_ENABLED] ?: false,
             appPassword = prefs[Keys.APP_PASSWORD] ?: "",
-            passwordUpdatedAtMs = prefs[Keys.PASSWORD_UPDATED_AT_MS] ?: 0L,
             customIptvUrls = prefs[Keys.CUSTOM_IPTV_URLS] ?: emptySet(),
             pinnedIptvCountries = prefs[Keys.PINNED_IPTV_COUNTRIES] ?: emptySet(),
             pinnedIptvChannels = prefs[Keys.PINNED_IPTV_CHANNELS] ?: emptySet(),
             hiddenIptvChannels = prefs[Keys.HIDDEN_IPTV_CHANNELS] ?: emptySet(),
-            syncEnabled = prefs[Keys.SYNC_ENABLED] ?: false,
-            syncServerId = prefs[Keys.SYNC_SERVER_ID] ?: -1L,
-            syncFolderPath = prefs[Keys.SYNC_FOLDER_PATH] ?: "",
-            lastSyncMs = prefs[Keys.LAST_SYNC_MS] ?: 0L,
             iptvChannelGridView = prefs[Keys.IPTV_CHANNEL_GRID_VIEW] ?: false,
             customStartScreenEnabled = prefs[Keys.CUSTOM_START_SCREEN_ENABLED] ?: false,
             customStartScreen = prefs[Keys.CUSTOM_START_SCREEN] ?: "NETWORK",
@@ -187,22 +171,12 @@ class SettingsRepository(private val context: Context) {
     suspend fun setPasswordProtectEnabled(enabled: Boolean) {
         context.avpDataStore.edit {
             it[Keys.PASSWORD_ENABLED] = enabled
-            it[Keys.PASSWORD_UPDATED_AT_MS] = System.currentTimeMillis()
         }
     }
 
     suspend fun setAppPassword(password: String) {
         context.avpDataStore.edit {
             it[Keys.APP_PASSWORD] = password
-            it[Keys.PASSWORD_UPDATED_AT_MS] = System.currentTimeMillis()
-        }
-    }
-
-    suspend fun applySyncedPassword(enabled: Boolean, password: String, updatedAtMs: Long) {
-        context.avpDataStore.edit {
-            it[Keys.PASSWORD_ENABLED] = enabled
-            it[Keys.APP_PASSWORD] = password
-            it[Keys.PASSWORD_UPDATED_AT_MS] = updatedAtMs
         }
     }
 
@@ -225,35 +199,8 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
-    /** Clears all hidden channels and returns the ones that were hidden. */
-    suspend fun unhideAllIptvChannels(): Set<String> {
-        var previous: Set<String> = emptySet()
-        context.avpDataStore.edit {
-            previous = it[Keys.HIDDEN_IPTV_CHANNELS] ?: emptySet()
-            it[Keys.HIDDEN_IPTV_CHANNELS] = emptySet()
-        }
-        return previous
-    }
-
-    suspend fun setSyncTarget(serverId: Long, folderPath: String) {
-        context.avpDataStore.edit {
-            it[Keys.SYNC_SERVER_ID] = serverId
-            it[Keys.SYNC_FOLDER_PATH] = folderPath.trim().trim('/', '\\')
-        }
-    }
-
-    suspend fun applySyncedSets(
-        pinnedCountries: Set<String>,
-        pinnedChannels: Set<String>,
-        hiddenChannels: Set<String>,
-        customIptvUrls: Set<String>
-    ) {
-        context.avpDataStore.edit {
-            it[Keys.PINNED_IPTV_COUNTRIES] = pinnedCountries
-            it[Keys.PINNED_IPTV_CHANNELS] = pinnedChannels
-            it[Keys.HIDDEN_IPTV_CHANNELS] = hiddenChannels
-            it[Keys.CUSTOM_IPTV_URLS] = customIptvUrls
-        }
+    suspend fun unhideAllIptvChannels() {
+        context.avpDataStore.edit { it[Keys.HIDDEN_IPTV_CHANNELS] = emptySet() }
     }
 
     suspend fun importPortableSettings(s: AppSettings) {

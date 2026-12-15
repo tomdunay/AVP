@@ -9,7 +9,6 @@ These are proposed tests. Passing the JVM suite alone does not establish any dev
 | BRAVIA or Google TV | Sustained D-pad scrolling, startup, memory pressure, focus after refresh and Back |
 | Shield or equivalent ARM64 | 4K HEVC, subtitles, frame-rate changes, multichannel audio |
 | Phone and tablet | Rotation during browse and playback, keyboard search, touch selection, menu, dialogs and picture-in-picture |
-| Two TVs and a test share | Concurrent updates, dropped connections, 1,200 watched items, favorite order, deleted records and interrupted writes |
 
 ## Repeatable scenarios
 
@@ -22,7 +21,7 @@ These are proposed tests. Passing the JVM suite alone does not establish any dev
 7. Change audio and subtitle tracks and timing, close and reopen the file. Switch files and confirm settings stay independent. Check sleep timer cancellation, expiry and automatic next episode.
 8. Repeat the same navigation at each scale in all seven locales. Test held OK, Back, fast repeated arrows, touch, and screen-reader labels. Confirm focus is always visible.
 9. Verify settings export and import using a test folder. Check that a canceled import and invalid file leave current settings intact.
-10. Use disposable sync data. Verify the backup is readable after two successful updates. Check that invalid and future versions do not overwrite the last valid data. Simulate concurrent writers and retry after the change warning.
+10. Upgrade a device with previously shared history. Verify local progress, favorites, IPTV pins and password protection still work while the NAS is disconnected.
 
 ## Measurements
 

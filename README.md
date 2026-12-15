@@ -22,13 +22,13 @@ The debug APK is under `app/build/outputs/apk/debug`. Reports are under `app/bui
 - Search from any IPTV screen to find channels across countries, custom M3U playlists and every provider. Results appear as sources load. Clear the field to return to the current list.
 - In a network folder, use the movie icon for season progress, the next unwatched episode and files ordered by modification date. Hold OK on a file or folder to import or remove local cover art. The browser remembers layout and sort overrides for up to 256 folders.
 - In the player, open Playback details for resolution, frame rate, the configured decoding mode, audio track and timing, subtitle delay and a sleep timer. The timer exits playback. It does not turn the TV off. Track IDs and timing preferences are remembered locally for up to 512 media items. Providers can change track IDs.
-- Use the arrows next to favorites to change their order. Multi-TV sync carries the new order.
-- Settings export covers layout, resume behavior, play-next, seeking and buffering. Import asks before replacing those preferences. Server credentials, lock settings, source URLs, sync configuration, watch history and device-specific decoder choices are excluded.
+- Use the arrows next to favorites to change their order.
+- Settings export covers layout, resume behavior, play-next, seeking and buffering. Import asks before replacing those preferences. Server credentials, lock settings, source URLs, watch history and device-specific decoder choices are excluded.
 - On phones with narrow screens the navigation rail opens from the menu button. Settings file selection requires a system document picker.
 
-## Sync compatibility
+## Device storage
 
-Update participating TVs together. Older builds can still truncate shared history to 200 entries. The new client retains complete history and keeps a previous valid snapshot alongside the shared file as `avp_sync.json.bak`. Both files contain private viewing and configuration data. Use the same access restrictions for both. Local database changes are transactional. The remote write includes a change check, but SMB does not provide a cross-device compare-and-swap in this implementation.
+Watch history, favorites, IPTV preferences and app locks are managed independently on each device. Existing shared files are left untouched.
 
 ## Packaging
 

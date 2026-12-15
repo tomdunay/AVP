@@ -7,10 +7,7 @@ import com.avp.tv.data.model.FileFormatUtils
 import com.avp.tv.data.model.NetworkFileItem
 import com.avp.tv.data.model.NetworkProtocol
 import com.avp.tv.data.model.NetworkServer
-import com.hierynomus.msdtyp.AccessMask
 import com.hierynomus.msfscc.FileAttributes
-import com.hierynomus.mssmb2.SMB2CreateDisposition
-import com.hierynomus.mssmb2.SMB2ShareAccess
 import com.hierynomus.smbj.SMBClient
 import com.hierynomus.smbj.SmbConfig
 import com.hierynomus.smbj.auth.AuthenticationContext
@@ -22,7 +19,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.FileNotFoundException
 import java.net.URLDecoder
-import java.util.EnumSet
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -91,7 +87,7 @@ class SmbBrowser {
         }
     }
 
-    // Per-server locks so one slow/unreachable NAS never blocks Multi-TV sync or browsing another server
+    // Per-server locks so one slow/unreachable NAS never blocks browsing another server
     private val serverLocks = ConcurrentHashMap<String, Any>()
     private fun lockForKey(key: String): Any = serverLocks.computeIfAbsent(key) { Any() }
 
@@ -324,85 +320,6 @@ class SmbBrowser {
         } else {
             combined.substring(0, firstSlash) to combined.substring(firstSlash + 1)
         }
-    }
-
-    suspend fun readTextFile(
-        server: NetworkServer,
-        relativePath: String
-    ): Result<String?> {
-        val (shareName, filePath) = resolveShareAndPath(server, relativePath)
-        if (shareName.isBlank()) return Result.failure(IllegalArgumentException("Share name is required to read sync file (set Sync Folder to <ShareName>/...)"))
-        if (filePath.isBlank()) return Result.failure(IllegalArgumentException("File path is required"))
-        return withSmbFallback(
-            server = server,
-            smbjBlock = {
-                val share = getFreshShare(server, shareName)
-                val smbPath = filePath.toSmbPath()
-                if (!share.fileExists(smbPath)) {
-                    null
-                } else {
-                    share.openFile(
-                        smbPath,
-                        EnumSet.of(AccessMask.GENERIC_READ),
-                        null,
-                        SMB2ShareAccess.ALL,
-                        SMB2CreateDisposition.FILE_OPEN,
-                        null
-                    ).use { file ->
-                        file.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                    }
-                }
-            },
-            jcifsFallback = { JcifsFallbackClient.readTextFile(server, shareName, filePath) }
-        )
-    }
-
-    suspend fun writeTextFile(
-        server: NetworkServer,
-        relativePath: String,
-        content: String
-    ): Result<Unit> {
-        val (shareName, filePath) = resolveShareAndPath(server, relativePath)
-        if (shareName.isBlank()) return Result.failure(IllegalArgumentException("Share name is required to write sync file (set Sync Folder to <ShareName>/...)"))
-        if (filePath.isBlank()) return Result.failure(IllegalArgumentException("File path is required"))
-        return withSmbFallback(
-            server = server,
-            smbjBlock = {
-                val share = getFreshShare(server, shareName)
-                val smbPath = filePath.toSmbPath()
-                val temporaryPath = smbPath + "." + java.util.UUID.randomUUID() + ".tmp"
-                val bytes = content.toByteArray(Charsets.UTF_8)
-                try {
-                    share.openFile(
-                        temporaryPath,
-                        EnumSet.of(AccessMask.GENERIC_WRITE, AccessMask.DELETE),
-                        EnumSet.of(FileAttributes.FILE_ATTRIBUTE_NORMAL),
-                        SMB2ShareAccess.ALL,
-                        SMB2CreateDisposition.FILE_OVERWRITE_IF,
-                        null
-                    ).use { file ->
-                        file.write(bytes, 0L)
-                        file.flush()
-                        file.rename(smbPath, true)
-                    }
-                } catch (atomicErr: Exception) {
-                    Log.w("AVP_SMB_WRITE", "Atomic write failed (${atomicErr.message}), overwriting in place")
-                    runCatching { share.rm(temporaryPath) }
-                    share.openFile(
-                        smbPath,
-                        EnumSet.of(AccessMask.GENERIC_WRITE),
-                        EnumSet.of(FileAttributes.FILE_ATTRIBUTE_NORMAL),
-                        SMB2ShareAccess.ALL,
-                        SMB2CreateDisposition.FILE_OVERWRITE_IF,
-                        null
-                    ).use { file ->
-                        file.write(bytes, 0L)
-                        file.flush()
-                    }
-                }
-            },
-            jcifsFallback = { JcifsFallbackClient.writeTextFile(server, shareName, filePath, content) }
-        )
     }
 
     fun closeAll() {

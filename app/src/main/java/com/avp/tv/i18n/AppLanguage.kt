@@ -9,7 +9,7 @@ import java.util.Locale
 
 /**
  * In-app language choice (Settings > Language). English is the base language; the others are
- * picked per device and stored locally (not synced between TVs).
+ * picked per device and stored locally.
  *
  * Works the same on every Android version: the Application and Activity contexts are wrapped with
  * the chosen locale in attachBaseContext, and changing it recreates the Activity.
@@ -77,5 +77,5 @@ object Strings {
     }
 }
 
-/** Shorthand: `str(R.string.settings)`, `str(R.string.last_synced_mins, mins)`. */
+/** Shorthand: `str(R.string.settings)`. */
 fun str(@StringRes id: Int, vararg args: Any): String = Strings.get(id, *args)

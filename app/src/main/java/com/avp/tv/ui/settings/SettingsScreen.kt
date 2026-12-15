@@ -8,7 +8,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,19 +15,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.Storage
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,7 +32,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
@@ -51,10 +41,6 @@ import androidx.tv.material3.MaterialTheme
 import com.avp.tv.ui.theme.Surface
 import androidx.tv.material3.Text
 import com.avp.tv.data.model.ColorPreset
-import com.avp.tv.data.model.DiscoveredDevice
-import com.avp.tv.data.model.NetworkFileItem
-import com.avp.tv.data.model.NetworkProtocol
-import com.avp.tv.data.model.NetworkServer
 import com.avp.tv.data.model.SharpeningLevel
 import com.avp.tv.data.prefs.AppSettings
 import com.avp.tv.data.prefs.PrefWriter
@@ -75,53 +61,18 @@ private val SKIP_OPTIONS = listOf(5, 10, 15, 30, 60)
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
-    servers: List<NetworkServer>,
-    discoveredDevices: List<DiscoveredDevice>,
-    isSyncing: Boolean,
-    syncStatusText: String?,
-    onBrowseSyncFolders: suspend (NetworkServer, String, String?) -> Result<List<NetworkFileItem>>,
-    onSelectSyncFolder: (NetworkServer, String) -> Unit,
     prefs: PrefWriter,
     onSetPasswordProtectEnabled: (Boolean) -> Unit,
     onSetAppPassword: (String) -> Unit,
-    onSetSyncEnabled: (Boolean) -> Unit,
-    onSetSyncTarget: (Long, String) -> Unit,
-    onSyncNow: () -> Unit,
     onResetEnhancements: () -> Unit,
     onClearCache: () -> Unit,
     onClearHistory: () -> Unit
 ) {
     var showPasswordDialog by remember { mutableStateOf(false) }
-    var showSyncFolderDialog by remember { mutableStateOf(false) }
     var showShareDialog by remember { mutableStateOf(false) }
     var showLanguageDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val canShareAvp = remember(context) { ShareSupport.isAvailable(context) }
-    val smbServers = remember(servers, discoveredDevices) {
-        val saved = servers.filter { it.protocol == NetworkProtocol.SMB }
-        val savedHosts = saved.map { it.host.lowercase() }.toSet()
-        val discovered = discoveredDevices
-            .filter { it.protocol == NetworkProtocol.SMB && it.host.lowercase() !in savedHosts }
-            .distinctBy { "${it.host.lowercase()}:${it.port}" }
-            .map { dev ->
-                NetworkServer(
-                    id = 0L,
-                    name = dev.name,
-                    protocol = NetworkProtocol.SMB,
-                    host = dev.host,
-                    port = dev.port
-                )
-            }
-        saved + discovered
-    }
-    val activeSyncServer = remember(smbServers, settings.syncServerId) {
-        smbServers.firstOrNull { it.id > 0L && it.id == settings.syncServerId }
-            ?: smbServers.firstOrNull {
-                it.name.contains("READYSHARE", ignoreCase = true) ||
-                    it.host.contains("READYSHARE", ignoreCase = true)
-            }
-            ?: smbServers.firstOrNull()
-    }
 
     LazyColumn(
         modifier = Modifier
@@ -372,67 +323,6 @@ fun SettingsScreen(
             )
         }
 
-        // --- Multi-TV Household Sync ---
-        item { SectionHeader(str(R.string.section_sync)) }
-
-        item {
-            SettingToggleRow(
-                title = str(R.string.auto_sync),
-                subtitle = str(R.string.auto_sync_sub),
-                checked = settings.syncEnabled,
-                onClick = { onSetSyncEnabled(!settings.syncEnabled) }
-            )
-        }
-
-        item {
-            val serverLabel = when {
-                smbServers.isEmpty() -> str(R.string.no_smb_server)
-                settings.syncServerId < 0L -> str(R.string.sync_server_auto, activeSyncServer?.name ?: "READYSHARE")
-                else -> activeSyncServer?.name ?: str(R.string.auto)
-            }
-            SettingCycleRow(
-                title = str(R.string.sync_smb_server),
-                subtitle = str(R.string.sync_smb_server_sub),
-                value = serverLabel,
-                onClick = {
-                    val savedIds = listOf(-1L) + smbServers.mapNotNull { it.id.takeIf { id -> id > 0L } }
-                    if (savedIds.size > 1) {
-                        onSetSyncTarget(savedIds.nextAfter(settings.syncServerId), settings.syncFolderPath)
-                    }
-                }
-            )
-        }
-
-        item {
-            val folderDisplay = settings.syncFolderPath.ifBlank {
-                if (activeSyncServer?.shareName?.isNotBlank() == true) str(R.string.share_root, activeSyncServer.shareName)
-                else str(R.string.browse_ellipsis)
-            }
-            SettingCycleRow(
-                title = str(R.string.sync_folder),
-                subtitle = str(R.string.sync_folder_sub),
-                value = folderDisplay,
-                accent = AvpColors.Secondary,
-                onClick = { showSyncFolderDialog = true }
-            )
-        }
-
-        item {
-            val statusSub = syncStatusText ?: if (settings.lastSyncMs > 0L) {
-                val mins = ((System.currentTimeMillis() - settings.lastSyncMs) / 60_000L).coerceAtLeast(0L)
-                if (mins == 0L) str(R.string.last_synced_now) else str(R.string.last_synced_mins, mins)
-            } else {
-                str(R.string.sync_now_sub)
-            }
-            SettingCycleRow(
-                title = str(R.string.sync_now),
-                subtitle = statusSub,
-                value = if (isSyncing) str(R.string.syncing) else str(R.string.sync_now),
-                accent = AvpColors.Primary,
-                onClick = { if (!isSyncing) onSyncNow() }
-            )
-        }
-
         // --- Share AVP (phones and tablets only) ---
         if (canShareAvp) {
             item { SectionHeader(str(R.string.section_share)) }
@@ -528,265 +418,6 @@ fun SettingsScreen(
         )
     }
 
-    if (showSyncFolderDialog) {
-        BrowseSyncFolderDialog(
-            availableServers = smbServers,
-            initialServer = activeSyncServer,
-            initialPath = settings.syncFolderPath,
-            onBrowseFolders = onBrowseSyncFolders,
-            onDismiss = { showSyncFolderDialog = false },
-            onSelect = { server, path ->
-                onSelectSyncFolder(server, path)
-                showSyncFolderDialog = false
-            }
-        )
-    }
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun BrowseSyncFolderDialog(
-    availableServers: List<NetworkServer>,
-    initialServer: NetworkServer?,
-    initialPath: String,
-    onBrowseFolders: suspend (NetworkServer, String, String?) -> Result<List<NetworkFileItem>>,
-    onDismiss: () -> Unit,
-    onSelect: (NetworkServer, String) -> Unit
-) {
-    var selectedServer by remember { mutableStateOf(initialServer) }
-    var currentPath by remember { mutableStateOf(initialPath.trim().trim('/', '\\')) }
-    var currentDirectUri by remember { mutableStateOf<String?>(null) }
-    var folders by remember { mutableStateOf<List<NetworkFileItem>>(emptyList()) }
-    var isLoading by remember { mutableStateOf(false) }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(selectedServer, currentPath, currentDirectUri) {
-        val srv = selectedServer ?: return@LaunchedEffect
-        isLoading = true
-        errorMsg = null
-        val res = onBrowseFolders(srv, currentPath, currentDirectUri)
-        isLoading = false
-        res.onSuccess { list ->
-            folders = list
-        }.onFailure { err ->
-            folders = emptyList()
-            errorMsg = err.message ?: str(R.string.unable_list_folders)
-        }
-    }
-
-    AvpDialogContainer(width = 560.dp, verticalSpacing = 12.dp, padding = 22.dp, onDismiss = onDismiss) {
-        val srv = selectedServer
-        val surfaceItemColors = ClickableSurfaceDefaults.colors(
-            containerColor = AvpColors.Surface,
-            focusedContainerColor = AvpColors.Primary,
-            contentColor = AvpColors.TextPrimary,
-            focusedContentColor = Color.White
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = if (srv == null) str(R.string.select_smb_server) else str(R.string.browse_sync_folder),
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = AvpColors.TextPrimary
-                )
-                if (srv != null) {
-                    val pathDisplay = buildString {
-                        append(srv.name)
-                        if (srv.shareName.isNotBlank()) append(" / ${srv.shareName}")
-                        if (currentPath.isNotBlank()) append(" / ${currentPath.replace("/", " / ")}")
-                    }
-                    Text(
-                        text = pathDisplay,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = AvpColors.Secondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            if (srv != null && availableServers.size > 1) {
-                Surface(
-                    onClick = {
-                        selectedServer = null
-                        currentPath = ""
-                        currentDirectUri = null
-                    },
-                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
-                    colors = ClickableSurfaceDefaults.colors(
-                        containerColor = AvpColors.Surface,
-                        focusedContainerColor = AvpColors.Primary,
-                        contentColor = AvpColors.TextSecondary,
-                        focusedContentColor = Color.White
-                    )
-                ) {
-                    Text(
-                        text = str(R.string.switch_server),
-                        style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
-                    )
-                }
-            }
-        }
-
-        if (srv == null) {
-            if (availableServers.isEmpty()) {
-                Text(
-                    text = str(R.string.no_smb_servers_found),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = AvpColors.TextSecondary
-                )
-            } else {
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.heightIn(max = 280.dp)
-                ) {
-                    items(availableServers, key = { "${it.id}_${it.host.lowercase()}_${it.port}_${it.shareName}" }) { server ->
-                        Surface(
-                            onClick = {
-                                selectedServer = server
-                                currentPath = ""
-                                currentDirectUri = null
-                            },
-                            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                            colors = surfaceItemColors,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Icon(Icons.Rounded.Storage, contentDescription = null, modifier = Modifier.size(20.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(server.name, style = MaterialTheme.typography.titleSmall)
-                                    Text(
-                                        text = if (server.shareName.isNotBlank()) "//${server.host}/${server.shareName}" else "//${server.host}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = AvpColors.TextSecondary
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
-            val canSelectCurrent = srv.shareName.isNotBlank() || currentPath.isNotBlank()
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                if (currentPath.isNotBlank()) {
-                    Surface(
-                        onClick = {
-                            currentPath = currentPath.substringBeforeLast('/', "")
-                            currentDirectUri = null
-                        },
-                        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                        colors = surfaceItemColors
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Text(str(R.string.action_up), style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
-                }
-
-                if (canSelectCurrent) {
-                    Surface(
-                        onClick = { onSelect(srv, currentPath) },
-                        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                        colors = ClickableSurfaceDefaults.colors(
-                            containerColor = AvpColors.Primary,
-                            focusedContainerColor = AvpColors.PrimaryGlow,
-                            contentColor = Color.White,
-                            focusedContentColor = Color.White
-                        ),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(str(R.string.select_this_folder), style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
-                } else {
-                    Text(
-                        text = str(R.string.open_share_then_select),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = AvpColors.TextSecondary,
-                        modifier = Modifier.align(Alignment.CenterVertically)
-                    )
-                }
-            }
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 160.dp, max = 260.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                when {
-                    isLoading -> CircularProgressIndicator(color = AvpColors.Primary, strokeWidth = 3.dp)
-                    errorMsg != null -> Text(errorMsg!!, style = MaterialTheme.typography.bodyMedium, color = AvpColors.Danger)
-                    folders.isEmpty() -> Text(str(R.string.no_subfolders_here), style = MaterialTheme.typography.bodyMedium, color = AvpColors.TextSecondary)
-                    else -> {
-                        LazyColumn(
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.fillMaxSize()
-                        ) {
-                            items(folders, key = { it.id }) { folder ->
-                                Surface(
-                                    onClick = {
-                                        currentPath = folder.path.trim('/')
-                                        currentDirectUri = folder.fullUri
-                                    },
-                                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                                    colors = surfaceItemColors,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Folder,
-                                            contentDescription = null,
-                                            tint = AvpColors.Primary,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                        Text(
-                                            text = folder.name,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            AvpDialogButton(label = str(R.string.action_cancel), onClick = onDismiss)
-        }
-    }
 }
 
 private inline fun <reified T : Enum<T>> T.nextEntry(): T {

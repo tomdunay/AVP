@@ -72,7 +72,7 @@ data class FavoriteEntity(
     val isDirectory: Boolean = true,
     val sortOrder: Int = 0,
     val addedAtMs: Long = System.currentTimeMillis(),
-    /** Last rename/reorder time (0 if never edited); lets Multi-TV Sync propagate edits. */
+    /** Last rename/reorder time (0 if never edited). */
     @ColumnInfo(defaultValue = "0") val updatedAtMs: Long = 0L
 ) {
     val modifiedAtMs: Long
@@ -150,9 +150,6 @@ interface WatchHistoryDao {
 
     @Query("SELECT * FROM watch_history WHERE uri IN (:uris)")
     fun observeFiles(uris: List<String>): Flow<List<WatchHistoryEntity>>
-
-    @Query("SELECT uri FROM watch_history")
-    suspend fun getAllUris(): List<String>
 
     @Query("SELECT * FROM watch_history WHERE uri = :uri LIMIT 1")
     suspend fun getByUri(uri: String): WatchHistoryEntity?

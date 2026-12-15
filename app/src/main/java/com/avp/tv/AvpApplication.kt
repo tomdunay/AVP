@@ -8,7 +8,6 @@ import com.avp.tv.data.network.LibVlcBrowser
 import com.avp.tv.data.network.NetworkRepository
 import com.avp.tv.data.network.SmbBrowser
 import com.avp.tv.data.prefs.SettingsRepository
-import com.avp.tv.data.sync.MultiTvSyncManager
 
 class AvpApplication : Application() {
 
@@ -24,14 +23,6 @@ class AvpApplication : Application() {
         LanDiscoveryManager(this) { libVlcBrowser.getLibVlc() }
     }
     val iptvRepository: IptvRepository by lazy { IptvRepository(this) }
-    val multiTvSyncManager: MultiTvSyncManager by lazy {
-        MultiTvSyncManager(
-            db = database,
-            settingsRepo = settingsRepository,
-            smbBrowser = smbBrowser,
-            journalFile = java.io.File(filesDir, "avp_sync_journal.json")
-        )
-    }
 
     override fun attachBaseContext(base: android.content.Context) {
         val localized = com.avp.tv.i18n.AppLanguage.wrap(base)

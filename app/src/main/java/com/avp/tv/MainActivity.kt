@@ -445,24 +445,11 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                                     }
 
                                     NavSection.SETTINGS -> {
-                                        val servers by viewModel.servers.collectAsStateWithLifecycle()
-                                        val discoveredDevices by viewModel.discoveredDevices.collectAsStateWithLifecycle()
-                                        val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
-                                        val syncStatusText by viewModel.syncStatusText.collectAsStateWithLifecycle()
                                         SettingsScreen(
                                             settings = settings,
-                                            servers = servers,
-                                            discoveredDevices = discoveredDevices,
-                                            isSyncing = isSyncing,
-                                            syncStatusText = syncStatusText,
-                                            onBrowseSyncFolders = viewModel::browseSyncSubfolders,
-                                            onSelectSyncFolder = viewModel::selectSyncFolder,
                                             prefs = viewModel,
                                             onSetPasswordProtectEnabled = viewModel::setPasswordProtectEnabled,
                                             onSetAppPassword = viewModel::setAppPassword,
-                                            onSetSyncEnabled = viewModel::setSyncEnabled,
-                                            onSetSyncTarget = viewModel::setSyncTarget,
-                                            onSyncNow = { viewModel.syncNow(silent = false) },
                                             onResetEnhancements = viewModel::resetEnhancements,
                                             onClearCache = viewModel::clearDirectoryCache,
                                             onClearHistory = viewModel::clearWatchHistory

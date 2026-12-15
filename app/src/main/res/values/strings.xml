@@ -114,23 +114,7 @@
     <string name="fast_scroll_overlay_sub">Show floating A–Z letter indicator while scrolling quickly</string>
     <string name="show_hidden_files">Show Hidden Files</string>
     <string name="show_hidden_files_sub">Display dot-files (e.g. .DS_Store, .hidden) in folders</string>
-    <string name="section_sync">MULTI-TV SYNC (ROUTER / NAS SHARE)</string>
-    <string name="auto_sync">Auto-Sync Across TVs</string>
-    <string name="auto_sync_sub">Sync Continue Watching, Favorites, IPTV Pins, and App Password via avp_sync.json</string>
-    <string name="no_smb_server">No SMB Server</string>
-    <string name="sync_server_auto">Auto (%1$s)</string>
     <string name="auto">Auto</string>
-    <string name="sync_smb_server">Sync SMB Server</string>
-    <string name="sync_smb_server_sub">Router or NAS share where avp_sync.json is stored</string>
-    <string name="share_root">%1$s/ (root)</string>
-    <string name="browse_ellipsis">Browse…</string>
-    <string name="sync_folder">Sync Folder</string>
-    <string name="sync_folder_sub">Browse your router or NAS share to pick where avp_sync.json is saved</string>
-    <string name="last_synced_now">Last synced just now</string>
-    <string name="last_synced_mins">Last synced %1$d min ago</string>
-    <string name="sync_now_sub">Reads &amp; merges avp_sync.json without overwriting other TVs</string>
-    <string name="sync_now">Sync Now</string>
-    <string name="syncing">Syncing…</string>
     <string name="section_share">SHARE AVP</string>
     <string name="share_avp">Share AVP</string>
     <string name="share_avp_sub">Install AVP on another phone or tablet with a QR code, or push it onto an Android TV / Fire TV</string>
@@ -148,15 +132,6 @@
     <string name="action_clear">Clear</string>
     <string name="clear_watch_history">Clear Watch History</string>
     <string name="clear_watch_history_sub">Remove all saved resume positions and watched badges</string>
-    <string name="unable_list_folders">Unable to list folders</string>
-    <string name="select_smb_server">Select SMB Server</string>
-    <string name="browse_sync_folder">Browse Sync Folder</string>
-    <string name="switch_server">Switch Server</string>
-    <string name="no_smb_servers_found">No SMB servers found yet. Visit the Network tab first so AVP discovers your router share.</string>
-    <string name="action_up">Up</string>
-    <string name="select_this_folder">Select This Folder</string>
-    <string name="open_share_then_select">Open a share below, then select a folder</string>
-    <string name="no_subfolders_here">No subfolders here — click \"Select This Folder\" above to use this folder.</string>
     <string name="action_cancel">Cancel</string>
     <string name="set_app_password">Set App Password</string>
     <string name="set_app_password_sub">Enter the password that AVP will ask for on launch.</string>
@@ -442,13 +417,6 @@
     <string name="deleted_name">Deleted \'%1$s\'</string>
     <string name="delete_failed">Delete failed: %1$s</string>
     <string name="delete_failed_default">Permission denied or unsupported share</string>
-    <string name="sync_disabled">Sync disabled</string>
-    <string name="multi_tv_sync_disabled">Multi-TV Sync disabled</string>
-    <string name="sync_folder_updated">Sync folder updated</string>
-    <string name="sync_folder_set_to">Sync folder set to %1$s/%2$s</string>
-    <string name="sync_done">Synced %1$d watched, %2$d favorites, %3$d pins via %4$s</string>
-    <string name="sync_failed">Sync failed: %1$s</string>
-    <string name="sync_failed_default">Check SMB share &amp; folder</string>
     <string name="password_protection_enabled">Password protection enabled</string>
     <string name="password_protection_disabled">Password protection disabled</string>
     <string name="password_saved_enabled">Password saved &amp; protection enabled</string>
@@ -473,7 +441,6 @@
     <string name="install_failed_detail">Install failed: %1$s</string>
 
     <!-- MultiTvSyncManager.kt -->
-    <string name="sync_no_smb_server">No SMB server found. Add or discover your router share first.</string>
 
     <!-- IptvRepository.kt -->
     <string name="err_download_iptv">Unable to download IPTV playlists. Check your TV\'s internet connection.</string>
@@ -507,8 +474,6 @@
     <string name="action_export">Export</string>
     <string name="transfer_failed">Could not transfer settings</string>
     <string name="transfer_confirm">Replace layout, playback and buffering preferences from this file?</string>
-    <string name="sync_invalid">Invalid sync file. Restore a valid copy.</string>
-    <string name="sync_changed">Another device updated the file. Retry sync.</string>
     <string name="cover_art">Choose cover art</string>
     <string name="clear_art">Remove cover art</string>
     <string name="art_error">Could not load this image</string>

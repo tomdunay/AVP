@@ -3,7 +3,7 @@ package com.avp.tv.data.prefs
 import com.avp.tv.data.model.*
 import org.json.JSONObject
 
-/** Explicit allowlist. Locations, account data, the app lock and sync configuration stay local. */
+/** Explicit allowlist. Locations, account data and the app lock stay local. */
 object PortableSettings {
     fun encode(s: AppSettings) = JSONObject().apply {
         put("avpSettings", 1)

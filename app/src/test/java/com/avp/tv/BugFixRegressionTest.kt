@@ -1,16 +1,11 @@
 package com.avp.tv
 
-import com.avp.tv.data.db.FavoriteEntity
-import com.avp.tv.data.db.WatchHistoryEntity
 import com.avp.tv.data.iptv.IptvRepository
 import com.avp.tv.data.model.FileFormatUtils
 import com.avp.tv.data.model.NetworkProtocol
 import com.avp.tv.data.model.NetworkServer
 import com.avp.tv.data.network.SmbBrowser
-import com.avp.tv.data.sync.MultiTvSyncManager
-import com.avp.tv.data.sync.SyncPayload
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -79,32 +74,6 @@ class BugFixRegressionTest {
     }
 
     @Test
-    fun mergePayloads_completedWatchHistoryWinsTieAtSameTimestamp() {
-        val ts = System.currentTimeMillis()
-        val remoteCompleted = WatchHistoryEntity(
-            uri = "smb://nas/Media/movie.mkv",
-            title = "Movie",
-            serverId = 1L,
-            parentPath = "Media",
-            positionMs = 0L,
-            durationMs = 7_200_000L,
-            lastPlayedMs = ts,
-            completed = true
-        )
-        val localUncompleted = remoteCompleted.copy(
-            positionMs = 3_000_000L,
-            completed = false
-        )
-
-        val merged = MultiTvSyncManager.mergePayloads(
-            local = SyncPayload(watchHistory = listOf(localUncompleted)),
-            remote = SyncPayload(watchHistory = listOf(remoteCompleted))
-        )
-        assertEquals(1, merged.watchHistory.size)
-        assertTrue(merged.watchHistory[0].completed)
-    }
-
-    @Test
     fun naturalCompare_handlesNumbersLeadingZerosAndHugeIntegers() {
         assertTrue(FileFormatUtils.naturalCompare("Episode 2", "Episode 10") < 0)
         assertEquals(0, FileFormatUtils.naturalCompare("file01.mkv", "file1.mkv"))
@@ -134,28 +103,6 @@ class BugFixRegressionTest {
         assertEquals("News", channels[1].category)
         assertEquals("Sports", channels[2].category)
         assertEquals("Kids", channels[3].category)
-    }
-
-    @Test
-    fun hasMeaningfulDiff_ignoresMetadataIdsAndDetectsRealChanges() {
-        val favA = FavoriteEntity(
-            id = 1L,
-            alias = "Movies",
-            serverId = 2L,
-            path = "Media/Movies",
-            fullUri = "smb://nas/Media/Movies",
-            isDirectory = true,
-            protocol = "SMB",
-            sortOrder = 0,
-            updatedAtMs = 1000L
-        )
-        val favB = favA.copy(id = 99L, serverId = 5L)
-        val p1 = SyncPayload(updatedAtMs = 1000L, favorites = listOf(favA))
-        val p2 = SyncPayload(updatedAtMs = 9999L, favorites = listOf(favB))
-        assertFalse(MultiTvSyncManager.hasMeaningfulDiff(p1, p2))
-
-        val p3 = p2.copy(favorites = listOf(favB.copy(alias = "Films")))
-        assertTrue(MultiTvSyncManager.hasMeaningfulDiff(p1, p3))
     }
 
     @Test

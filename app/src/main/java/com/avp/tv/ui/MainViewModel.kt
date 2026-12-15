@@ -22,15 +22,12 @@ import com.avp.tv.data.model.SortOrder
 import com.avp.tv.data.model.ViewMode
 import com.avp.tv.data.prefs.AppSettings
 import com.avp.tv.data.prefs.PrefWriter
-import com.avp.tv.data.prefs.SettingsRepository.Keys
 import androidx.datastore.preferences.core.Preferences
-import com.avp.tv.data.sync.SyncedSet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import java.util.Collections
@@ -58,7 +55,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
     private val networkRepo = app.networkRepository
     private val lanDiscovery = app.lanDiscoveryManager
     private val iptvRepo = app.iptvRepository
-    private val syncManager = app.multiTvSyncManager
 
     val settings: StateFlow<AppSettings> = settingsRepo.settingsFlow.stateIn(
         viewModelScope,
@@ -126,12 +122,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
     private val _toastMessage = MutableStateFlow<String?>(null)
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
 
-    private val _isSyncing = MutableStateFlow(false)
-    val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
-
-    private val _syncStatusText = MutableStateFlow<String?>(null)
-    val syncStatusText: StateFlow<String?> = _syncStatusText.asStateFlow()
-
     private data class FolderFocus(val index: Int, val uri: String?)
     private val scrollMemory = object : LinkedHashMap<String, FolderFocus>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, FolderFocus>?): Boolean = size > 256
@@ -141,12 +131,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
     private var filterJob: Job? = null
     private var iptvLoadJob: Job? = null
     private var iptvBgRefreshJob: Job? = null
-    private var autoSyncJob: Job? = null
-    private var pendingSyncAfterCurrent = false
-    private var pendingSyncSilent = true
     private var streamCheckJob: Job? = null
     private var lastPlaybackSession: PlaybackSession? = null
-    private var hasRunStartupSync = false
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
@@ -171,10 +157,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
                         val target = NavSection.entries.firstOrNull { it.name == s.customStartScreen }
                             ?: NavSection.NETWORK
                         selectSection(target)
-                    }
-                    if (s.syncEnabled && !hasRunStartupSync) {
-                        hasRunStartupSync = true
-                        syncNow(silent = true)
                     }
                 }
                 val hiddenChanged = lastShowHidden != null && lastShowHidden != s.showHiddenFiles
@@ -474,9 +456,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
         if (toHide.isEmpty()) return
         viewModelScope.launch {
             settingsRepo.hideIptvChannels(toHide)
-            syncManager.recordSetChange(SyncedSet.HIDDEN_CHANNELS, toHide, present = true)
             showToast(str(R.string.hid_offline, toHide.size))
-            scheduleBackgroundSync()
         }
     }
 
@@ -492,18 +472,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
         }
     }
 
-    private fun toggleSyncedSet(
-        set: SyncedSet,
-        key: String,
+    private fun toggleIptvSetting(
         onMsg: String,
         offMsg: String,
         toggle: suspend () -> Boolean
     ) {
         viewModelScope.launch {
             val active = toggle()
-            syncManager.recordSetChange(set, listOf(key), present = active)
             showToast(if (active) onMsg else offMsg)
-            scheduleBackgroundSync()
         }
     }
 
@@ -516,20 +492,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
             val existing = db.favoriteDao().getByUri(entity.fullUri)
             if (existing != null) {
                 db.favoriteDao().deleteById(existing.id)
-                syncManager.recordFavoriteDeleted(existing.fullUri)
                 showToast(removedToast(existing))
             } else {
                 db.favoriteDao().insert(entity)
-                syncManager.recordFavoriteAdded(entity.fullUri)
                 showToast(addedToast)
             }
-            scheduleBackgroundSync()
         }
     }
 
-    fun toggleHideIptvChannel(channel: IptvChannel) = toggleSyncedSet(
-        set = SyncedSet.HIDDEN_CHANNELS,
-        key = channel.streamUrl,
+    fun toggleHideIptvChannel(channel: IptvChannel) = toggleIptvSetting(
         onMsg = str(R.string.hidden_name, channel.name),
         offMsg = str(R.string.unhidden_name, channel.name)
     ) { settingsRepo.toggleHiddenIptvChannel(channel.streamUrl) }
@@ -540,11 +511,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
 
     fun unhideAllIptvChannels() {
         viewModelScope.launch {
-            val previouslyHidden = settingsRepo.unhideAllIptvChannels()
-            syncManager.recordSetChange(SyncedSet.HIDDEN_CHANNELS, previouslyHidden, present = false)
+            settingsRepo.unhideAllIptvChannels()
             _iptvState.update { it.copy(showHiddenChannels = false) }
             showToast(str(R.string.hidden_restored))
-            scheduleBackgroundSync()
         }
     }
 
@@ -626,16 +595,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
         removedToast = { str(R.string.removed_from_favorites, country) }
     )
 
-    fun togglePinIptvCountryToTop(country: String) = toggleSyncedSet(
-        set = SyncedSet.PINNED_COUNTRIES,
-        key = country,
+    fun togglePinIptvCountryToTop(country: String) = toggleIptvSetting(
         onMsg = str(R.string.pinned_to_top_name, country),
         offMsg = str(R.string.unpinned_from_top_name, country)
     ) { settingsRepo.togglePinnedIptvCountry(country) }
 
-    fun togglePinIptvChannelToTop(channel: IptvChannel) = toggleSyncedSet(
-        set = SyncedSet.PINNED_CHANNELS,
-        key = channel.streamUrl,
+    fun togglePinIptvChannelToTop(channel: IptvChannel) = toggleIptvSetting(
         onMsg = str(R.string.pinned_to_top_name, channel.name),
         offMsg = str(R.string.unpinned_from_top_name, channel.name)
     ) { settingsRepo.togglePinnedIptvChannel(channel.streamUrl) }
@@ -663,7 +628,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
         }
         viewModelScope.launch {
             settingsRepo.addCustomIptvUrl(clean)
-            syncManager.recordSetChange(SyncedSet.CUSTOM_URLS, listOf(clean), present = true)
             latestSettings = latestSettings.copy(customIptvUrls = latestSettings.customIptvUrls + clean)
             iptvRepo.clearMemoryCache()
             showToast(str(R.string.added_m3u))
@@ -995,7 +959,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
                     if (index != item.sortOrder) dao.update(item.copy(sortOrder = index, updatedAtMs = now))
                 }
             }
-            scheduleBackgroundSync()
         }
     }
 
@@ -1005,19 +968,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
         viewModelScope.launch {
             db.favoriteDao().update(favorite.copy(alias = trimmed, updatedAtMs = System.currentTimeMillis()))
             showToast(str(R.string.renamed_favorite, trimmed))
-            scheduleBackgroundSync()
         }
     }
 
     fun removeFavorite(id: Long) {
         viewModelScope.launch {
-            val targetUri = favorites.value.firstOrNull { it.id == id }?.fullUri
             db.favoriteDao().deleteById(id)
-            if (targetUri != null) {
-                syncManager.recordFavoriteDeleted(targetUri)
-            }
             showToast(str(R.string.removed_from_favorites_plain))
-            scheduleBackgroundSync()
         }
     }
 
@@ -1275,7 +1232,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
                     completed = completed
                 )
             )
-            syncManager.recordWatchHistoryUpdated(session.currentItem.fullUri)
         }
     }
 
@@ -1295,8 +1251,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
     fun removeFromHistory(entry: WatchHistoryEntity) {
         viewModelScope.launch {
             db.watchHistoryDao().deleteByUri(entry.uri)
-            syncManager.recordWatchHistoryDeleted(entry.uri)
-            scheduleBackgroundSync()
             showToast(str(R.string.removed_from_continue, entry.title))
         }
     }
@@ -1310,11 +1264,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
         networkRepo.deleteItem(server, item).onSuccess {
             db.favoriteDao().deleteByUri(item.fullUri)
             db.watchHistoryDao().deleteByUri(item.fullUri)
-            syncManager.recordFavoriteDeleted(item.fullUri)
-            syncManager.recordWatchHistoryDeleted(item.fullUri)
             onDeleted()
             if (_browserState.value.server != null) refreshCurrentDirectory()
-            scheduleBackgroundSync()
             showToast(str(R.string.deleted_name, item.name))
         }.onFailure { err ->
             showToast(str(R.string.delete_failed, err.message ?: str(R.string.delete_failed_default)))
@@ -1373,12 +1324,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
                         completed = true
                     )
                 )
-                syncManager.recordWatchHistoryUpdated(item.fullUri)
             } else {
                 db.watchHistoryDao().deleteByUri(item.fullUri)
-                syncManager.recordWatchHistoryDeleted(item.fullUri)
             }
-            scheduleBackgroundSync()
         }
     }
 
@@ -1425,115 +1373,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
                 }
             }
         }
-        scheduleBackgroundSync()
     }
 
     override fun onCleared() {
         super.onCleared()
         stopLanDiscovery()
-    }
-
-    // --- Multi-TV Sync ---
-
-    fun setSyncEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            latestSettings = latestSettings.copy(syncEnabled = enabled)
-            settingsRepo.set(Keys.SYNC_ENABLED, enabled)
-            if (enabled) {
-                syncNow(silent = false)
-            } else {
-                _syncStatusText.value = str(R.string.sync_disabled)
-                showToast(str(R.string.multi_tv_sync_disabled))
-            }
-        }
-    }
-
-    private suspend fun applySyncTarget(
-        serverId: Long,
-        folderPath: String,
-        toastMessage: (cleanPath: String) -> String
-    ) {
-        val clean = folderPath.trim().trim('/', '\\')
-        latestSettings = latestSettings.copy(syncServerId = serverId, syncFolderPath = clean)
-        settingsRepo.setSyncTarget(serverId, clean)
-        showToast(toastMessage(clean))
-        if (latestSettings.syncEnabled) syncNow(silent = false)
-    }
-
-    fun setSyncTarget(serverId: Long, folderPath: String) {
-        viewModelScope.launch {
-            applySyncTarget(serverId, folderPath) { str(R.string.sync_folder_updated) }
-        }
-    }
-
-    suspend fun browseSyncSubfolders(
-        server: NetworkServer,
-        relativePath: String,
-        directUri: String? = null
-    ): Result<List<NetworkFileItem>> = withContext(Dispatchers.IO) {
-        val result = networkRepo.listDirectory(server, relativePath, directUri = directUri, forceRefresh = false)
-        result.map { items ->
-            items.filter { it.isDirectory }
-                .sortedWith { a, b -> FileFormatUtils.naturalCompare(a.name, b.name) }
-        }
-    }
-
-    fun selectSyncFolder(server: NetworkServer, folderPath: String) {
-        viewModelScope.launch {
-            val resolvedServerId = if (server.id > 0L) {
-                server.id
-            } else {
-                val existing = db.serverDao().getAll().firstOrNull {
-                    it.protocol == NetworkProtocol.SMB.name &&
-                        it.host.equals(server.host, ignoreCase = true)
-                }
-                existing?.id ?: db.serverDao().upsert(ServerEntity.fromModel(server.copy(id = 0L)))
-            }
-            applySyncTarget(resolvedServerId, folderPath) { clean ->
-                str(R.string.sync_folder_set_to, server.name, clean.ifBlank { server.shareName })
-            }
-        }
-    }
-
-    fun syncNow(silent: Boolean = false) {
-        if (!_isSyncing.compareAndSet(false, true)) {
-            // Queue a follow-up sync so explicit target changes aren't dropped during a background sync
-            pendingSyncAfterCurrent = true
-            if (!silent) pendingSyncSilent = false
-            return
-        }
-        viewModelScope.launch {
-            try {
-                _syncStatusText.value = str(R.string.syncing)
-                val result = syncManager.syncNow(latestSettings)
-                result.onSuccess { summary ->
-                    val msg = str(R.string.sync_done, summary.watchHistoryCount, summary.favoritesCount, summary.pinnedCount, summary.serverName)
-                    _syncStatusText.value = msg
-                    if (!silent) showToast(msg)
-                }.onFailure { err ->
-                    val msg = str(R.string.sync_failed, err.message ?: str(R.string.sync_failed_default))
-                    _syncStatusText.value = msg
-                    if (!silent) showToast(msg)
-                }
-            } finally {
-                _isSyncing.value = false
-                if (pendingSyncAfterCurrent) {
-                    val runSilent = pendingSyncSilent
-                    pendingSyncAfterCurrent = false
-                    pendingSyncSilent = true
-                    syncNow(silent = runSilent)
-                }
-            }
-        }
-    }
-
-    private fun scheduleBackgroundSync() {
-        if (!latestSettings.syncEnabled) return
-        autoSyncJob?.cancel()
-        autoSyncJob = viewModelScope.launch {
-            delay(3_000L)
-            syncNow(silent = true)
-        }
     }
 
     // --- Settings ---
@@ -1543,27 +1387,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
     }
 
     fun setPasswordProtectEnabled(enabled: Boolean) = viewModelScope.launch {
-        val now = System.currentTimeMillis()
-        latestSettings = latestSettings.copy(passwordProtectEnabled = enabled, passwordUpdatedAtMs = now)
+        latestSettings = latestSettings.copy(passwordProtectEnabled = enabled)
         settingsRepo.setPasswordProtectEnabled(enabled)
         if (!enabled) _isAppUnlocked.value = true
         showToast(if (enabled) str(R.string.password_protection_enabled) else str(R.string.password_protection_disabled))
-        scheduleBackgroundSync()
     }
     fun setAppPassword(password: String) = viewModelScope.launch {
         val clean = if (password.isBlank()) "" else password
         val autoEnable = clean.isNotBlank()
-        val now = System.currentTimeMillis()
         latestSettings = latestSettings.copy(
             appPassword = clean,
-            passwordProtectEnabled = autoEnable,
-            passwordUpdatedAtMs = now
+            passwordProtectEnabled = autoEnable
         )
         settingsRepo.setAppPassword(clean)
         settingsRepo.setPasswordProtectEnabled(autoEnable)
         if (!autoEnable) _isAppUnlocked.value = true
         showToast(if (autoEnable) str(R.string.password_saved_enabled) else str(R.string.password_cleared_disabled))
-        scheduleBackgroundSync()
     }
     fun tryUnlockApp(input: String): Boolean {
         val ok = input == latestSettings.appPassword
@@ -1590,9 +1429,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
 
     fun clearWatchHistory() {
         viewModelScope.launch {
-            syncManager.recordWatchHistoryDeleted(db.watchHistoryDao().getAllUris())
             db.watchHistoryDao().clearAll()
-            scheduleBackgroundSync()
             showToast(str(R.string.watch_history_cleared))
         }
     }
