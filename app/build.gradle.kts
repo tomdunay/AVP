@@ -29,8 +29,8 @@ android {
         applicationId = "com.avp.tv"
         minSdk = 24
         targetSdk = 35
-        versionCode = providers.gradleProperty("avpVersionCode").orNull?.toInt() ?: 7
-        versionName = providers.gradleProperty("avpVersionName").orNull ?: "1.1.5"
+        versionCode = providers.gradleProperty("avpVersionCode").orNull?.toInt() ?: 8
+        versionName = providers.gradleProperty("avpVersionName").orNull ?: "1.1.6"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

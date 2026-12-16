@@ -1,4 +1,8 @@
-﻿# AVP 1.1.5 test build
+﻿# AVP 1.1.6 test build
+
+Back, D-pad Down and the keyboard Search action move focus from IPTV search to the first matching channel. The query stays visible while results load.
+
+## AVP 1.1.5 test build
 
 - Modern Fire TVs can use the hardware surface in Auto mode. On Fire OS 8, resuming a paused UHD seek reopens at the selected position to avoid a stalled decoder.
 - AVP increases the requested network cache on later opens after stalls or reconnects. A failed non-live decode can fall back to software once per item. Live reconnects have a three-attempt limit until playback advances. AVP can reconnect a live channel after 15 seconds without frame or timeline progress, even if VLC never reports buffering.

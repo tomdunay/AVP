@@ -45,7 +45,19 @@ import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.onPreInterceptKeyBeforeSoftKeyboard
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -157,7 +169,7 @@ private fun <T> buildPinnedAwareLetterMap(
     return map
 }
 
-@OptIn(ExperimentalTvMaterial3Api::class)
+@OptIn(ExperimentalTvMaterial3Api::class, ExperimentalComposeUiApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun IptvScreen(
     state: IptvUiState,
@@ -187,6 +199,35 @@ fun IptvScreen(
 ) {
     val activeGroup = state.activeCountryGroup
     val query = state.searchQuery.trim()
+    val firstMatch = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val imeVisible = WindowInsets.isImeVisible
+    var searchFocused by remember { mutableStateOf(false) }
+    var editingWithIme by remember { mutableStateOf(false) }
+    var focusRequested by remember(state.source, query) { mutableStateOf(false) }
+    var noMatches by remember(state.source, query) { mutableStateOf(false) }
+    val canMove = query.isNotEmpty() && !noMatches
+
+    fun finishSearch() {
+        editingWithIme = false
+        keyboard?.hide()
+        if (canMove) focusRequested = true
+    }
+
+    // TV keyboards can consume Back before Compose receives the normal key event.
+    fun handleBack(key: android.view.KeyEvent): Boolean {
+        if (!canMove || key.keyCode != android.view.KeyEvent.KEYCODE_BACK) return false
+        if (key.action == android.view.KeyEvent.ACTION_UP && !key.isCanceled) finishSearch()
+        return true
+    }
+    BackHandler(enabled = searchFocused && canMove) { finishSearch() }
+    LaunchedEffect(imeVisible, searchFocused) {
+        if (searchFocused && imeVisible) editingWithIme = true
+        else if (editingWithIme) {
+            editingWithIme = false
+            if (searchFocused && canMove) focusRequested = true
+        }
+    }
     val labels by directory.labels.collectAsState()
     var editing by remember { mutableStateOf<IptvChannel?>(null) }
     var showGroups by remember { mutableStateOf(false) }
@@ -346,6 +387,18 @@ fun IptvScreen(
             visible = true,
             query = state.searchQuery,
             placeholder = str(R.string.search_countries_channels),
+            modifier = Modifier
+                .onFocusChanged { searchFocused = it.hasFocus }
+                .onPreInterceptKeyBeforeSoftKeyboard { handleBack(it.nativeKeyEvent) }
+                .onPreviewKeyEvent { event ->
+                    val key = event.nativeKeyEvent
+                    if (canMove && key.keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN) {
+                        if (key.action == android.view.KeyEvent.ACTION_UP && !key.isCanceled) finishSearch()
+                        true
+                    } else handleBack(key)
+                },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { finishSearch() }),
             onQueryChange = onUpdateSearch
         )
 
@@ -367,25 +420,43 @@ fun IptvScreen(
                         loading = false
                     }
                     val excluded = if (state.showHiddenChannels) emptySet() else hiddenChannels
-                    var results by remember(query, excluded, favoriteUris, labels) {
-                        mutableStateOf<List<IptvChannel>?>(null)
+                    var matches by remember(query, excluded, favoriteUris, labels) {
+                        mutableStateOf<Pair<ChannelSearch, List<IptvChannel>>?>(null)
                     }
                     LaunchedEffect(query, excluded, favoriteUris, labels) {
                         delay(120)
                         androidx.compose.runtime.snapshotFlow { index }.collect { search ->
-                            if (search != null) results = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                            if (search != null) matches = search to kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                                 search.find(query, excluded, favoriteUris, labels)
                             }
                         }
                     }
+                    val results = matches?.second
+                    // Provider loading can finish before its last background search does.
+                    val searching = loading || matches?.first !== index || results == null
                     Column(Modifier.fillMaxSize()) {
                         val missing = index?.missing ?: 0
                         if (missing > 0) Text(str(R.string.sources_unavailable, missing), color = AvpColors.TextSecondary)
-                        if (loading && !results.isNullOrEmpty()) {
+                        if (searching && !results.isNullOrEmpty()) {
                             androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
                         }
                         val globalResults = results.orEmpty()
-                        if (results == null || (loading && globalResults.isEmpty())) {
+                        val listState = rememberLazyListState()
+                        val firstKey = globalResults.firstOrNull()?.streamUrl
+                        LaunchedEffect(focusRequested, firstKey, searching) {
+                            noMatches = !searching && firstKey == null
+                            if (noMatches) focusRequested = false
+                            if (!focusRequested || firstKey == null) return@LaunchedEffect
+                            // Item zero is a non-focusable count header. Scroll it into view
+                            // before requesting the first channel, even after a long scroll.
+                            listState.scrollToItem(0)
+                            androidx.compose.runtime.snapshotFlow {
+                                listState.layoutInfo.visibleItemsInfo.any { it.key == firstKey }
+                            }.first { it }
+                            firstMatch.requestFocus()
+                            focusRequested = false
+                        }
+                        if (searching && globalResults.isEmpty()) {
                             androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
                         } else if (globalResults.isEmpty()) {
                             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -397,6 +468,7 @@ fun IptvScreen(
                             }
                         } else {
                             LazyColumn(
+                                state = listState,
                                 contentPadding = PaddingValues(top = 4.dp, bottom = 36.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                                 modifier = Modifier.fillMaxSize()
@@ -430,6 +502,7 @@ fun IptvScreen(
                                             focusedBorder = Border(BorderStroke(2.dp, AvpColors.PrimaryGlow))
                                         ),
                                         modifier = Modifier.fillMaxWidth()
+                                            .then(if (index == 0) Modifier.focusRequester(firstMatch) else Modifier)
                                     ) {
                                         Row(
                                             modifier = Modifier

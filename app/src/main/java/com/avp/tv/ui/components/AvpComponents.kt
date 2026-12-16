@@ -447,17 +447,22 @@ fun AvpSearchBar(
     visible: Boolean,
     query: String,
     placeholder: String,
+    modifier: Modifier = Modifier,
+    keyboardOptions: androidx.compose.foundation.text.KeyboardOptions = androidx.compose.foundation.text.KeyboardOptions.Default,
+    keyboardActions: androidx.compose.foundation.text.KeyboardActions = androidx.compose.foundation.text.KeyboardActions.Default,
     onQueryChange: (String) -> Unit
 ) {
     AnimatedVisibility(visible = visible) {
         OutlinedTextField(
             value = query,
             onValueChange = onQueryChange,
+            keyboardOptions = keyboardOptions,
+            keyboardActions = keyboardActions,
             placeholder = { Text(placeholder, color = AvpColors.TextMuted) },
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = AvpColors.TextSecondary) },
             singleLine = true,
             colors = avpOutlinedTextFieldColors(),
-            modifier = Modifier
+            modifier = modifier
                 .fillMaxWidth()
                 .padding(bottom = 12.dp)
         )
