@@ -1,4 +1,12 @@
-﻿# AVP 1.1.4 test build
+﻿# AVP 1.1.5 test build
+
+- Modern Fire TVs can use the hardware surface in Auto mode. On Fire OS 8, resuming a paused UHD seek reopens at the selected position to avoid a stalled decoder.
+- AVP increases the requested network cache on later opens after stalls or reconnects. A failed non-live decode can fall back to software once per item. Live reconnects have a three-attempt limit until playback advances. AVP can reconnect a live channel after 15 seconds without frame or timeline progress, even if VLC never reports buffering.
+- Playback information includes bitrate, frame counts, chapters, manual intro skip and text subtitle styling.
+- IPTV offers local channel groups, unique channel numbers, the five most recent health observations and reuse of a completed search index. Channel checks use at most ten workers.
+- See PERFORMANCE.md for the device checks and limitations. This remains a development-signed benchmark build.
+
+## AVP 1.1.4 test build
 
 Removed multi-device synchronization. The app keeps local data and leaves existing shared files untouched.
 
@@ -28,11 +36,11 @@ These are optimized, development-signed APKs. The original AVP 1.0.0 package is 
 - The player, navigation, overlays, screen models, search, and device policy have separate source files. The pre-existing Fire TV behavior was retained in the compatibility policy.
 - The build exports the Room schema, provides a benchmark build type and separates production signing. A local packaging command verifies signatures, included ABIs, native VLC libraries and file checksums. A pull-request workflow is present but has not run on a hosted runner.
 
-## Verification
+## Historical verification for 1.1.0
 
 All 33 JVM tests passed. The standalone SQLite check exercised the favorites migration and 1,250 watch records. All three packaged APKs passed Android SDK signature verification against the original APK, native library checks and SHA-256 verification. The debug, instrumentation, benchmark and unsigned release builds compiled. Debug lint reported 0 errors, 55 warnings and 3 hints. The remaining warnings include dependency updates, target API, form-factor and Compose conventions.
 
-## Scope still open
+## Historical scope at 1.1.0
 
 | Area | Remaining work |
 | --- | --- |

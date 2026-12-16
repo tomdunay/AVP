@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -178,6 +179,7 @@ fun IptvScreen(
     onCheckCountryStreams: () -> Unit,
     onHideOfflineChannels: () -> Unit,
     onSelectCategory: (String?) -> Unit,
+    directory: ChannelDirectory,
     loadSearchSource: suspend (IptvSource) -> Result<List<IptvCountryGroup>>,
     onUpdateSearch: (String) -> Unit,
     onRefresh: () -> Unit,
@@ -185,6 +187,17 @@ fun IptvScreen(
 ) {
     val activeGroup = state.activeCountryGroup
     val query = state.searchQuery.trim()
+    val labels by directory.labels.collectAsState()
+    var editing by remember { mutableStateOf<IptvChannel?>(null) }
+    var showGroups by remember { mutableStateOf(false) }
+    var cachedIndex by remember(state.source, state.countries, state.isBackgroundUpdating) { mutableStateOf<ChannelSearch?>(null) }
+    editing?.let { channel ->
+        ChannelEditor(directory, channel, labels[channel.streamUrl]) { editing = null }
+    }
+    if (showGroups) GroupPicker(labels, { showGroups = false }) {
+        showGroups = false
+        onUpdateSearch(it)
+    }
     var showAddM3uDialog by remember { mutableStateOf(false) }
     var contextChannel by remember { mutableStateOf<IptvChannel?>(null) }
     var contextCountry by remember { mutableStateOf<String?>(null) }
@@ -305,6 +318,7 @@ fun IptvScreen(
                 )
             }
 
+            AvpTextPill(icon = Icons.Rounded.LiveTv, label = "My groups", onClick = { showGroups = true })
             if (state.searchQuery.isNotEmpty()) {
                 AvpIconPill(
                     icon = Icons.Rounded.Close,
@@ -341,24 +355,26 @@ fun IptvScreen(
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when {
                 query.isNotEmpty() && !state.isLoading -> androidx.compose.runtime.key(state.source, state.countries) {
-                    var index by remember { mutableStateOf<ChannelSearch?>(null) }
-                    var loading by remember { mutableStateOf(true) }
+                    var index by remember { mutableStateOf(cachedIndex) }
+                    var loading by remember { mutableStateOf(index == null) }
                     LaunchedEffect(Unit) {
+                        if (index != null) return@LaunchedEffect
                         delay(180)
                         searchCatalog(state.source, state.countries, loadSearchSource)
                             .flowOn(kotlinx.coroutines.Dispatchers.Default)
                             .collect { index = it }
+                        cachedIndex = index?.takeIf { it.missing == 0 }
                         loading = false
                     }
                     val excluded = if (state.showHiddenChannels) emptySet() else hiddenChannels
-                    var results by remember(query, excluded, favoriteUris) {
+                    var results by remember(query, excluded, favoriteUris, labels) {
                         mutableStateOf<List<IptvChannel>?>(null)
                     }
-                    LaunchedEffect(query, excluded, favoriteUris) {
+                    LaunchedEffect(query, excluded, favoriteUris, labels) {
                         delay(120)
                         androidx.compose.runtime.snapshotFlow { index }.collect { search ->
                             if (search != null) results = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                                search.find(query, excluded, favoriteUris)
+                                search.find(query, excluded, favoriteUris, labels)
                             }
                         }
                     }
@@ -430,7 +446,7 @@ fun IptvScreen(
                                             Spacer(Modifier.width(12.dp))
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
-                                                    text = channel.name,
+                                                    text = channelLabel(channel, labels),
                                                     style = MaterialTheme.typography.titleMedium,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
@@ -489,6 +505,7 @@ fun IptvScreen(
                 activeGroup != null -> {
                     CountryChannelList(
                         group = activeGroup,
+                        labels = labels,
                         isGridView = channelGridView,
                         selectedCategory = state.activeSelectedCategory,
                         onSelectCategory = onSelectCategory,
@@ -603,7 +620,8 @@ fun IptvScreen(
         val isPinnedTop = channel.streamUrl in pinnedChannels
         val isHidden = channel.streamUrl in hiddenChannels
         ChannelContextDialog(
-            title = channel.name,
+            title = channelLabel(channel, labels),
+            onEdit = { contextChannel = null; editing = channel },
             pinLabel = if (isPinnedTop) str(R.string.unpin_channel_top) else str(R.string.pin_channel_top),
             isPinnedTop = isPinnedTop,
             favoriteLabel = if (isFav) str(R.string.remove_channel_favorites) else str(R.string.add_channel_favorites),
@@ -729,6 +747,7 @@ private fun CountryCard(
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun CountryChannelList(
+    labels: Map<String, ChannelLabel>,
     group: IptvCountryGroup,
     isGridView: Boolean,
     selectedCategory: String?,
@@ -937,7 +956,7 @@ private fun CountryChannelList(
 
                             Column {
                                 Text(
-                                    text = channel.name,
+                                    text = channelLabel(channel, labels),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
@@ -998,7 +1017,7 @@ private fun CountryChannelList(
                         Spacer(Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = channel.name,
+                                text = channelLabel(channel, labels),
                                 style = MaterialTheme.typography.titleMedium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -1182,6 +1201,7 @@ private fun ChannelContextDialog(
     onDismiss: () -> Unit,
     onTogglePinTop: () -> Unit,
     onToggleFavorite: () -> Unit,
+    onEdit: (() -> Unit)? = null,
     onToggleHide: (() -> Unit)? = null
 ) {
     AvpContextDialog(title = title, width = 440.dp, onDismiss = onDismiss) { firstFocus ->
@@ -1198,6 +1218,7 @@ private fun ChannelContextDialog(
             tint = if (isFavorite) AvpColors.FavoriteGold else AvpColors.TextPrimary,
             onClick = onToggleFavorite
         )
+        if (onEdit != null) AvpDialogActionRow(Icons.Rounded.LiveTv, "Group, number & health", onClick = onEdit)
         if (hideLabel != null && onToggleHide != null) {
             AvpDialogActionRow(
                 icon = if (isHidden) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,

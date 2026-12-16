@@ -22,9 +22,16 @@ import kotlinx.coroutines.delay
 
 @Composable
 internal fun PlaybackTools(
-    state: PlayerUiState, settings: AppSettings, deadline: Long, subtitleDelay: Long,
+    controller: VlcPlayerController, state: PlayerUiState, settings: AppSettings, deadline: Long, subtitleDelay: Long,
     onTimer: (Int) -> Unit, onDelay: (Long) -> Unit, onDismiss: () -> Unit
 ) {
+    var metrics by remember(state.activeMediaUri) { mutableStateOf(PlaybackMetrics()) }
+    LaunchedEffect(controller, state.activeMediaUri) {
+        while (true) {
+            controller.samplePlayback { metrics = it }
+            delay(1500)
+        }
+    }
     var timer by remember { mutableStateOf(false) }
     var remaining by remember(deadline) { mutableStateOf(0L) }
     LaunchedEffect(deadline) {
@@ -53,6 +60,22 @@ internal fun PlaybackTools(
                         "  " + state.audioDelayMs + " ms", color = AvpColors.TextSecondary)
                     AvpDialogActionRow(Icons.Rounded.Timer, str(R.string.sleep_timer) +
                         if (deadline > 0) "  $remaining min" else "", modifier = Modifier.focusRequester(focus)) { timer = true }
+                    Text("%.2f Mbps   •   %d displayed   •   %d dropped".format(
+                        metrics.bitrateMbps, metrics.displayed, metrics.dropped), color = AvpColors.TextSecondary)
+                    if (!controller.currentIsIptv && state.durationMs > 0L) {
+                        AvpDialogActionRow(Icons.Rounded.SkipNext, "Skip intro · next chapter or +90s") {
+                            controller.seekTo(introTarget(controller.currentPositionMs(), state.durationMs, metrics.chapters))
+                            onDismiss()
+                        }
+                        metrics.chapters.forEachIndexed { i, (offset, title) ->
+                            AvpDialogActionRow(Icons.Rounded.PlayArrow,
+                                title.ifBlank { "Chapter " + (i + 1) } + "   %d:%02d".format(offset / 60000, offset / 1000 % 60)) {
+                                controller.seekTo(offset)
+                                onDismiss()
+                            }
+                        }
+                    }
+                    CaptionOptions()
                     if (state.subtitleTracks.isNotEmpty()) {
                         Text(str(R.string.subtitles) + "  $subtitleDelay ms", color = AvpColors.Secondary)
                         AvpDialogActionRow(Icons.Rounded.Remove, "-100 ms") { onDelay(subtitleDelay - 100) }
@@ -64,4 +87,21 @@ internal fun PlaybackTools(
             }
         }
     }
+}
+
+@Composable
+private fun CaptionOptions() {
+    val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("captions", 0)
+    Text("Text subtitles · applies next player session", color = AvpColors.Secondary)
+    @Composable fun option(key: String, label: String, values: List<Pair<Int, String>>) {
+        var current by remember { mutableIntStateOf(prefs.getInt(key, values.first().first)) }
+        val index = values.indexOfFirst { it.first == current }.coerceAtLeast(0)
+        AvpDialogActionRow(Icons.Rounded.Subtitles, label + "   " + values[index].second) {
+            current = values[(index + 1) % values.size].first
+            prefs.edit().putInt(key, current).apply()
+        }
+    }
+    option("size", "Size", listOf(16 to "Normal", 13 to "Large", 10 to "Extra large", 20 to "Small"))
+    option("color", "Color", listOf(16777215 to "White", 16776960 to "Yellow", 65535 to "Cyan"))
+    option("background", "Background", listOf(0 to "Clear", 128 to "50%", 255 to "Black"))
 }

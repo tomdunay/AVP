@@ -204,7 +204,8 @@ private fun AvpRootApp(viewModel: MainViewModel) {
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .then(if (settings.highContrast) Modifier.background(Color.Black) else Modifier.background(AvpColors.AmbientBackdrop))
+            .then(if (settings.highContrast) Modifier.background(Color.Black) else if (android.os.Build.MANUFACTURER.equals("Amazon", true)) Modifier.background(AvpColors.Background)
+                else Modifier.background(AvpColors.AmbientBackdrop))
             .onPreviewKeyEvent { keyEvent ->
                 val native = keyEvent.nativeKeyEvent
                 val showingMain = playbackSession == null || isPipMode
@@ -438,6 +439,7 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                                             onHideOfflineChannels = viewModel::hideOfflineChannelsInActiveCountry,
                                             onSelectCategory = viewModel::selectIptvCategory,
                                             onUpdateSearch = viewModel::updateIptvSearch,
+                                            directory = viewModel.channelDirectory,
                                             loadSearchSource = viewModel::loadSearchSource,
                                             onRefresh = { viewModel.loadIptv(forceRefresh = true) },
                                             onAddCustomM3uUrl = viewModel::addCustomIptvUrl

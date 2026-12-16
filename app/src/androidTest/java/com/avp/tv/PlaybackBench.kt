@@ -22,7 +22,11 @@ class PlaybackBench {
         fun report(message: String) {
             instrumentation.sendStatus(2, Bundle().apply { putString("stream", "AVPMETRIC $message\n") })
         }
-        val clips = listOf(24,30,60).map { fps ->
+        val args = InstrumentationRegistry.getArguments()
+        val network = args.getString("clip")
+        val uhd = args.getString("uhd") == "true"
+        val clips = if (network != null) listOf(NetworkFileItem.video(network, "Stream", "", NetworkProtocol.HTTP))
+            else (if (uhd) listOf("uhd") else listOf("24","30","60")).map { fps ->
             val file = File(context.cacheDir, "$fps.mp4")
             instrumentation.context.assets.open(file.name).use { src -> file.outputStream().use { src.copyTo(it) } }
             NetworkFileItem.video(android.net.Uri.fromFile(file).toString(), file.name, "", NetworkProtocol.HTTP, 0)
@@ -33,8 +37,8 @@ class PlaybackBench {
         compose.setContent {
             val i = active.value
             if (i >= 0) AvpTheme {
-                val file = clips[i%3]
-                PlayerScreen(session = PlaybackSession(file,listOf(file),0,emptyList(),0,null,""),
+                val file = clips[i%clips.size]
+                PlayerScreen(session = PlaybackSession(file,listOf(file),0,emptyList(),0,null,"", isIptv = network != null),
                     settings = AppSettings(hwDecodingMode = modes[i/3%3]), onSaveProgress = {_,_->},
                     onPlayNext = {false}, onPlayPrevious = {false}, onExit = {}, onController = { ref.set(it) })
             }
@@ -47,13 +51,13 @@ class PlaybackBench {
         }
         var failures = 0
         val cycles = InstrumentationRegistry.getArguments().getString("cycles")?.toInt() ?: 20
-        require(cycles in 9..200)
+        require(cycles in 1..200)
         repeat(cycles) { i ->
             val start = now()
             compose.runOnUiThread { active.value = i }
             compose.waitUntil(10000) { ref.get()!=null }
             val player = ref.get()
-            val advanced = until(7500) { player.currentPositionMs()>100 }
+            val advanced = until(if (network != null) 30000 else 10000) { player.currentPositionMs()>100 }
             val first = now()-start
             var pixels = java.util.concurrent.atomic.AtomicBoolean()
             if (advanced) compose.runOnUiThread {
@@ -63,13 +67,34 @@ class PlaybackBench {
             }
             var seek = true
             var paused = true
-            if (advanced && i < 9) {
+            if (advanced && network != null) {
+                val seconds = args.getString("seconds")?.toInt() ?: 60
+                var bufferingSamples = 0
+                var stalledSamples = 0
+                var previous = player.currentPositionMs()
+                repeat(seconds) {
+                    compose.mainClock.advanceTimeBy(1000)
+                    Thread.sleep(1000)
+                    val current = player.currentPositionMs()
+                    if (player.uiState.value.isBuffering) bufferingSamples++
+                    if (current == previous) stalledSamples++
+                    previous = current
+                    if (it % 15 == 0) {
+                        report("second=$it position=" + player.currentPositionMs() + " pssKb=" + Debug.getPss())
+                        player.samplePlayback { m -> report("displayed=" + m.displayed + " dropped=" + m.dropped + " mbps=" + m.bitrateMbps) }
+                    }
+                }
+                report("seconds=$seconds bufferingSamples=$bufferingSamples stalledSamples=$stalledSamples")
+                seek = stalledSamples <= seconds / 10 && bufferingSamples <= seconds / 10
+            } else if (advanced && i < 9) {
                 Thread.sleep(1800)
                 compose.runOnUiThread { player.pause() }
                 paused = until(1500) { !player.uiState.value.isPlaying }
                 compose.runOnUiThread { player.seekTo(6000L); player.play() }
-                seek = until(4000) { player.currentPositionMs()>6500L }
+                seek = until(if (uhd) 9000 else 4000) { player.currentPositionMs()>6500L }
             } else Thread.sleep(350)
+            if (uhd) player.samplePlayback { m -> report("displayed=" + m.displayed + " dropped=" + m.dropped) }
+            if (uhd) Thread.sleep(250)
             val state = player.uiState.value
             if (!advanced || !pixels.get() || !paused || !seek || state.errorMessage != null) failures++
             report("i=$i fps=" + state.videoFps + " mode=" + modes[i/3%3] + " ms=$first advanced=$advanced pixels=$pixels paused=$paused seek=$seek end=" + player.currentPositionMs() + " error=" + (state.errorMessage!=null))

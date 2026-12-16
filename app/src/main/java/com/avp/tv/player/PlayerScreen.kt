@@ -438,6 +438,23 @@ fun PlayerScreen(
         }
     }
 
+    // A stalled HLS segment can leave VLC in Playing with no Buffering event.
+    LaunchedEffect(session.currentItem.fullUri, session.isIptv, uiState.isPlaying,
+        uiState.isBuffering, uiState.activeCastDeviceName) {
+        if (!session.isIptv || !uiState.isPlaying || uiState.isBuffering ||
+            uiState.activeCastDeviceName != null) return@LaunchedEffect
+        val progress = LiveProgress()
+        while (isActive) {
+            delay(5000)
+            controller.samplePlayback { sample ->
+                if (isActive && progress.frozen(android.os.SystemClock.elapsedRealtime(),
+                        controller.currentPositionMs(), sample.displayed)) {
+                    controller.recoverFrozenChannel()
+                }
+            }
+        }
+    }
+
     // Play current media whenever session item changes
     LaunchedEffect(session.currentItem.fullUri, session.startPositionMs) {
         isScrubbing = false
@@ -1672,7 +1689,7 @@ fun PlayerScreen(
     }
 
     if (showTools && !isPipMode && !isLocked) {
-        PlaybackTools(uiState, settings, sleepDeadline, uiState.subtitleDelayMs,
+        PlaybackTools(controller, uiState, settings, sleepDeadline, uiState.subtitleDelayMs,
             onTimer = { minutes ->
                 sleepDeadline = if (minutes == 0) 0L else android.os.SystemClock.elapsedRealtime() + minutes * 60_000L
                 showTools = false

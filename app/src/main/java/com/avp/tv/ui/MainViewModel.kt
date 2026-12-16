@@ -25,13 +25,7 @@ import com.avp.tv.data.prefs.PrefWriter
 import androidx.datastore.preferences.core.Preferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import java.util.Collections
-import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -126,24 +120,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
     private val scrollMemory = object : LinkedHashMap<String, FolderFocus>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, FolderFocus>?): Boolean = size > 256
     }
-    private val deadChannelTimestamps = HashMap<String, Long>()
+    val channelDirectory = com.avp.tv.ui.iptv.ChannelDirectory(app)
+    private val health = com.avp.tv.ui.iptv.ChannelHealth(viewModelScope, iptvRepo, _iptvState, channelDirectory, ::showToast)
     private var loadJob: Job? = null
     private var filterJob: Job? = null
     private var iptvLoadJob: Job? = null
     private var iptvBgRefreshJob: Job? = null
-    private var streamCheckJob: Job? = null
     private var lastPlaybackSession: PlaybackSession? = null
 
     init {
-        viewModelScope.launch(Dispatchers.IO) {
-            val persistedDead = iptvRepo.loadPersistedDeadChannels()
-            if (persistedDead.isNotEmpty()) {
-                synchronized(deadChannelTimestamps) {
-                    deadChannelTimestamps.putAll(persistedDead)
-                }
-                _iptvState.update { it.copy(deadChannelUrls = persistedDead.keys) }
-            }
-        }
         viewModelScope.launch {
             var lastShowHidden: Boolean? = null
             settingsRepo.settingsFlow.collect { s ->
@@ -343,109 +328,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
         }
     }
 
-    fun cancelStreamCheck() {
-        streamCheckJob?.cancel()
-        streamCheckJob = null
-        if (_iptvState.value.isCheckingStreams) {
-            _iptvState.update {
-                it.copy(
-                    isCheckingStreams = false,
-                    streamCheckCheckedCount = 0,
-                    streamCheckTotalCount = 0
-                )
-            }
-        }
-    }
-
-    fun checkActiveCountryStreams() {
-        if (_iptvState.value.isCheckingStreams) {
-            cancelStreamCheck()
-            showToast(str(R.string.stream_check_cancelled))
-            return
-        }
-        val group = _iptvState.value.activeCountryGroup ?: return
-        val hidden = latestSettings.hiddenIptvChannels
-        val targets = group.channels.filter { it.streamUrl !in hidden }
-        if (targets.isEmpty()) {
-            showToast(str(R.string.no_visible_channels))
-            return
-        }
-
-        streamCheckJob?.cancel()
-        streamCheckJob = viewModelScope.launch {
-            val total = targets.size
-            val checkedCounter = AtomicInteger(0)
-            val aliveUrls = Collections.synchronizedSet(HashSet<String>())
-            val deadUrls = Collections.synchronizedSet(HashSet<String>())
-            val semaphore = Semaphore(permits = 10)
-
-            _iptvState.update {
-                it.copy(
-                    isCheckingStreams = true,
-                    streamCheckCheckedCount = 0,
-                    streamCheckTotalCount = total
-                )
-            }
-
-            val lastFlushMs = java.util.concurrent.atomic.AtomicLong(0L)
-            try {
-                coroutineScope {
-                    targets.map { channel ->
-                        async(Dispatchers.IO) {
-                            semaphore.withPermit {
-                                val alive = iptvRepo.probeStreamAlive(channel.streamUrl)
-                                if (alive) {
-                                    aliveUrls.add(channel.streamUrl)
-                                } else {
-                                    deadUrls.add(channel.streamUrl)
-                                }
-                                val done = checkedCounter.incrementAndGet()
-                                val nowMs = android.os.SystemClock.elapsedRealtime()
-                                val prevFlush = lastFlushMs.get()
-                                if (done == total || (nowMs - prevFlush >= 450L && lastFlushMs.compareAndSet(prevFlush, nowMs))) {
-                                    val deadSnapshot = synchronized(deadUrls) { deadUrls.toSet() }
-                                    val aliveSnapshot = synchronized(aliveUrls) { aliveUrls.toSet() }
-                                    _iptvState.update { st ->
-                                        st.copy(
-                                            streamCheckCheckedCount = done,
-                                            deadChannelUrls = (st.deadChannelUrls - aliveSnapshot) + deadSnapshot
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }.awaitAll()
-                }
-
-                val finalDead = synchronized(deadUrls) { deadUrls.toSet() }
-                val finalAlive = synchronized(aliveUrls) { aliveUrls.toSet() }
-                val now = System.currentTimeMillis()
-                val cutoff = now - 24L * 60L * 60L * 1000L
-                val persistedSnapshot = synchronized(deadChannelTimestamps) {
-                    deadChannelTimestamps.entries.removeAll { it.value < cutoff }
-                    finalAlive.forEach { deadChannelTimestamps.remove(it) }
-                    finalDead.forEach { deadChannelTimestamps[it] = now }
-                    HashMap(deadChannelTimestamps)
-                }
-                withContext(Dispatchers.IO) {
-                    iptvRepo.savePersistedDeadChannels(persistedSnapshot)
-                }
-                _iptvState.update { st ->
-                    st.copy(
-                        isCheckingStreams = false,
-                        streamCheckCheckedCount = total,
-                        streamCheckTotalCount = total,
-                        deadChannelUrls = persistedSnapshot.keys
-                    )
-                }
-                showToast(str(R.string.checked_streams, total, finalAlive.size, finalDead.size))
-            } finally {
-                if (_iptvState.value.isCheckingStreams) {
-                    _iptvState.update { it.copy(isCheckingStreams = false) }
-                }
-            }
-        }
-    }
+    fun cancelStreamCheck() = health.cancelStreamCheck()
+    fun checkActiveCountryStreams() = health.checkActiveCountryStreams(latestSettings.hiddenIptvChannels)
 
     fun hideOfflineChannelsInActiveCountry() {
         val group = _iptvState.value.activeCountryGroup ?: return
@@ -460,17 +344,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
         }
     }
 
-    fun reportDeadIptvChannel(streamUrl: String) {
-        if (streamUrl.isBlank()) return
-        val snapshot = synchronized(deadChannelTimestamps) {
-            deadChannelTimestamps[streamUrl] = System.currentTimeMillis()
-            HashMap(deadChannelTimestamps)
-        }
-        _iptvState.update { it.copy(deadChannelUrls = snapshot.keys) }
-        viewModelScope.launch(Dispatchers.IO) {
-            iptvRepo.savePersistedDeadChannels(snapshot)
-        }
-    }
+    fun reportDeadIptvChannel(streamUrl: String) = health.reportDeadIptvChannel(streamUrl)
 
     private fun toggleIptvSetting(
         onMsg: String,

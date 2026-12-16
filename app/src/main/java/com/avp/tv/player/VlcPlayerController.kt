@@ -209,6 +209,14 @@ class VlcPlayerController(
     context: Context,
     initialSettings: AppSettings
 ) {
+    private val recovery = StreamRecovery()
+    private var pendingPausedUhdSeek: Long? = null
+    private val needsUhdReopen: Boolean
+        get() = isFireTv && android.os.Build.VERSION.SDK_INT >= 30 &&
+            lastKnownVideoHeight > 1080 && !isEffectivelyLive() &&
+            _uiState.value.activeCastDeviceName == null
+
+    private var ignoreStallsUntil = 0L
     private val appContext = context.applicationContext
     private val trackPreferences = TrackPreferences(appContext)
     private var restoredGeneration = -1L
@@ -368,16 +376,12 @@ class VlcPlayerController(
     private val isLegacyAndroid7: Boolean =
         android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O
 
-    // Amazon Fire TV devices route PCM through Dolby MS12 (135-250ms HAL latency) and MediaTek
-    // OMX.MTK decoders whose SurfaceFlinger direct-rendering timestamps (mediacodec-dr /
-    // releaseOutputBufferAtTime) drift and drop bursts of frames on high-bitrate streams.
-    // Using android_audiotrack and disabling mediacodec-dr (unless the user explicitly forces
-    // FULL in Settings) keeps 100% hardware decoding while letting LibVLC pace video frames
-    // directly against the AudioTrack clock.
+    // Older Fire OS releases need the indirect path. Newer MediaTek decoders can
+    // reject UHD configuration without a rendering surface.
     private val isFireTv: Boolean =
         android.os.Build.MANUFACTURER.equals("Amazon", ignoreCase = true)
 
-    private val device = DevicePlaybackProfile(isLegacyAndroid7, isFireTv)
+    private val device = DevicePlaybackProfile(isLegacyAndroid7, isFireTv, android.os.Build.VERSION.SDK_INT)
 
     init {
         val liveCacheMs = device.liveCache(initialSettings.iptvBufferMs)
@@ -396,9 +400,13 @@ class VlcPlayerController(
             "--ipv4-timeout=5000",
             // Plain HTTP / MPEG-TS IPTV: resume the connection inside LibVLC on a dropped socket
             "--http-reconnect",
-            "--no-stats",
+            "--stats",
             if (isLegacyAndroid7 || isFireTv) "--no-audio-time-stretch" else "--audio-time-stretch"
         )
+        val captions = appContext.getSharedPreferences("captions", 0)
+        options.add("--freetype-rel-fontsize=" + captions.getInt("size", 16))
+        options.add("--freetype-color=" + captions.getInt("color", 16777215))
+        options.add("--freetype-background-opacity=" + captions.getInt("background", 0))
         if (isFireTv) {
             options.add("--aout=android_audiotrack")
             options.add("-v")
@@ -467,7 +475,6 @@ class VlcPlayerController(
             }
 
             MediaPlayer.Event.Playing -> {
-                reconnectAttempts = 0
                 cancelPendingReconnect()
                 cancelSustainedStallTimer()
                 hasPlayedSinceOpen = true
@@ -509,6 +516,12 @@ class VlcPlayerController(
             }
 
             MediaPlayer.Event.TimeChanged -> {
+                // Some broken manifests alternate Playing and EndReached without
+                // displaying a frame. Only restore the retry budget after progress.
+                if (reconnectAttempts > 0 && event.timeChanged > 0 &&
+                    android.os.SystemClock.elapsedRealtime() - lastPlayingAtMs >= 10_000L) {
+                    reconnectAttempts = 0
+                }
                 _positionMs.value = event.timeChanged.coerceAtLeast(0L)
             }
 
@@ -528,7 +541,11 @@ class VlcPlayerController(
             }
 
             MediaPlayer.Event.EncounteredError -> {
-                if (!(isCurrentStreamLive && tryScheduleLiveReconnect())) {
+                val uri = lastUriString
+                if (uri != null && !isEffectivelyLive() && !stoppedForBackground &&
+                    recovery.recoverDecoder(currentSettings.hwDecodingMode != HwDecodingMode.DISABLED)) {
+                    playMedia(uri, lastSubtitles, maxOf(pendingSeekMs, currentPositionMs()), isRetry = true)
+                } else if (!(isCurrentStreamLive && tryScheduleLiveReconnect())) {
                     _uiState.update {
                         it.copy(
                             isPlaying = false,
@@ -708,10 +725,12 @@ class VlcPlayerController(
     }
 
     private fun onBufferingStallStarted() {
-        if (!hasPlayedSinceOpen || !canStepDownBitrate()) return
+        if (!hasPlayedSinceOpen) return
         val now = android.os.SystemClock.elapsedRealtime()
         // Ignore immediate micro-blips right after Playing fires
-        if (now - lastPlayingAtMs < 500L) return
+        if (now - lastPlayingAtMs < 500L || now < ignoreStallsUntil) return
+        recovery.stall()
+        if (!canStepDownBitrate()) return
         bufferingStallTimestamps.addLast(now)
         while (bufferingStallTimestamps.isNotEmpty() && now - bufferingStallTimestamps.first() > 18_000L) {
             bufferingStallTimestamps.removeFirst()
@@ -754,11 +773,21 @@ class VlcPlayerController(
         reconnectRunnable = null
     }
 
+    internal fun recoverFrozenChannel() {
+        val state = _uiState.value
+        if (currentIsIptv && state.isPlaying && !state.isBuffering && !state.isReconnecting &&
+            state.activeCastDeviceName == null && !released && !stoppedForBackground) {
+            tryScheduleLiveReconnect()
+        }
+    }
+
     private fun tryScheduleLiveReconnect(): Boolean {
         val uri = lastUriString ?: return false
-        if (released || stoppedForBackground || reconnectAttempts >= 3) return false
+        if (released || stoppedForBackground) return false
+        if (reconnectRunnable != null) return true
+        if (reconnectAttempts >= 3) return false
+        recovery.increaseCache()
         reconnectAttempts++
-        cancelPendingReconnect()
         _uiState.update {
             it.copy(
                 isPlaying = false,
@@ -768,7 +797,8 @@ class VlcPlayerController(
             )
         }
         val r = Runnable {
-            if (!released) {
+            reconnectRunnable = null
+            if (!released && !stoppedForBackground) {
                 playMedia(uri, lastSubtitles, 0L, isRetry = true)
             }
         }
@@ -830,15 +860,21 @@ class VlcPlayerController(
             pendingPlayIsRetry = isRetry
             return
         }
+        recovery.open(isRetry)
         playerHasInput = true
         lastUriString = uriString
         com.avp.tv.CrashLog.notePlaying(uriString)
         lastSubtitles = sidecarSubtitles
         isCurrentStreamLive = FileFormatUtils.isStreamUri(uriString)
-        pendingSeekMs = startPositionMs.coerceAtLeast(0L)
+        pendingPausedUhdSeek = null
+        // Fire OS 8 can stall after flushing a paused UHD surface. Seek during
+        // demux startup instead of flushing the new decoder a second time.
+        val openAt = if (needsUhdReopen && isRetry) startPositionMs.coerceAtLeast(0L) else 0L
+        pendingSeekMs = if (openAt > 0L) 0L else startPositionMs.coerceAtLeast(0L)
         val gen = playGeneration.incrementAndGet()
         val live = isCurrentStreamLive
-        val s = currentSettings
+        val s = if (recovery.software) currentSettings.copy(hwDecodingMode = HwDecodingMode.DISABLED) else currentSettings
+        val cacheMs = recovery.cache(if (live) device.liveCache(s.iptvBufferMs) else device.networkCache(s.networkCacheMs))
 
         // Run blocking LibVLC teardown + open + play off the Main Thread so switching channels/videos
         // while another stream is buffering NEVER hangs the UI!
@@ -848,6 +884,7 @@ class VlcPlayerController(
 
             runCatching { mp.setAudioDelay(0L) }
             val media = Media(libVlc, Uri.parse(uriString))
+            if (openAt > 0L) media.addOption(":start-time=" + openAt / 1000.0)
 
             val filters = mutableListOf<String>()
             if (s.sharpeningLevel != SharpeningLevel.OFF) {
@@ -885,7 +922,7 @@ class VlcPlayerController(
             }
 
             if (live) {
-                val liveCacheMs = device.liveCache(s.iptvBufferMs)
+                val liveCacheMs = cacheMs
                 val liveDelayMs = liveCacheMs.coerceAtLeast(12000)
                 val tier = currentBitrateTier
                 media.addOption(":network-caching=$liveCacheMs")
@@ -899,7 +936,7 @@ class VlcPlayerController(
                     media.addOption(":adaptive-bw=${tier.maxBwKbps}")
                 }
             } else {
-                val netCacheMs = device.networkCache(s.networkCacheMs)
+                val netCacheMs = cacheMs
                 media.addOption(":network-caching=$netCacheMs")
             }
 
@@ -930,6 +967,7 @@ class VlcPlayerController(
     }
 
     fun togglePlayPause() {
+        if (pendingPausedUhdSeek != null) return play()
         runVlcOnPlayer { mp ->
             if (mp.isPlaying) {
                 mp.pause()
@@ -940,6 +978,13 @@ class VlcPlayerController(
     }
 
     fun play() {
+        val target = pendingPausedUhdSeek
+        val uri = lastUriString
+        if (target != null && uri != null && needsUhdReopen) {
+            pendingPausedUhdSeek = null
+            playMedia(uri, lastSubtitles, target, isRetry = true)
+            return
+        }
         runVlcOnPlayer { mp ->
             if (!mp.isPlaying) {
                 mp.play()
@@ -1098,6 +1143,8 @@ class VlcPlayerController(
         if (released) return
         val duration = _uiState.value.durationMs.coerceAtLeast(0L)
         val target = positionMs.coerceIn(0L, if (duration > 0L) duration else Long.MAX_VALUE)
+        ignoreStallsUntil = android.os.SystemClock.elapsedRealtime() + 2500L
+        pendingPausedUhdSeek = target.takeIf { needsUhdReopen && !_uiState.value.isPlaying }
         _positionMs.value = target
         runVlcOnPlayer { mp ->
             val nativeDur = mp.length.coerceAtLeast(duration)
@@ -1285,6 +1332,22 @@ class VlcPlayerController(
     }
 
     fun currentVlcVolumePercent(): Int = vlcVolumePercent
+
+    fun samplePlayback(callback: (PlaybackMetrics) -> Unit) {
+        val generation = playGeneration.get()
+        runVlcOnPlayer { mp ->
+            val media = mp.media ?: return@runVlcOnPlayer
+            val stats = try { media.stats } finally { media.release() }
+            val chapters = mp.getChapters(mp.title.coerceAtLeast(0)).orEmpty().map {
+                it.timeOffset to it.name.orEmpty()
+            }
+            val sample = PlaybackMetrics((stats?.inputBitrate ?: 0f) * 8f,
+                stats?.displayedPictures ?: 0, stats?.lostPictures ?: 0, chapters)
+            mainHandler.post {
+                if (!released && generation == playGeneration.get()) callback(sample)
+            }
+        }
+    }
 
     fun currentPositionMs(): Long = if (released) 0L else _positionMs.value.coerceAtLeast(0L)
     fun currentDurationMs(): Long = if (released) 0L else _uiState.value.durationMs.coerceAtLeast(0L)

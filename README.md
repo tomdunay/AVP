@@ -26,6 +26,16 @@ The debug APK is under `app/build/outputs/apk/debug`. Reports are under `app/bui
 - Settings export covers layout, resume behavior, play-next, seeking and buffering. Import asks before replacing those preferences. Server credentials, lock settings, source URLs, watch history and device-specific decoder choices are excluded.
 - On phones with narrow screens the navigation rail opens from the menu button. Settings file selection requires a system document picker.
 
+## Channel organization
+
+Hold OK on a channel, then choose **Group, number & health**. Enter a group name, a unique number from 1 to 9999, or both. Use the same group name on channels from different providers. Clear a field and save to remove that assignment. Open **My groups** to browse or type **#12** in IPTV search to find channel 12. Search results respect hidden-channel settings. Assignments follow the stream URL, so a provider URL change requires reassignment.
+
+The channel editor lists the last five checks or playback failures. Run the existing stream check in a provider group to refresh that history. An unavailable source may leave a group incomplete. Clearing search and searching again retries missing providers.
+
+## Playback tools
+
+Open playback information for reported input bitrate, displayed and lost frames, sleep timer, chapter navigation and text caption options. Counters come from VLC for the current decoder and may reset after a seek or reconnect. A zero can mean no sample is available. Skip intro uses the next chapter if within three minutes, otherwise advances 90 seconds, stopping short of the end. It does not analyze video content. Text size, color and background take effect when the player is next opened and depend on subtitle format.
+
 ## Device storage
 
 Watch history, favorites, IPTV preferences and app locks are managed independently on each device. Existing shared files are left untouched.

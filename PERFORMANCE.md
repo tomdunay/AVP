@@ -1,3 +1,42 @@
+# AVP 1.1.5 device checks, 16 December 2026
+
+The isolated development app exercised the production PlayerScreen on real hardware. Tests ran during development, so individual results cover the build containing the relevant fix. The final reconnect budget and frozen-stream detection came from these live tests. A separate unit test checks that the frozen-stream detector requires both counters to stop for 15 seconds and ignores missing frame data. The installable APK is optimized and signed with the existing benchmark certificate.
+
+| Device | UI and database | 1080p cycles | 4K HEVC cycles | Extended checks |
+| --- | ---: | ---: | ---: | --- |
+| Fire TV .89 | 5/5 | 20/20 | 3/3 | 4 min HTTP |
+| Sony BRAVIA | 5/5 | 20/20 | 3/3 | Live IPTV |
+| Lenovo TB370FU | 5/5 | 20/20 | 3/3 | 4 min HTTP and 60 additional cycles |
+| Fire TV Stick 4K Max | 5/5 | 20/20 | 3/3 | 4 min HTTP and 60 additional cycles |
+| Basement Fire Stick | 5/5 | 20/20 | 3/3 | 4 min HTTP |
+
+Counts use the latest complete run for each scenario. Several earlier runs failed. Fire TV Auto initially failed 4K codec configuration using indirect rendering. Direct rendering allowed playback. After pausing, the two Android API 30 Fire TVs stalled at 6 seconds after a seek. Reopening the decoder at the selected offset fixed this in all six retests. Earlier starts also timed out on several devices, including the Sony. These timeouts did not recur in the latest runs. First-position timeouts were increased from 7.5 seconds to 10 seconds for local files and 30 seconds for streams. UHD seek checks allow 9 seconds including a decoder restart.
+
+The 1080p fixtures cover 24, 30 and 60 fps across Auto, decoding only and Full. The first nine cycles include pause, seek and resume. All three 3840 × 2160 HEVC cycles per device use Auto, 24 fps and silent 5.1 AC-3. They check playback progress, video pixels, pause and post-seek progress. Silent tracks do not establish speaker routing, passthrough or audio/video synchronization. A physical listening check and a real NAS workload remain unverified.
+
+The four HTTP tests each streamed a looped 1080p30 MPEG-TS clip for 240 seconds over a local ADB reverse connection. All advanced beyond 241 seconds with visible pixels. The last sampled VLC dropped-picture count was zero on each. This measures a controlled stream over Wi-Fi, not SMB throughput.
+
+On the Sony, Red Bull TV failed to open. DW English started in 2.8 seconds. Over 300 one-second samples, the app reported no buffering and 27 unchanged playback positions. VLC reported 6,694 displayed and zero lost pictures at the last sample, with a flat frame count between 270 and 285 seconds. The run met the automation threshold of at most 10% stalled samples, but exposed a real freeze. Live tests use a public adaptive stream, so the results depend on the provider and network at test time.
+
+Two comparison runs on the Sony, Al Jazeera English and a fixed DW English 720p rendition, did not advance within the 30-second startup window. The fixed rendition was tested with the final freeze detector, which deliberately waits for video frames before treating a stall as a freeze. Stable end-to-end IPTV recovery remains unconfirmed.
+
+Memory remained elevated after 60 cycles and ten seconds idle. On the 4K Max, PSS went from 207 MiB after cycle 1 to 298 MiB idle. The native heap was 146 MiB by cycle 10 and 148 MiB at idle. On Lenovo, PSS went from 265 to 425 MiB, but the native heap fell from 46 MiB near cycle 40 to 26 MiB at idle. This warrants profiling and does not establish a continuous leak.
+
+## Repeat the additional tests
+
+Generate the three 1080p clips as described below. Add the following 4K fixture before building the isolated app. The stream mode serves only the test clip on host loopback and removes its temporary ADB reverse mapping when finished. Live mode plays public DW English on the selected test device.
+
+~~~powershell
+ffmpeg -f lavfi -i "testsrc2=size=3840x2160:rate=24" -f lavfi -i "anullsrc=r=48000:cl=5.1" -t 12 -c:v libx265 -preset ultrafast -x265-params "pools=4" -g 24 -b:v 25M -c:a ac3 -b:a 448k -movflags +faststart -y app/build/fixtures/uhd.mp4
+.\gradlew.bat assembleDebug assembleDebugAndroidTest -PavpLab
+node scripts/Regression.mjs install DEVICE_SERIAL
+node scripts/Regression.mjs smoke DEVICE_SERIAL
+node scripts/Regression.mjs cycles DEVICE_SERIAL
+node scripts/Regression.mjs uhd DEVICE_SERIAL
+node scripts/Regression.mjs stream DEVICE_SERIAL
+node scripts/Regression.mjs live DEVICE_SERIAL
+~~~
+
 ﻿# AVP device measurements, 15 December 2026
 
 Five cold starts per device via Android am start -S -W, followed by 60 scripted D-pad presses. Both builds used Android speed compilation on the devices. The optimization can be lost after reinstalling. The apps retained their existing startup screens. Compare each row within a device, as screen contents and Android frame accounting vary.
