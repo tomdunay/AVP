@@ -14,6 +14,9 @@ private const val FPS_TAG = "AVP_FPS"
  */
 object FrameRateMatcher {
 
+    internal fun matchesRefreshRate(rate: Float, fps: Float): Boolean =
+        fps in 10f..120f && (1..5).any { abs(rate - fps * it) <= 0.5f }
+
     fun applyForVideoFps(activity: Activity?, videoFps: Float): Float? {
         if (activity == null || videoFps < 10f || videoFps > 120f) return null
         val display = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -24,6 +27,8 @@ object FrameRateMatcher {
         } ?: return null
 
         val currentMode = display.mode
+        // Avoid an HDMI resync when the active mode already gives an even cadence.
+        if (matchesRefreshRate(currentMode.refreshRate, videoFps)) return currentMode.refreshRate
         val supported = display.supportedModes.filter {
             it.physicalWidth == currentMode.physicalWidth &&
                 it.physicalHeight == currentMode.physicalHeight

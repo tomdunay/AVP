@@ -451,6 +451,7 @@ class VlcPlayerController(
 
     private fun onPlayerEvent(event: MediaPlayer.Event) {
         when (event.type) {
+            MediaPlayer.Event.Vout -> if (event.voutCount == 0) onVideoOutputLost?.invoke()
             MediaPlayer.Event.Opening -> {
                 _uiState.update { it.copy(isBuffering = true, errorMessage = null, hasEnded = false) }
             }
@@ -814,6 +815,7 @@ class VlcPlayerController(
         isRetry: Boolean = false
     ) {
         if (released) return
+        if (isRetry && uriString == lastUriString) onVideoOutputLost?.invoke()
         // Cancel any in-flight reconnect for a previous channel before retiring/queuing so a
         // stale timer can't overwrite pendingPlayRequest before the new surface attaches.
         cancelPendingReconnect()
@@ -1087,6 +1089,10 @@ class VlcPlayerController(
         reattachRunnable = r
         mainHandler.postDelayed(r, if (attempt == 0) 0L else 50L)
     }
+
+    internal var onVideoOutputLost: (() -> Unit)? = null
+
+    internal fun videoSurface(): SurfaceView? = attachedLayout?.let { findVideoSurfaceView(it) }
 
     private fun findVideoSurfaceView(view: View, requireSized: Boolean = true): SurfaceView? {
         val byId = view.findViewById<View>(org.videolan.R.id.surface_video) as? SurfaceView

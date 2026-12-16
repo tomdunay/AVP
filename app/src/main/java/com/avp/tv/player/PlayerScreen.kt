@@ -234,10 +234,21 @@ fun PlayerScreen(
     }
 
     // Auto Frame-Rate Matching (HDMI Display.Mode switching): reset to default during PiP or casting
-    LaunchedEffect(settings.autoFrameRateMatch, uiState.videoFps, isPipMode, uiState.activeCastDeviceName) {
-        if (settings.autoFrameRateMatch && uiState.videoFps > 10f && !isPipMode && uiState.activeCastDeviceName == null) {
-            FrameRateMatcher.applyForVideoFps(activity, uiState.videoFps)
+    // A retry briefly clears FPS. Keep one HDMI mode through adaptive changes on this channel.
+    val mediaUri = session.currentItem.fullUri
+    var matchedStream by remember(activity, mediaUri) { mutableStateOf(false) }
+    LaunchedEffect(activity, mediaUri, uiState.activeMediaUri, settings.autoFrameRateMatch,
+        uiState.videoFps, isPipMode, uiState.activeCastDeviceName, isIptvStream) {
+        if (settings.autoFrameRateMatch && !isPipMode && uiState.activeCastDeviceName == null) {
+            if (uiState.activeMediaUri != mediaUri || (isIptvStream && matchedStream)) return@LaunchedEffect
+            if (uiState.videoFps > 10f) {
+                FrameRateMatcher.applyForVideoFps(activity, uiState.videoFps)
+                matchedStream = isIptvStream
+            } else {
+                FrameRateMatcher.resetToDefault(activity)
+            }
         } else {
+            matchedStream = false
             FrameRateMatcher.resetToDefault(activity)
         }
     }
@@ -1073,6 +1084,11 @@ fun PlayerScreen(
                     )
                 }
             }
+        }
+
+        if (isIptvStream && !isLocked && !isPipMode && uiState.activeMediaUri == mediaUri &&
+            uiState.activeCastDeviceName == null && uiState.errorMessage == null && !uiState.hasEnded) {
+            key(mediaUri) { StreamFrameOverlay(controller) }
         }
 
         // Touch layer over native VLC surface (tablet/touchscreen):

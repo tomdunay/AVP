@@ -2,6 +2,7 @@ package com.avp.tv
 
 import com.avp.tv.data.model.ResumeMode
 import com.avp.tv.data.model.HwDecodingMode
+import com.avp.tv.player.FrameRateMatcher
 import com.avp.tv.ui.PlaybackPolicy
 import com.avp.tv.ui.iptv.ChannelSearch
 import com.avp.tv.data.iptv.*
@@ -11,6 +12,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PlaybackPolicyTest {
+    @Test fun keepCompatibleDisplayModes() {
+        assertTrue(FrameRateMatcher.matchesRefreshRate(60f, 29.97f))
+        assertTrue(FrameRateMatcher.matchesRefreshRate(60f, 59.94f))
+        assertTrue(FrameRateMatcher.matchesRefreshRate(120f, 23.976f))
+        assertFalse(FrameRateMatcher.matchesRefreshRate(60f, 24f))
+        assertFalse(FrameRateMatcher.matchesRefreshRate(50f, 0f))
+    }
+
     @Test fun decoderOverrides() {
         val fire = com.avp.tv.player.DevicePlaybackProfile(false, true)
         val old = com.avp.tv.player.DevicePlaybackProfile(true, false)
