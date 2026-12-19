@@ -107,9 +107,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (!packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK) &&
-            packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN)) {
-            requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER
+        // Leave tablet orientation to the window manager, including in freeform windows.
+        if (packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK) ||
+            !packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN)) {
+            requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         }
         setContent {
             val preferences by viewModel.settings.collectAsStateWithLifecycle()
