@@ -148,6 +148,15 @@ fun PlayerScreen(
     val isTabletOrPhone = remember(context) {
         hasTouchscreen && !context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
     }
+    // Use the display size, so a narrow floating window still gets tablet gestures.
+    val tabletSeek = remember(context) {
+        isTabletOrPhone && if (android.os.Build.VERSION.SDK_INT >= 30 && activity != null) {
+            val bounds = activity.windowManager.maximumWindowMetrics.bounds
+            minOf(bounds.width(), bounds.height()) >= 600 * context.resources.displayMetrics.density
+        } else {
+            context.applicationContext.resources.configuration.smallestScreenWidthDp >= 600
+        }
+    }
     val audioManager = remember(context) {
         context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     }
@@ -1092,7 +1101,7 @@ fun PlayerScreen(
         }
 
         // Touch layer over native VLC surface (tablet/touchscreen):
-        // - Tap toggles HUD (or expands PiP), double-tap toggles play/pause
+        // - Tap toggles HUD (or expands PiP), double-tap seeks on tablets or toggles playback
         // - Right side (rightmost 35%): swipe up/down adjusts media volume
         // - Left/center: swipe down while maximized enters Picture-in-Picture mode
         Box(
@@ -1116,9 +1125,15 @@ fun PlayerScreen(
                                             pingControls(true)
                                         }
                                     },
-                                    onDoubleTap = {
+                                    onDoubleTap = { tap ->
                                         if (!isPipMode && !showAudioSyncOverlay) {
-                                            controller.togglePlayPause()
+                                            val third = size.width / 3f
+                                            if (!tabletSeek || tap.x in third..(2 * third)) {
+                                                controller.togglePlayPause()
+                                            } else if (controller.uiState.value.durationMs > 0L) {
+                                                if (isScrubbing) cancelScrub()
+                                                controller.seekBy(if (tap.x < third) -10_000L else 10_000L)
+                                            }
                                             pingControls(true)
                                         }
                                     }
