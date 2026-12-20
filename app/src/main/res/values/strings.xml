@@ -477,4 +477,14 @@
     <string name="cover_art">Choose cover art</string>
     <string name="clear_art">Remove cover art</string>
     <string name="art_error">Could not load this image</string>
+    <string name="skip_intro">Skip Intro</string>
+    <string name="skip_intro_hint">Show a button during detected intros. Set timings in Playback details. Never skips automatically.</string>
+    <string name="learn_intros">Learn theme songs</string>
+    <string name="learn_intros_hint">Compare the first 4 minutes as episodes play. Android asks for microphone permission. AVP analyzes only its own playback, locally.</string>
+    <string name="intro_passthrough">Audio learning is unavailable with audio passthrough.</string>
+    <string name="intro_start">Mark intro start</string>
+    <string name="intro_end">Mark intro end for this season</string>
+    <string name="intro_cancel">Cancel intro marking</string>
+    <string name="intro_clear">Forget intro for this season</string>
+    <string name="intro_jump">Next chapter or +90 seconds</string>
 </resources>

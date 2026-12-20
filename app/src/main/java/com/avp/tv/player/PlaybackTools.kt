@@ -23,7 +23,7 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun PlaybackTools(
     controller: VlcPlayerController, state: PlayerUiState, settings: AppSettings, deadline: Long, subtitleDelay: Long,
-    onTimer: (Int) -> Unit, onDelay: (Long) -> Unit, onDismiss: () -> Unit
+    intro: IntroPlayback?, onTimer: (Int) -> Unit, onDelay: (Long) -> Unit, onDismiss: () -> Unit
 ) {
     var metrics by remember(state.activeMediaUri) { mutableStateOf(PlaybackMetrics()) }
     LaunchedEffect(controller, state.activeMediaUri) {
@@ -63,7 +63,33 @@ internal fun PlaybackTools(
                     Text("%.2f Mbps   •   %d displayed   •   %d dropped".format(
                         metrics.bitrateMbps, metrics.displayed, metrics.dropped), color = AvpColors.TextSecondary)
                     if (!controller.currentIsIptv && state.durationMs > 0L) {
-                        AvpDialogActionRow(Icons.Rounded.SkipNext, "Skip intro · next chapter or +90s") {
+                        if (intro?.key != null) {
+                            val start = intro.pending
+                            if (start == null) {
+                                AvpDialogActionRow(Icons.Rounded.Flag, str(R.string.intro_start)) {
+                                    intro.pending = controller.currentPositionMs()
+                                    onDismiss()
+                                }
+                            } else {
+                                val position by controller.positionMs.collectAsState()
+                                if (position - start in 2000..240000) {
+                                    AvpDialogActionRow(Icons.Rounded.Flag, str(R.string.intro_end)) {
+                                        intro.markEnd(controller.currentPositionMs())
+                                        onDismiss()
+                                    }
+                                }
+                                AvpDialogActionRow(Icons.Rounded.Close, str(R.string.intro_cancel)) {
+                                    intro.pending = null
+                                }
+                            }
+                            if (intro.manual != null || intro.hasSong) {
+                                AvpDialogActionRow(Icons.Rounded.Delete, str(R.string.intro_clear)) {
+                                    intro.forget()
+                                    onDismiss()
+                                }
+                            }
+                        }
+                        AvpDialogActionRow(Icons.Rounded.SkipNext, str(R.string.intro_jump)) {
                             controller.seekTo(introTarget(controller.currentPositionMs(), state.durationMs, metrics.chapters))
                             onDismiss()
                         }

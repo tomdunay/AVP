@@ -72,6 +72,11 @@ fun SettingsScreen(
     var showShareDialog by remember { mutableStateOf(false) }
     var showLanguageDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    val audioPermission = android.Manifest.permission.RECORD_AUDIO
+    val audioGranted = context.checkSelfPermission(audioPermission) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    val requestAudio = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted -> prefs.setPref(Keys.LEARN_INTROS, granted) }
     val canShareAvp = remember(context) { ShareSupport.isAvailable(context) }
 
     LazyColumn(
@@ -220,6 +225,23 @@ fun SettingsScreen(
                 checked = settings.autoPlayNext,
                 onClick = { prefs.setPref(Keys.AUTO_PLAY_NEXT, !settings.autoPlayNext) }
             )
+        }
+
+        item {
+            SettingToggleRow(str(R.string.skip_intro), str(R.string.skip_intro_hint), settings.skipIntro) {
+                prefs.setPref(Keys.SKIP_INTRO, !settings.skipIntro)
+            }
+        }
+        if (settings.skipIntro) item {
+            SettingToggleRow(str(R.string.learn_intros),
+                str(if (settings.audioPassthrough) R.string.intro_passthrough else R.string.learn_intros_hint),
+                settings.learnIntros && audioGranted && !settings.audioPassthrough) {
+                when {
+                    settings.audioPassthrough -> Unit
+                    audioGranted -> prefs.setPref(Keys.LEARN_INTROS, !settings.learnIntros)
+                    else -> requestAudio.launch(audioPermission)
+                }
+            }
         }
 
         // --- Video Enhancements ---

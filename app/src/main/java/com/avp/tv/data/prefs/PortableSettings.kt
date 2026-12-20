@@ -11,6 +11,7 @@ object PortableSettings {
         put("contrast", s.highContrast)
         put("skip", s.skipIntervalSeconds)
         put("resume", s.resumeMode.name)
+        put("skipIntro", s.skipIntro)
         put("next", s.autoPlayNext)
         put("view", s.defaultViewMode.name)
         put("sort", s.defaultSortOrder.name)
@@ -29,6 +30,7 @@ object PortableSettings {
             highContrast = json.getBoolean("contrast"),
             skipIntervalSeconds = json.getInt("skip").also { require(it in listOf(5, 10, 15, 30, 60)) },
             resumeMode = ResumeMode.valueOf(json.getString("resume")),
+            skipIntro = json.optBoolean("skipIntro", true),
             autoPlayNext = json.getBoolean("next"),
             defaultViewMode = ViewMode.valueOf(json.getString("view")),
             defaultSortOrder = SortOrder.valueOf(json.getString("sort")),

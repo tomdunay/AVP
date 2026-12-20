@@ -24,14 +24,7 @@ class TabletSeekTest {
         Assume.assumeTrue(context.resources.configuration.smallestScreenWidthDp >= 600 &&
             context.packageManager.hasSystemFeature("android.hardware.touchscreen") &&
             !context.packageManager.hasSystemFeature("android.software.leanback"))
-        // Generate 40 seconds of silence so the test needs no network or external media.
-        val file = File(context.cacheDir, "seek.wav")
-        val pcm = ByteArray(40 * 8000 * 2)
-        val header = java.nio.ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-        header.put("RIFF".toByteArray()).putInt(36 + pcm.size).put("WAVEfmt ".toByteArray())
-            .putInt(16).putShort(1).putShort(1).putInt(8000).putInt(16000)
-            .putShort(2).putShort(16).put("data".toByteArray()).putInt(pcm.size)
-        file.writeBytes(header.array() + pcm)
+        val file = silentClip(context.cacheDir, "seek.wav", 40)
         val item = NetworkFileItem.video(android.net.Uri.fromFile(file).toString(), file.name, "", NetworkProtocol.HTTP, 0)
         val ref = AtomicReference<VlcPlayerController>()
         compose.setContent {
@@ -55,4 +48,15 @@ class TabletSeekTest {
             compose.waitUntil(3000) { player.uiState.value.isPlaying == playing }
         }
     }
+}
+
+internal fun silentClip(directory: File, name: String, seconds: Int): File {
+    val file = File(directory, name)
+    val pcm = ByteArray(seconds * 8000 * 2)
+    val header = java.nio.ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+    header.put("RIFF".toByteArray()).putInt(36 + pcm.size).put("WAVEfmt ".toByteArray())
+        .putInt(16).putShort(1).putShort(1).putInt(8000).putInt(16000)
+        .putShort(2).putShort(16).put("data".toByteArray()).putInt(pcm.size)
+    file.writeBytes(header.array() + pcm)
+    return file
 }

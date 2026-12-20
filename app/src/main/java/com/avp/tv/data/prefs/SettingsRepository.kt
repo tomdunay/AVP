@@ -39,6 +39,8 @@ data class AppSettings(
     val audioPassthrough: Boolean = false,
     val skipIntervalSeconds: Int = 10,
     val resumeMode: ResumeMode = ResumeMode.AUTO,
+    val skipIntro: Boolean = true,
+    val learnIntros: Boolean = false,
     val autoPlayNext: Boolean = true,
     val defaultViewMode: ViewMode = ViewMode.LIST,
     val defaultSortOrder: SortOrder = SortOrder.NAME_ASC,
@@ -90,6 +92,8 @@ class SettingsRepository(private val context: Context) {
         val AUDIO_PASSTHROUGH = booleanPreferencesKey("audio_passthrough")
         val SKIP_INTERVAL = intPreferencesKey("skip_interval")
         val RESUME_MODE = stringPreferencesKey("resume_mode")
+        val SKIP_INTRO = booleanPreferencesKey("skip_intro")
+        val LEARN_INTROS = booleanPreferencesKey("learn_intros")
         val AUTO_PLAY_NEXT = booleanPreferencesKey("auto_play_next")
         val VIEW_MODE = stringPreferencesKey("view_mode")
         val SORT_ORDER = stringPreferencesKey("sort_order")
@@ -128,6 +132,8 @@ class SettingsRepository(private val context: Context) {
             audioPassthrough = prefs[Keys.AUDIO_PASSTHROUGH] ?: false,
             skipIntervalSeconds = prefs[Keys.SKIP_INTERVAL] ?: 10,
             resumeMode = enumByName(prefs[Keys.RESUME_MODE], ResumeMode.AUTO),
+            skipIntro = prefs[Keys.SKIP_INTRO] ?: true,
+            learnIntros = prefs[Keys.LEARN_INTROS] ?: false,
             autoPlayNext = prefs[Keys.AUTO_PLAY_NEXT] ?: true,
             defaultViewMode = enumByName(prefs[Keys.VIEW_MODE], ViewMode.LIST),
             defaultSortOrder = enumByName(prefs[Keys.SORT_ORDER], SortOrder.NAME_ASC),
@@ -209,6 +215,7 @@ class SettingsRepository(private val context: Context) {
             it[Keys.HIGH_CONTRAST] = s.highContrast
             it[Keys.SKIP_INTERVAL] = s.skipIntervalSeconds
             it[Keys.RESUME_MODE] = s.resumeMode.name
+            it[Keys.SKIP_INTRO] = s.skipIntro
             it[Keys.AUTO_PLAY_NEXT] = s.autoPlayNext
             it[Keys.VIEW_MODE] = s.defaultViewMode.name
             it[Keys.SORT_ORDER] = s.defaultSortOrder.name

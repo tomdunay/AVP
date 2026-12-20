@@ -209,6 +209,14 @@ class VlcPlayerController(
     context: Context,
     initialSettings: AppSettings
 ) {
+    // A private positive ID only. Session zero would expose the system output mix.
+    internal val introSessionId = if (initialSettings.skipIntro && initialSettings.learnIntros &&
+        !initialSettings.audioPassthrough && context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+        android.content.pm.PackageManager.PERMISSION_GRANTED) {
+        runCatching { context.getSystemService(android.media.AudioManager::class.java)?.generateAudioSessionId() }
+            .getOrNull()?.takeIf { it > 0 }
+    } else null
+
     private val recovery = StreamRecovery()
     private var pendingPausedUhdSeek: Long? = null
     private val needsUhdReopen: Boolean
@@ -407,10 +415,9 @@ class VlcPlayerController(
         options.add("--freetype-rel-fontsize=" + captions.getInt("size", 16))
         options.add("--freetype-color=" + captions.getInt("color", 16777215))
         options.add("--freetype-background-opacity=" + captions.getInt("background", 0))
-        if (isFireTv) {
-            options.add("--aout=android_audiotrack")
-            options.add("-v")
-        }
+        if (isFireTv || introSessionId != null) options.add("--aout=android_audiotrack")
+        if (isFireTv) options.add("-v")
+        introSessionId?.let { options.add("--audiotrack-session-id=$it") }
         if (initialSettings.audioPassthrough) {
             options.add("--spdif")
         }

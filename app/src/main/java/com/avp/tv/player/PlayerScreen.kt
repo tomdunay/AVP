@@ -272,19 +272,11 @@ fun PlayerScreen(
     val frameCache = remember(session.currentItem.fullUri) { LruCache<Long, ImageBitmap>(80) }
     fun bucketFor(ms: Long): Long = (ms.coerceAtLeast(0L) / 5000L) * 5000L
 
-    var showControls by remember { mutableStateOf(true) }
-    var lastInteractionMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    var showAudioDialog by remember { mutableStateOf(false) }
-    var showAudioSyncOverlay by remember { mutableStateOf(false) }
-    var showSubtitleDialog by remember { mutableStateOf(false) }
-    var showTools by remember { mutableStateOf(false) }
-    var sleepDeadline by remember { mutableStateOf(0L) }
-    var showCastDialog by remember { mutableStateOf(false) }
-    var isProgressBarFocused by remember { mutableStateOf(false) }
+    val hud = remember { PlaybackHud() }
 
     // Discover Chromecast devices lazily only while the Cast picker dialog is open
-    LaunchedEffect(showCastDialog) {
-        if (showCastDialog) {
+    LaunchedEffect(hud.showCastDialog) {
+        if (hud.showCastDialog) {
             controller.startCastDiscovery()
         } else {
             controller.stopCastDiscovery()
@@ -314,8 +306,8 @@ fun PlayerScreen(
     val baseSkipMs = settings.skipIntervalSeconds * 1000L
 
     fun pingControls(show: Boolean = true) {
-        lastInteractionMs = System.currentTimeMillis()
-        if (show) showControls = true
+        hud.lastInteractionMs = System.currentTimeMillis()
+        if (show) hud.showControls = true
     }
 
     fun clampPos(ms: Long): Long {
@@ -348,8 +340,8 @@ fun PlayerScreen(
             }
             isScrubbing = false
             controller.play()
-            showControls = false
-            lastInteractionMs = System.currentTimeMillis()
+            hud.showControls = false
+            hud.lastInteractionMs = System.currentTimeMillis()
         }
     }
 
@@ -366,12 +358,12 @@ fun PlayerScreen(
 
     fun startScrubHold(direction: Int) {
         autoResumeScrubJob?.cancel()
-        lastInteractionMs = System.currentTimeMillis()
+        hud.lastInteractionMs = System.currentTimeMillis()
         val dur = uiState.durationMs
 
         if (!isScrubbing) {
             // Pause immediately on scrub start (do NOT stop!)
-            startedScrubWithHudHidden = !showControls
+            startedScrubWithHudHidden = !hud.showControls
             wasPlayingBeforeScrub = uiState.isPlaying
             controller.pause()
             val start = controller.currentPositionMs()
@@ -409,7 +401,7 @@ fun PlayerScreen(
                 scrubSpeedTier = tier
                 scrubTargetMs = clampPos(scrubTargetMs + direction * stepPerTickMs)
                 frameCache.get(bucketFor(scrubTargetMs))?.let { previewThumb = it }
-                lastInteractionMs = System.currentTimeMillis()
+                hud.lastInteractionMs = System.currentTimeMillis()
                 delay(tickMs)
             }
         }
@@ -616,20 +608,31 @@ fun PlayerScreen(
 
     // Auto-hide HUD after 5s of inactivity while playing & not scrubbing
     LaunchedEffect(
-        showControls,
-        lastInteractionMs,
+        hud.showControls,
+        hud.lastInteractionMs,
         uiState.isPlaying,
         isScrubbing,
-        showAudioDialog,
-        showAudioSyncOverlay,
-        showSubtitleDialog,
-        showCastDialog
+        hud.showAudioDialog,
+        hud.showAudioSyncOverlay,
+        hud.showSubtitleDialog,
+        hud.showCastDialog
     ) {
-        if (showControls && uiState.isPlaying && !isScrubbing && !showAudioDialog && !showAudioSyncOverlay && !showSubtitleDialog && !showCastDialog) {
+        if (hud.showControls && uiState.isPlaying && !isScrubbing && !hud.showAudioDialog && !hud.showAudioSyncOverlay && !hud.showSubtitleDialog && !hud.showCastDialog) {
             delay(5000)
-            if (System.currentTimeMillis() - lastInteractionMs >= 4900 && !isScrubbing && !showAudioSyncOverlay) {
-                showControls = false
-            }
+            // Any newer interaction cancels this effect and restarts its delay.
+            hud.showControls = false
+        }
+    }
+
+    val intro = rememberIntro(session, controller, settings, uiState,
+        enabled = !isIptvStream && !isLocked && uiState.activeCastDeviceName == null)
+    val introEnd = introButtonTarget(intro, controller, uiState.durationMs, settings.learnIntros)
+    val showIntro = introEnd != null && !isPipMode && !hud.showControls && !hud.showTools && !isScrubbing &&
+        !hud.showAudioSyncOverlay && !isUpNextVisible && uiState.isPlaying && !uiState.isBuffering
+    fun skipOpening() {
+        if (introEnd != null && controller.currentPositionMs() < introEnd) {
+            controller.seekTo(introEnd)
+            intro?.dismissed = true
         }
     }
 
@@ -638,12 +641,12 @@ fun PlayerScreen(
     // pressing Left/Right/Down immediately enters the HUD button row on the very first try!
     var isRootFocused by remember { mutableStateOf(false) }
 
-    LaunchedEffect(showControls, isPipMode, isLocked) {
+    LaunchedEffect(hud.showControls, isPipMode, isLocked) {
         if (isPipMode || isLocked) return@LaunchedEffect
-        if (showControls && hasTouchscreen) {
+        if (hud.showControls && hasTouchscreen) {
             volumePercent = readEffectiveVolumePercent()
         }
-        isProgressBarFocused = false
+        hud.isProgressBarFocused = false
         delay(30)
         if (!isUpNextVisible) {
             runCatching { rootFocusRequester.requestFocus() }
@@ -664,18 +667,22 @@ fun PlayerScreen(
     }
 
     fun dismissTopOverlay(): Boolean = when {
-        showAudioSyncOverlay -> {
-            showAudioSyncOverlay = false
-            showControls = false
+        showIntro -> {
+            intro?.dismissed = true
+            true
+        }
+        hud.showAudioSyncOverlay -> {
+            hud.showAudioSyncOverlay = false
+            hud.showControls = false
             true
         }
         isScrubbing -> {
             cancelScrub()
-            showControls = false
+            hud.showControls = false
             true
         }
-        showControls -> {
-            showControls = false
+        hud.showControls -> {
+            hud.showControls = false
             true
         }
         isUpNextVisible -> {
@@ -689,10 +696,10 @@ fun PlayerScreen(
         saveCurrentProgress()
         onExit()
     }
-    LaunchedEffect(sleepDeadline) {
-        if (sleepDeadline > 0) {
-            delay((sleepDeadline - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L))
-            sleepDeadline = 0
+    LaunchedEffect(hud.sleepDeadline) {
+        if (hud.sleepDeadline > 0) {
+            delay((hud.sleepDeadline - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+            hud.sleepDeadline = 0
             exitOnTimer()
         }
     }
@@ -762,11 +769,11 @@ fun PlayerScreen(
 
     LaunchedEffect(isPipMode) {
         if (isPipMode) {
-            showControls = false
-            showAudioSyncOverlay = false
-            showAudioDialog = false
-            showSubtitleDialog = false
-            showCastDialog = false
+            hud.showControls = false
+            hud.showAudioSyncOverlay = false
+            hud.showAudioDialog = false
+            hud.showSubtitleDialog = false
+            hud.showCastDialog = false
             isScrubbing = false
         } else {
             delay(50)
@@ -776,11 +783,11 @@ fun PlayerScreen(
 
     BackHandler(enabled = !isPipMode && !isLocked) {
         when {
-            showAudioDialog || showSubtitleDialog || showCastDialog -> {
-                showAudioDialog = false
-                showSubtitleDialog = false
-                showCastDialog = false
-                showControls = false
+            hud.showAudioDialog || hud.showSubtitleDialog || hud.showCastDialog -> {
+                hud.showAudioDialog = false
+                hud.showSubtitleDialog = false
+                hud.showCastDialog = false
+                hud.showControls = false
             }
             dismissTopOverlay() -> Unit
             else -> {
@@ -906,7 +913,7 @@ fun PlayerScreen(
                 }
 
                 // Handle single-press BACK directly in preview so HUD/overlays ALWAYS dismiss in 1 click!
-                if (code == KeyEvent.KEYCODE_BACK && !showAudioDialog && !showSubtitleDialog && !showCastDialog) {
+                if (code == KeyEvent.KEYCODE_BACK && !hud.showAudioDialog && !hud.showSubtitleDialog && !hud.showCastDialog) {
                     if (native.action == KeyEvent.ACTION_DOWN) {
                         if (native.repeatCount == 0 && uiState.errorMessage == null && dismissTopOverlay()) {
                             consumedBackDown = true
@@ -920,7 +927,7 @@ fun PlayerScreen(
                 }
 
                 // Live Audio Sync Overlay: Left = negative (-50ms), Right = positive (+50ms), auto-plays video!
-                if (showAudioSyncOverlay) {
+                if (hud.showAudioSyncOverlay) {
                     if (native.action == KeyEvent.ACTION_DOWN &&
                         (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT)
                     ) {
@@ -932,7 +939,7 @@ fun PlayerScreen(
                     return@onPreviewKeyEvent false
                 }
 
-                if (showAudioDialog || showSubtitleDialog || showCastDialog) {
+                if (hud.showAudioDialog || hud.showSubtitleDialog || hud.showCastDialog) {
                     return@onPreviewKeyEvent false
                 }
 
@@ -989,32 +996,32 @@ fun PlayerScreen(
 
                     KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
                         val dir = if (code == KeyEvent.KEYCODE_DPAD_LEFT) -1 else +1
-                        if ((!showControls && !isUpNextVisible) || isProgressBarFocused || isScrubbing) {
+                        if ((!hud.showControls && !isUpNextVisible) || hud.isProgressBarFocused || isScrubbing) {
                             if (native.repeatCount == 0) startScrubHold(dir)
                             true
-                        } else if (isUpNextVisible && !showControls) {
+                        } else if (isUpNextVisible && !hud.showControls) {
                             false
                         } else if (isRootFocused) {
-                            lastInteractionMs = System.currentTimeMillis()
+                            hud.lastInteractionMs = System.currentTimeMillis()
                             runCatching { playPauseFocusRequester.requestFocus() }
                             true
                         } else {
-                            lastInteractionMs = System.currentTimeMillis()
+                            hud.lastInteractionMs = System.currentTimeMillis()
                             false
                         }
                     }
 
                     KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_UP -> {
-                        if (!showControls) {
+                        if (!hud.showControls) {
                             pingControls(true)
                             true
                         } else if (isRootFocused) {
-                            lastInteractionMs = System.currentTimeMillis()
+                            hud.lastInteractionMs = System.currentTimeMillis()
                             val target = if (code == KeyEvent.KEYCODE_DPAD_UP) progressBarFocusRequester else playPauseFocusRequester
                             runCatching { target.requestFocus() }
                             true
                         } else {
-                            lastInteractionMs = System.currentTimeMillis()
+                            hud.lastInteractionMs = System.currentTimeMillis()
                             false
                         }
                     }
@@ -1029,7 +1036,13 @@ fun PlayerScreen(
                                 confirmScrubAndPlay()
                             }
                             true
-                        } else if (!showControls && isUpNextVisible) {
+                        } else if (showIntro) {
+                            if (native.repeatCount == 0) {
+                                consumedCenterDown = true
+                                skipOpening()
+                            }
+                            true
+                        } else if (!hud.showControls && isUpNextVisible) {
                             if (isRootFocused) {
                                 if (native.repeatCount == 0) {
                                     consumedCenterDown = true
@@ -1040,22 +1053,22 @@ fun PlayerScreen(
                                 // Let the focused Up Next button (Play Now / Dismiss) handle the click
                                 false
                             }
-                        } else if (!showControls) {
+                        } else if (!hud.showControls) {
                             if (native.repeatCount == 0) {
                                 consumedCenterDown = true
                                 controller.togglePlayPause()
                                 pingControls(true)
                             }
                             true
-                        } else if (isProgressBarFocused || isRootFocused) {
+                        } else if (hud.isProgressBarFocused || isRootFocused) {
                             if (native.repeatCount == 0) {
                                 consumedCenterDown = true
                                 controller.togglePlayPause()
-                                lastInteractionMs = System.currentTimeMillis()
+                                hud.lastInteractionMs = System.currentTimeMillis()
                             }
                             true
                         } else {
-                            lastInteractionMs = System.currentTimeMillis()
+                            hud.lastInteractionMs = System.currentTimeMillis()
                             false
                         }
                     }
@@ -1115,18 +1128,18 @@ fun PlayerScreen(
                                     onTap = {
                                         if (isPipMode) {
                                             onExitPip()
-                                        } else if (showAudioSyncOverlay) {
-                                            showAudioSyncOverlay = false
+                                        } else if (hud.showAudioSyncOverlay) {
+                                            hud.showAudioSyncOverlay = false
                                         } else if (isScrubbing) {
                                             confirmScrubAndPlay()
-                                        } else if (showControls) {
-                                            showControls = false
+                                        } else if (hud.showControls) {
+                                            hud.showControls = false
                                         } else {
                                             pingControls(true)
                                         }
                                     },
                                     onDoubleTap = { tap ->
-                                        if (!isPipMode && !showAudioSyncOverlay) {
+                                        if (!isPipMode && !hud.showAudioSyncOverlay) {
                                             val third = size.width / 3f
                                             if (!tabletSeek || tap.x in third..(2 * third)) {
                                                 controller.togglePlayPause()
@@ -1158,7 +1171,7 @@ fun PlayerScreen(
                                                 triggeredPip = false
                                                 // Ignore drags starting at the very top bezel (Android notification shade)
                                                 ignoreGesture = startOffset.y < topEdgeGuardPx ||
-                                                    showAudioDialog || showSubtitleDialog || showCastDialog || showAudioSyncOverlay
+                                                    hud.showAudioDialog || hud.showSubtitleDialog || hud.showCastDialog || hud.showAudioSyncOverlay
                                                 isVolumeGesture = !ignoreGesture &&
                                                     audioManager != null &&
                                                     size.width > 0 &&
@@ -1190,7 +1203,7 @@ fun PlayerScreen(
                                                 } else if (totalDragY >= pipThresholdPx) {
                                                     triggeredPip = true
                                                     if (isScrubbing) cancelScrub()
-                                                    showControls = false
+                                                    hud.showControls = false
                                                     onEnterPip()
                                                 }
                                             }
@@ -1280,7 +1293,7 @@ fun PlayerScreen(
 
         // --- Compact Scrub-Only Overlay (when HUD is hidden & user presses Left/Right) ---
         androidx.compose.animation.AnimatedVisibility(
-            visible = !isPipMode && !showControls && isScrubbing,
+            visible = !isPipMode && !hud.showControls && isScrubbing,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter)
@@ -1309,7 +1322,7 @@ fun PlayerScreen(
 
         // --- Full TV On-Screen Display (HUD) ---
         androidx.compose.animation.AnimatedVisibility(
-            visible = !isPipMode && !isLocked && showControls && uiState.errorMessage == null,
+            visible = !isPipMode && !isLocked && hud.showControls && uiState.errorMessage == null,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize()
@@ -1395,7 +1408,7 @@ fun PlayerScreen(
                         deltaMs = if (isScrubbing) scrubTargetMs - scrubOriginMs else 0L,
                         isScrubbing = isScrubbing,
                         isHolding = activeScrubDir != 0,
-                        isFocused = isProgressBarFocused,
+                        isFocused = hud.isProgressBarFocused,
                         speedTier = scrubSpeedTier,
                         thumbnail = previewThumb,
                         focusable = true,
@@ -1409,12 +1422,12 @@ fun PlayerScreen(
                                     previewThumb = null
                                 }
                                 controller.seekTo(targetMs)
-                                lastInteractionMs = System.currentTimeMillis()
+                                hud.lastInteractionMs = System.currentTimeMillis()
                             }
                         },
                         modifier = Modifier
                             .focusRequester(progressBarFocusRequester)
-                            .onFocusChanged { isProgressBarFocused = it.isFocused }
+                            .onFocusChanged { hud.isProgressBarFocused = it.isFocused }
                     )
 
                     Spacer(Modifier.height(16.dp))
@@ -1508,7 +1521,7 @@ fun PlayerScreen(
                                     highlighted = uiState.activeCastDeviceName != null,
                                     onClick = {
                                         pingControls(true)
-                                        showCastDialog = true
+                                        hud.showCastDialog = true
                                     }
                                 )
                             }
@@ -1516,7 +1529,7 @@ fun PlayerScreen(
                                 icon = Icons.Rounded.PictureInPictureAlt,
                                 label = "PiP",
                                 onClick = {
-                                    showControls = false
+                                    hud.showControls = false
                                     onEnterPip()
                                 }
                             )
@@ -1533,7 +1546,7 @@ fun PlayerScreen(
                                     highlighted = uiState.audioDelayMs != 0L,
                                     onClick = {
                                         pingControls(true)
-                                        showAudioDialog = true
+                                        hud.showAudioDialog = true
                                     }
                                 )
                                 HudPillButton(
@@ -1541,7 +1554,7 @@ fun PlayerScreen(
                                     label = str(R.string.subtitles),
                                     onClick = {
                                         pingControls(true)
-                                        showSubtitleDialog = true
+                                        hud.showSubtitleDialog = true
                                     }
                                 )
                                 HudPillButton(
@@ -1556,8 +1569,8 @@ fun PlayerScreen(
                             HudPillButton(
                                 icon = Icons.Rounded.Info,
                                 label = str(R.string.playback_info),
-                                highlighted = sleepDeadline > 0,
-                                onClick = { showTools = true }
+                                highlighted = hud.sleepDeadline > 0,
+                                onClick = { hud.showTools = true }
                             )
                             val aspectLabel = if (uiState.scaleMode == AspectScaleMode.AUTO && uiState.autoDetectedScaleLabel != null) {
                                 str(R.string.scale_auto_detected, uiState.autoDetectedScaleLabel.orEmpty())
@@ -1592,7 +1605,7 @@ fun PlayerScreen(
         // Shows with the HUD, during volume swipe, and stays on screen while muted until unmuted.
         // Tapping the speaker icon toggles Mute / Unmute (restoring exact pre-mute volume).
         androidx.compose.animation.AnimatedVisibility(
-            visible = hasTouchscreen && !isPipMode && (showControls || volumeSwipeVisible || isVolumeMuted),
+            visible = hasTouchscreen && !isPipMode && (hud.showControls || volumeSwipeVisible || isVolumeMuted),
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
@@ -1624,7 +1637,7 @@ fun PlayerScreen(
                         )
                         .pointerInput(Unit) {
                             detectTapGestures {
-                                lastInteractionMs = System.currentTimeMillis()
+                                hud.lastInteractionMs = System.currentTimeMillis()
                                 if (isVolumeMuted || volumePercent == 0) {
                                     val restore = preMuteVolumePct.coerceIn(1, 100)
                                     isVolumeMuted = false
@@ -1678,7 +1691,7 @@ fun PlayerScreen(
 
         // Live Translucent Audio Sync Overlay (Left = negative ms, Right = positive ms, Back to close)
         androidx.compose.animation.AnimatedVisibility(
-            visible = !isPipMode && showAudioSyncOverlay,
+            visible = !isPipMode && hud.showAudioSyncOverlay,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
@@ -1698,12 +1711,21 @@ fun PlayerScreen(
             )
         }
 
+        if (showIntro) {
+            Box(Modifier.align(Alignment.BottomEnd).padding(28.dp)) {
+                com.avp.tv.ui.components.AvpTextPill(
+                    icon = Icons.Rounded.SkipNext, label = str(R.string.skip_intro), primary = true,
+                    onClick = { skipOpening() }
+                )
+            }
+        }
+
         // Sleek "Up Next" Corner Card during the final 30 seconds of a non-IPTV playlist video
         // Isolated in its own composable so positionMs ticks NEVER recompose PlayerScreen!
         val nextVideo = if (!session.isIptv && session.currentIndex + 1 < session.playlist.size) {
             session.playlist[session.currentIndex + 1]
         } else null
-        if (!isPipMode && nextVideo != null && uiState.durationMs > 60_000L && !upNextDismissed && !showControls && !isScrubbing && !showAudioSyncOverlay) {
+        if (!isPipMode && nextVideo != null && uiState.durationMs > 60_000L && !upNextDismissed && !hud.showControls && !isScrubbing && !hud.showAudioSyncOverlay) {
             UpNextOverlaySlot(
                 positionFlow = controller.positionMs,
                 durationMs = uiState.durationMs,
@@ -1719,53 +1741,53 @@ fun PlayerScreen(
         }
     }
 
-    if (showTools && !isPipMode && !isLocked) {
-        PlaybackTools(controller, uiState, settings, sleepDeadline, uiState.subtitleDelayMs,
+    if (hud.showTools && !isPipMode && !isLocked) {
+        PlaybackTools(controller, uiState, settings, hud.sleepDeadline, uiState.subtitleDelayMs, intro,
             onTimer = { minutes ->
-                sleepDeadline = if (minutes == 0) 0L else android.os.SystemClock.elapsedRealtime() + minutes * 60_000L
-                showTools = false
+                hud.sleepDeadline = if (minutes == 0) 0L else android.os.SystemClock.elapsedRealtime() + minutes * 60_000L
+                hud.showTools = false
             },
             onDelay = {
                 controller.setSubtitleDelay(it.coerceIn(-30_000L, 30_000L))
             },
-            onDismiss = { showTools = false })
+            onDismiss = { hud.showTools = false })
     }
 
-    if (!isPipMode && showAudioDialog) {
+    if (!isPipMode && hud.showAudioDialog) {
         AudioSettingsDialog(
             tracks = uiState.audioTracks,
             selectedId = uiState.selectedAudioTrackId,
             audioDelayMs = uiState.audioDelayMs,
             onSelectTrack = { id ->
                 controller.setAudioTrack(id)
-                showAudioDialog = false
-                showControls = false
+                hud.showAudioDialog = false
+                hud.showControls = false
             },
             onOpenLiveSync = {
-                showAudioDialog = false
-                showControls = false
-                showAudioSyncOverlay = true
+                hud.showAudioDialog = false
+                hud.showControls = false
+                hud.showAudioSyncOverlay = true
                 controller.play()
             },
-            onDismiss = { showAudioDialog = false }
+            onDismiss = { hud.showAudioDialog = false }
         )
     }
 
-    if (!isPipMode && showSubtitleDialog) {
+    if (!isPipMode && hud.showSubtitleDialog) {
         TrackPickerDialog(
             title = str(R.string.subtitles),
             tracks = uiState.subtitleTracks,
             selectedId = uiState.selectedSubtitleTrackId,
             onSelect = { id ->
                 controller.setSubtitleTrack(id)
-                showSubtitleDialog = false
+                hud.showSubtitleDialog = false
                 pingControls(true)
             },
-            onDismiss = { showSubtitleDialog = false }
+            onDismiss = { hud.showSubtitleDialog = false }
         )
     }
 
-    if (!isPipMode && showCastDialog) {
+    if (!isPipMode && hud.showCastDialog) {
         val castDevices by controller.castDevices.collectAsState()
         val isScanningCast by controller.isScanningCast.collectAsState()
         CastPickerDialog(
@@ -1774,10 +1796,22 @@ fun PlayerScreen(
             isScanning = isScanningCast,
             onSelectDevice = { deviceId ->
                 controller.selectCastDevice(deviceId)
-                showCastDialog = false
+                hud.showCastDialog = false
                 pingControls(true)
             },
-            onDismiss = { showCastDialog = false }
+            onDismiss = { hud.showCastDialog = false }
         )
     }
+}
+
+private class PlaybackHud {
+    var showControls by mutableStateOf(true)
+    var lastInteractionMs by mutableLongStateOf(System.currentTimeMillis())
+    var showAudioDialog by mutableStateOf(false)
+    var showAudioSyncOverlay by mutableStateOf(false)
+    var showSubtitleDialog by mutableStateOf(false)
+    var showTools by mutableStateOf(false)
+    var sleepDeadline by mutableStateOf(0L)
+    var showCastDialog by mutableStateOf(false)
+    var isProgressBarFocused by mutableStateOf(false)
 }
