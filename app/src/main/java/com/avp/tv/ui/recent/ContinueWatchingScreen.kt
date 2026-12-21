@@ -69,7 +69,7 @@ fun ContinueWatchingScreen(
     onClearHistory: () -> Unit
 ) {
     var contextEntry by remember { mutableStateOf<WatchHistoryEntity?>(null) }
-    var pendingDeleteEntry by remember { mutableStateOf<WatchHistoryEntity?>(null) }
+    var showClearConfirm by remember { mutableStateOf(false) }
     val removeFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
     var pendingFocusAfterRemove by remember { mutableStateOf<Pair<String, String>?>(null) }
 
@@ -114,7 +114,7 @@ fun ContinueWatchingScreen(
                     icon = Icons.Rounded.DeleteSweep,
                     label = str(R.string.clear_history),
                     focusedContainerColor = AvpColors.Danger,
-                    onClick = onClearHistory
+                    onClick = { showClearConfirm = true }
                 )
             }
         }
@@ -207,6 +207,24 @@ fun ContinueWatchingScreen(
                             }
                         }
 
+                        if (entry.canOpenFolder) {
+                            Surface(
+                                onClick = { onOpenFolder(entry) },
+                                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
+                                colors = ClickableSurfaceDefaults.colors(
+                                    containerColor = AvpColors.Surface,
+                                    focusedContainerColor = AvpColors.Primary,
+                                    contentColor = AvpColors.TextSecondary,
+                                    focusedContentColor = Color.White
+                                ),
+                                modifier = Modifier.size(width = 48.dp, height = 68.dp)
+                            ) {
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Rounded.FolderOpen, str(R.string.open_folder), Modifier.size(22.dp))
+                                }
+                            }
+                        }
+
                         Surface(
                             onClick = {
                                 val nextTarget = history.getOrNull(index + 1) ?: history.getOrNull(index - 1)
@@ -245,20 +263,52 @@ fun ContinueWatchingScreen(
         }
     }
 
+    HistoryActions(contextEntry, { contextEntry = null }, onOpenFolder, onRemoveItem, onDeleteItem)
+
+    if (showClearConfirm) {
+        AvpConfirmDialog(
+            title = str(R.string.clear_history_confirm_title),
+            message = str(R.string.clear_history_confirm_message),
+            confirmLabel = str(R.string.clear_watch_history),
+            icon = Icons.Rounded.DeleteSweep,
+            onDismiss = { showClearConfirm = false },
+            onConfirm = {
+                showClearConfirm = false
+                onClearHistory()
+            }
+        )
+    }
+}
+
+private val WatchHistoryEntity.isStream: Boolean
+    get() = serverId <= 0L && FileFormatUtils.isStreamUri(uri)
+
+private val WatchHistoryEntity.canOpenFolder: Boolean
+    get() = !isStream || parentPath.isNotBlank()
+
+@Composable
+internal fun HistoryActions(
+    contextEntry: WatchHistoryEntity?,
+    onDismiss: () -> Unit,
+    onOpenFolder: (WatchHistoryEntity) -> Unit,
+    onRemoveItem: (WatchHistoryEntity) -> Unit,
+    onDeleteItem: (WatchHistoryEntity) -> Unit
+) {
+    var pendingDeleteEntry by remember { mutableStateOf<WatchHistoryEntity?>(null) }
     contextEntry?.let { entry ->
         HistoryContextDialog(
             entry = entry,
-            onDismiss = { contextEntry = null },
+            onDismiss = { onDismiss() },
             onOpenFolder = {
-                contextEntry = null
+                onDismiss()
                 onOpenFolder(entry)
             },
             onRemoveFromContinue = {
-                contextEntry = null
+                onDismiss()
                 onRemoveItem(entry)
             },
             onRequestDelete = {
-                contextEntry = null
+                onDismiss()
                 pendingDeleteEntry = entry
             }
         )
@@ -286,14 +336,7 @@ private fun HistoryContextDialog(
     onRequestDelete: () -> Unit
 ) {
     AvpContextDialog(title = entry.title, onDismiss = onDismiss) { firstFocus ->
-        val isIptvStream = entry.serverId <= 0L && (
-            entry.uri.startsWith("http://", ignoreCase = true) ||
-                entry.uri.startsWith("https://", ignoreCase = true) ||
-                entry.uri.startsWith("rtsp://", ignoreCase = true) ||
-                entry.uri.startsWith("rtmp://", ignoreCase = true)
-            )
-        val canOpenFolder = !isIptvStream || entry.parentPath.isNotBlank()
-
+        val canOpenFolder = entry.canOpenFolder
         if (canOpenFolder) {
             AvpDialogActionRow(
                 icon = Icons.Rounded.FolderOpen,
@@ -310,7 +353,7 @@ private fun HistoryContextDialog(
             onClick = onRemoveFromContinue
         )
 
-        if (!isIptvStream) {
+        if (!entry.isStream) {
             AvpDialogActionRow(
                 icon = Icons.Rounded.DeleteForever,
                 label = str(R.string.delete_file),

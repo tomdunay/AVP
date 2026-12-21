@@ -16,6 +16,7 @@ import com.avp.tv.data.model.NetworkServer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -129,7 +130,8 @@ class LibVlcBrowser(private val context: Context) {
         server: NetworkServer,
         relativePath: String,
         targetUri: String,
-        throwOnFailure: Boolean = false
+        throwOnFailure: Boolean = false,
+        timeoutMs: Long = 9_000L
     ): List<NetworkFileItem> = browseMutex.withLock {
         withContext(Dispatchers.IO) {
             val vlc = getLibVlc()
@@ -165,7 +167,7 @@ class LibVlcBrowser(private val context: Context) {
             var completedNormally = false
 
             try {
-                val res = withTimeoutOrNull(9_000L) {
+                val res = withTimeoutOrNull(timeoutMs) {
                     suspendCancellableCoroutine<Unit> { cont ->
                         val listener = object : MediaBrowser.EventListener {
                             override fun onMediaAdded(index: Int, media: IMedia) {
@@ -271,7 +273,7 @@ class LibVlcBrowser(private val context: Context) {
             }
 
             val snapshot = synchronized(collectLock) { ArrayList(collected) }
-            if (throwOnFailure && snapshot.isEmpty()) {
+            if (throwOnFailure && (snapshot.isEmpty() || !completedNormally || browseError != null)) {
                 browseError?.let { throw it }
                 if (authRejectedForCurrentBrowse) {
                     throw java.io.IOException("Authentication failed for ${server.host}")
@@ -337,6 +339,14 @@ class LanDiscoveryManager(
                 acquireMulticastLock()
                 startLibVlcMediaBrowserDiscovery(gen)
                 startNsdDiscovery(gen)
+                // Discovery can stay "running" indefinitely; end the visible scanning state
+                // after a bounded window while keeping any devices already found.
+                scope.launch {
+                    delay(12_000)
+                    if (discoveryGen.get() == gen) {
+                        _isScanning.value = false
+                    }
+                }
             }
         }
     }

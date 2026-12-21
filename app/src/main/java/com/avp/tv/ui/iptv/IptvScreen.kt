@@ -123,22 +123,26 @@ private fun iptvCardBorder(isPinned: Boolean = false) = ClickableSurfaceDefaults
 private fun ChannelStatusBadge(
     isDead: Boolean,
     isHidden: Boolean = false,
+    isAlive: Boolean = false,
     compact: Boolean = false
 ) {
     val bgColor = when {
         isHidden -> AvpColors.TextMuted.copy(alpha = 0.22f)
         isDead -> AvpColors.Danger.copy(alpha = 0.2f)
-        else -> AvpColors.Secondary.copy(alpha = 0.16f)
+        isAlive -> AvpColors.Secondary.copy(alpha = 0.16f)
+        else -> AvpColors.TextMuted.copy(alpha = 0.16f)
     }
     val fgColor = when {
         isHidden -> AvpColors.TextSecondary
         isDead -> AvpColors.Danger
-        else -> AvpColors.Secondary
+        isAlive -> AvpColors.Secondary
+        else -> AvpColors.TextMuted
     }
     val label = when {
         isHidden -> str(R.string.badge_hidden)
         isDead -> str(R.string.badge_offline)
-        else -> str(R.string.badge_live)
+        isAlive -> str(R.string.badge_live)
+        else -> str(R.string.badge_unknown)
     }
     Box(
         modifier = Modifier
@@ -544,7 +548,10 @@ fun IptvScreen(
                                                 )
                                                 Spacer(Modifier.width(8.dp))
                                             }
-                                            ChannelStatusBadge(isDead = isDead)
+                                            ChannelStatusBadge(
+                                                isDead = isDead,
+                                                isAlive = channel.streamUrl in state.aliveChannelUrls
+                                            )
                                         }
                                     }
                                 }
@@ -588,6 +595,7 @@ fun IptvScreen(
                         hiddenChannels = hiddenChannels,
                         showHiddenChannels = state.showHiddenChannels,
                         deadChannelUrls = state.deadChannelUrls,
+                        aliveChannelUrls = state.aliveChannelUrls,
                         onPlayChannel = onPlayChannel,
                         onLongClickChannel = { ch -> contextChannel = ch }
                     )
@@ -603,7 +611,8 @@ fun IptvScreen(
                     val restoreCountryFocus = remember { FocusRequester() }
                     val restoreGridIdx = state.savedCountryGridIndex.coerceIn(0, (filteredCountries.size - 1).coerceAtLeast(0))
 
-                    LaunchedEffect(state.source, filteredCountries.size, state.savedCountryGridIndex) {
+                    // Not keyed on size: a background refresh must not pull focus back while browsing.
+                    LaunchedEffect(state.source, filteredCountries.isNotEmpty(), state.savedCountryGridIndex) {
                         if (filteredCountries.isNotEmpty()) {
                             gridState.scrollToItem(restoreGridIdx)
                             androidx.compose.runtime.snapshotFlow {
@@ -831,6 +840,7 @@ private fun CountryChannelList(
     hiddenChannels: Set<String>,
     showHiddenChannels: Boolean,
     deadChannelUrls: Set<String>,
+    aliveChannelUrls: Set<String>,
     onPlayChannel: (IptvChannel, List<IptvChannel>, Int) -> Unit,
     onLongClickChannel: (IptvChannel) -> Unit
 ) {
@@ -1023,7 +1033,12 @@ private fun CountryChannelList(
                                             modifier = Modifier.size(15.dp)
                                         )
                                     }
-                                    ChannelStatusBadge(isDead = isDead, isHidden = isHidden, compact = true)
+                                    ChannelStatusBadge(
+                                        isDead = isDead,
+                                        isHidden = isHidden,
+                                        isAlive = channel.streamUrl in aliveChannelUrls,
+                                        compact = true
+                                    )
                                 }
                             }
 
@@ -1131,7 +1146,10 @@ private fun CountryChannelList(
                             Spacer(Modifier.width(10.dp))
                         }
 
-                        ChannelStatusBadge(isDead = isDead)
+                        ChannelStatusBadge(
+                            isDead = isDead,
+                            isAlive = channel.streamUrl in aliveChannelUrls
+                        )
                     }
                 }
             }

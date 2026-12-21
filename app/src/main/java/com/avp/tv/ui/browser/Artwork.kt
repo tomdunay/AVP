@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import com.avp.tv.ExternalActivityGuard
 import com.avp.tv.R
 import com.avp.tv.i18n.str
 import com.avp.tv.ui.components.AvpDialogActionRow
@@ -91,6 +92,7 @@ internal fun ArtworkActions(source: String, dismiss: () -> Unit) {
     LaunchedEffect(source) { exists = withContext(Dispatchers.IO) { Artwork.file(context, source).baseFile.exists() } }
     fun failed() = Toast.makeText(context, str(R.string.art_error), Toast.LENGTH_SHORT).show()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        ExternalActivityGuard.end()
         if (uri != null) scope.launch {
             try {
                 withContext(Dispatchers.IO) { Artwork.save(context, source, uri) }
@@ -100,7 +102,9 @@ internal fun ArtworkActions(source: String, dismiss: () -> Unit) {
         }
     }
     AvpDialogActionRow(Icons.Rounded.Image, str(R.string.cover_art)) {
-        runCatching { picker.launch(arrayOf("image/*")) }.onFailure { failed() }
+        ExternalActivityGuard.begin()
+        runCatching { picker.launch(arrayOf("image/*")) }
+            .onFailure { ExternalActivityGuard.end(); failed() }
     }
     if (exists) AvpDialogActionRow(Icons.Rounded.Image, str(R.string.clear_art)) {
         scope.launch {

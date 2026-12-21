@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.avp.tv.AvpApplication
+import com.avp.tv.ExternalActivityGuard
 import com.avp.tv.R
 import com.avp.tv.data.prefs.*
 import com.avp.tv.i18n.str
@@ -24,6 +25,7 @@ internal fun SettingsTransfer(settings: AppSettings) {
     fun failed() = Toast.makeText(context, str(R.string.transfer_failed), Toast.LENGTH_LONG).show()
     fun saved() = Toast.makeText(context, str(R.string.saved_name, str(R.string.settings_title)), Toast.LENGTH_SHORT).show()
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        ExternalActivityGuard.end()
         if (uri != null) scope.launch {
             try {
                 withContext(Dispatchers.IO) {
@@ -36,6 +38,7 @@ internal fun SettingsTransfer(settings: AppSettings) {
         }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        ExternalActivityGuard.end()
         if (uri != null) scope.launch {
             try {
                 pending = withContext(Dispatchers.IO) {
@@ -56,10 +59,14 @@ internal fun SettingsTransfer(settings: AppSettings) {
     }
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         AvpDialogButton(str(R.string.action_export)) {
-            runCatching { export.launch("avp-settings.json") }.onFailure { failed() }
+            ExternalActivityGuard.begin()
+            runCatching { export.launch("avp-settings.json") }
+                .onFailure { ExternalActivityGuard.end(); failed() }
         }
         AvpDialogButton(str(R.string.action_import)) {
-            runCatching { picker.launch(arrayOf("application/json", "text/plain")) }.onFailure { failed() }
+            ExternalActivityGuard.begin()
+            runCatching { picker.launch(arrayOf("application/json", "text/plain")) }
+                .onFailure { ExternalActivityGuard.end(); failed() }
         }
     }
     pending?.let { prefs ->

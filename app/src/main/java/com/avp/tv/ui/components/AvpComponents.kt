@@ -450,9 +450,15 @@ fun AvpSearchBar(
     modifier: Modifier = Modifier,
     keyboardOptions: androidx.compose.foundation.text.KeyboardOptions = androidx.compose.foundation.text.KeyboardOptions.Default,
     keyboardActions: androidx.compose.foundation.text.KeyboardActions = androidx.compose.foundation.text.KeyboardActions.Default,
+    focusRequester: FocusRequester? = null,
     onQueryChange: (String) -> Unit
 ) {
     AnimatedVisibility(visible = visible) {
+        // On a remote, opening the filter must move focus into the field or the user
+        // has to guess that they need to press Down first.
+        LaunchedEffect(visible) {
+            if (visible) focusRequester?.let { runCatching { it.requestFocus() } }
+        }
         OutlinedTextField(
             value = query,
             onValueChange = onQueryChange,
@@ -465,6 +471,7 @@ fun AvpSearchBar(
             modifier = modifier
                 .fillMaxWidth()
                 .padding(bottom = 12.dp)
+                .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
         )
     }
 }

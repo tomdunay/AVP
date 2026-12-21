@@ -50,6 +50,7 @@ import com.avp.tv.ui.NavSection
 import com.avp.tv.ui.share.ShareAvpDialog
 import com.avp.tv.ui.components.AvpDialogButton
 import com.avp.tv.ui.components.AvpDialogContainer
+import com.avp.tv.ui.components.AvpConfirmDialog
 import com.avp.tv.ui.components.AvpTextField
 import com.avp.tv.ui.theme.AvpColors
 
@@ -71,6 +72,7 @@ fun SettingsScreen(
     var showPasswordDialog by remember { mutableStateOf(false) }
     var showShareDialog by remember { mutableStateOf(false) }
     var showLanguageDialog by remember { mutableStateOf(false) }
+    var showClearHistoryConfirm by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val audioPermission = android.Manifest.permission.RECORD_AUDIO
     val audioGranted = context.checkSelfPermission(audioPermission) == android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -409,18 +411,35 @@ fun SettingsScreen(
                 subtitle = str(R.string.clear_watch_history_sub),
                 value = str(R.string.action_clear),
                 accent = AvpColors.Danger,
-                onClick = onClearHistory
+                onClick = { showClearHistoryConfirm = true }
             )
         }
     }
 
     if (showPasswordDialog) {
         SetPasswordDialog(
-            currentPassword = settings.appPassword,
+            hasExistingPassword = settings.appPassword.isNotBlank(),
             onDismiss = { showPasswordDialog = false },
             onSave = { newPassword ->
                 onSetAppPassword(newPassword)
                 showPasswordDialog = false
+            },
+            onRemove = {
+                onSetAppPassword("")
+                showPasswordDialog = false
+            }
+        )
+    }
+
+    if (showClearHistoryConfirm) {
+        AvpConfirmDialog(
+            title = str(R.string.clear_history_confirm_title),
+            message = str(R.string.clear_history_confirm_message),
+            confirmLabel = str(R.string.clear_watch_history),
+            onDismiss = { showClearHistoryConfirm = false },
+            onConfirm = {
+                showClearHistoryConfirm = false
+                onClearHistory()
             }
         )
     }
@@ -454,20 +473,58 @@ private fun <T> List<T>.nextAfter(current: T, fallbackIndex: Int = 0): T {
 
 @Composable
 private fun SetPasswordDialog(
-    currentPassword: String,
+    hasExistingPassword: Boolean,
     onDismiss: () -> Unit,
-    onSave: (String) -> Unit
+    onSave: (String) -> Unit,
+    onRemove: () -> Unit
 ) {
-    var password by remember { mutableStateOf(currentPassword) }
+    var password by remember { mutableStateOf("") }
+    var confirmation by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
 
     AvpDialogContainer(width = 440.dp, verticalSpacing = 14.dp, onDismiss = onDismiss) {
-        Text(text = str(R.string.set_app_password), style = MaterialTheme.typography.headlineMedium, color = AvpColors.TextPrimary)
-        Text(text = str(R.string.set_app_password_sub), style = MaterialTheme.typography.bodyMedium, color = AvpColors.TextSecondary)
-        AvpTextField(password, { password = it }, str(R.string.password), password = true)
+        Text(
+            text = str(if (hasExistingPassword) R.string.change_app_password else R.string.set_app_password),
+            style = MaterialTheme.typography.headlineMedium,
+            color = AvpColors.TextPrimary
+        )
+        Text(
+            text = str(if (hasExistingPassword) R.string.password_keep_hint else R.string.set_app_password_sub),
+            style = MaterialTheme.typography.bodyMedium,
+            color = AvpColors.TextSecondary
+        )
+        AvpTextField(password, { password = it; error = null }, str(R.string.password), password = true)
+        if (password.isNotBlank()) {
+            AvpTextField(confirmation, { confirmation = it; error = null }, str(R.string.password_confirm), password = true)
+        }
+        Text(
+            text = str(R.string.password_forgot_hint),
+            style = MaterialTheme.typography.bodyMedium,
+            color = AvpColors.TextMuted
+        )
+        error?.let {
+            Text(text = it, style = MaterialTheme.typography.bodyMedium, color = AvpColors.Danger)
+        }
+        if (hasExistingPassword) {
+            AvpDialogButton(
+                label = str(R.string.password_remove),
+                danger = true,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = onRemove
+            )
+        }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             AvpDialogButton(label = str(R.string.action_cancel), onClick = onDismiss)
             Spacer(Modifier.width(10.dp))
-            AvpDialogButton(label = str(R.string.action_save), primary = true, onClick = { onSave(password) })
+            AvpDialogButton(label = str(R.string.action_save), primary = true, onClick = {
+                when {
+                    password.isBlank() && hasExistingPassword -> onDismiss()
+                    password.isBlank() -> onRemove()
+                    password.length < 4 -> error = str(R.string.password_too_short)
+                    password != confirmation -> error = str(R.string.password_mismatch)
+                    else -> onSave(password)
+                }
+            })
         }
     }
 }

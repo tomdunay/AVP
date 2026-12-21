@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Edit
@@ -54,6 +55,7 @@ import com.avp.tv.data.model.DiscoveredDevice
 import com.avp.tv.data.model.NetworkProtocol
 import com.avp.tv.data.model.NetworkServer
 import com.avp.tv.ui.components.AvpDialogContainer
+import com.avp.tv.ui.components.AvpConfirmDialog
 import com.avp.tv.ui.components.AvpRowIconButton
 import com.avp.tv.ui.components.AvpTextPill
 import com.avp.tv.ui.components.AvpTextField
@@ -77,6 +79,7 @@ fun NetworkScreen(
     var editingServer by remember { mutableStateOf<NetworkServer?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
     var showDirectUrlDialog by remember { mutableStateOf(false) }
+    var pendingDeleteServer by remember { mutableStateOf<NetworkServer?>(null) }
 
     LaunchedEffect(Unit) {
         if (discoveredDevices.isEmpty() && !isScanning) {
@@ -128,7 +131,7 @@ fun NetworkScreen(
                     )
                     AvpTextPill(
                         icon = Icons.Rounded.Radar,
-                        label = if (isScanning) str(R.string.scanning) else str(R.string.scan_lan),
+                        label = if (isScanning) str(R.string.stop_scan) else str(R.string.scan_lan),
                         onClick = onStartScan
                     )
                 }
@@ -171,7 +174,7 @@ fun NetworkScreen(
                         editingServer = server
                         showAddDialog = true
                     },
-                    onDelete = { onDeleteServer(server.id) }
+                    onDelete = { pendingDeleteServer = server }
                 )
             }
         }
@@ -246,6 +249,19 @@ fun NetworkScreen(
             onPlay = { url, title ->
                 showDirectUrlDialog = false
                 onPlayDirectUrl(url, title)
+            }
+        )
+    }
+
+    pendingDeleteServer?.let { server ->
+        AvpConfirmDialog(
+            title = str(R.string.delete_server_confirm_title),
+            message = str(R.string.delete_server_confirm_message, server.name),
+            confirmLabel = str(R.string.action_delete),
+            onDismiss = { pendingDeleteServer = null },
+            onConfirm = {
+                pendingDeleteServer = null
+                onDeleteServer(server.id)
             }
         )
     }
@@ -410,6 +426,8 @@ private fun AddEditServerDialog(
     var username by remember { mutableStateOf(initial?.username ?: "") }
     var password by remember { mutableStateOf(initial?.password ?: "") }
     var testStatus by remember { mutableStateOf<String?>(null) }
+    var testOk by remember { mutableStateOf(false) }
+    var hostError by remember { mutableStateOf(false) }
     var isTesting by remember { mutableStateOf(false) }
 
     val scope = rememberCoroutineScope()
@@ -449,6 +467,8 @@ private fun AddEditServerDialog(
                         onClick = {
                             protocol = p
                             port = p.defaultPort.toString()
+                            testStatus = null
+                            hostError = false
                         },
                         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
                         colors = ClickableSurfaceDefaults.colors(
@@ -467,27 +487,34 @@ private fun AddEditServerDialog(
                 }
             }
 
-            AvpTextField(name, { name = it }, str(R.string.field_display_name))
+            AvpTextField(name, { name = it; testStatus = null }, str(R.string.field_display_name))
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                AvpTextField(host, { host = it }, str(R.string.field_host), modifier = Modifier.weight(2.2f))
-                AvpTextField(port, { port = it.filter { ch -> ch.isDigit() }.take(5) }, str(R.string.field_port), modifier = Modifier.weight(0.8f))
+                AvpTextField(host, { host = it; testStatus = null; hostError = false }, str(R.string.field_host), modifier = Modifier.weight(2.2f))
+                AvpTextField(port, { port = it.filter { ch -> ch.isDigit() }.take(5); testStatus = null }, str(R.string.field_port), modifier = Modifier.weight(0.8f))
+            }
+            if (hostError) {
+                Text(
+                    text = str(R.string.host_required),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = AvpColors.Danger
+                )
             }
 
             if (protocol == NetworkProtocol.SMB) {
-                AvpTextField(shareName, { shareName = it }, str(R.string.field_share_name))
+                AvpTextField(shareName, { shareName = it; testStatus = null }, str(R.string.field_share_name))
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                AvpTextField(username, { username = it }, str(R.string.field_username), modifier = Modifier.weight(1f))
-                AvpTextField(password, { password = it }, str(R.string.password), password = true, modifier = Modifier.weight(1f))
+                AvpTextField(username, { username = it; testStatus = null }, str(R.string.field_username), modifier = Modifier.weight(1f))
+                AvpTextField(password, { password = it; testStatus = null }, str(R.string.password), password = true, modifier = Modifier.weight(1f))
             }
 
             if (testStatus != null) {
                 Text(
                     text = testStatus!!,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = if (testStatus!!.startsWith("OK")) AvpColors.Secondary else AvpColors.Danger
+                    color = if (testOk) AvpColors.Secondary else AvpColors.Danger
                 )
             }
 
@@ -500,13 +527,19 @@ private fun AddEditServerDialog(
                     icon = Icons.Rounded.Radar,
                     label = if (isTesting) str(R.string.testing) else str(R.string.action_test),
                     onClick = {
-                        if (host.isBlank() || isTesting) return@AvpTextPill
+                        if (isTesting) return@AvpTextPill
+                        if (host.isBlank()) {
+                            hostError = true
+                            return@AvpTextPill
+                        }
+                        hostError = false
                         isTesting = true
                         testStatus = null
                         scope.launch {
                             val result = onTest(buildCandidate())
+                            testOk = result.isSuccess
                             testStatus = result.fold(
-                                onSuccess = { "OK: $it" },
+                                onSuccess = { str(R.string.test_connected, it) },
                                 onFailure = { str(R.string.error_prefixed, it.message ?: str(R.string.connection_failed)) }
                             )
                             isTesting = false
@@ -514,14 +547,19 @@ private fun AddEditServerDialog(
                     }
                 )
                 Spacer(Modifier.width(10.dp))
-                AvpTextPill(icon = Icons.Rounded.Delete, label = str(R.string.action_cancel), onClick = onDismiss)
+                AvpTextPill(icon = Icons.Rounded.Close, label = str(R.string.action_cancel), onClick = onDismiss)
                 Spacer(Modifier.width(10.dp))
                 AvpTextPill(
                     icon = Icons.Rounded.Add,
                     label = str(R.string.action_save),
                     primary = true,
                     onClick = {
-                        if (host.isNotBlank()) onSave(buildCandidate())
+                        if (host.isBlank()) {
+                            hostError = true
+                        } else {
+                            hostError = false
+                            onSave(buildCandidate())
+                        }
                     }
                 )
             }

@@ -28,13 +28,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -46,7 +48,6 @@ import androidx.tv.material3.MaterialTheme
 import com.avp.tv.ui.theme.Surface
 import androidx.tv.material3.Text
 import com.avp.tv.ui.theme.AvpColors
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -98,15 +99,15 @@ internal fun UpNextCornerCard(
     onPlayNow: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val playNowFocusRequester = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        // Request focus after any HUD-hide focus pass (30ms) so Play Now always wins focus cleanly
-        delay(60)
-        runCatching { playNowFocusRequester.requestFocus() }
-    }
+    val playNowFocus = remember { FocusRequester() }
+    val playNow by rememberUpdatedState(onPlayNow)
+    LaunchedEffect(Unit) { playNowFocus.requestFocus() }
     Column(
         modifier = Modifier
             .width(340.dp)
+            // A tap on the title/countdown also plays the episode. Child buttons
+            // consume their own gestures first, including Dismiss.
+            .pointerInput(Unit) { detectTapGestures(onTap = { playNow() }) }
             .clip(RoundedCornerShape(16.dp))
             .background(Color(0xEB101524))
             .border(BorderStroke(1.5.dp, AvpColors.Primary.copy(alpha = 0.7f)), RoundedCornerShape(16.dp))
@@ -143,9 +144,7 @@ internal fun UpNextCornerCard(
                 border = ClickableSurfaceDefaults.border(
                     focusedBorder = Border(BorderStroke(2.dp, Color.White))
                 ),
-                modifier = Modifier
-                    .weight(1f)
-                    .focusRequester(playNowFocusRequester)
+                modifier = Modifier.weight(1f).focusRequester(playNowFocus)
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),

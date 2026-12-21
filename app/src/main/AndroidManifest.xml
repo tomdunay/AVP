@@ -22,11 +22,11 @@
 
     <application
         android:name=".AvpApplication"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:banner="@drawable/tv_banner"
         android:icon="@drawable/ic_launcher"
         android:label="@string/app_name"
-        android:supportsRtl="true"
+        android:supportsRtl="false"
         android:theme="@style/Theme.AVP"
         android:usesCleartextTraffic="true">
 

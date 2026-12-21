@@ -62,6 +62,7 @@ internal fun HudPillButton(
     icon: ImageVector,
     label: String,
     highlighted: Boolean = false,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     Surface(
@@ -77,7 +78,7 @@ internal fun HudPillButton(
         border = ClickableSurfaceDefaults.border(
             focusedBorder = Border(BorderStroke(1.5.dp, Color.White.copy(alpha = 0.7f)))
         ),
-        modifier = Modifier.height(40.dp)
+        modifier = modifier.height(40.dp)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),

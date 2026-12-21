@@ -184,6 +184,7 @@ data class PlayerUiState(
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = true,
     val isReconnecting: Boolean = false,
+    val reconnectAttempt: Int = 0,
     val bufferingPercent: Float = 0f,
     val durationMs: Long = 0L,
     val playbackRate: Float = 1.0f,
@@ -493,6 +494,7 @@ class VlcPlayerController(
                         isPlaying = true,
                         isBuffering = false,
                         isReconnecting = false,
+                        reconnectAttempt = 0,
                         errorMessage = null,
                         errorUri = null
                     )
@@ -801,6 +803,7 @@ class VlcPlayerController(
                 isPlaying = false,
                 isBuffering = true,
                 isReconnecting = true,
+                reconnectAttempt = reconnectAttempts,
                 errorMessage = null
             )
         }
@@ -813,6 +816,33 @@ class VlcPlayerController(
         reconnectRunnable = r
         mainHandler.postDelayed(r, 1200L * reconnectAttempts)
         return true
+    }
+
+    /** Re-opens the current media at the last known position; used by the error/stall overlay. */
+    fun retryPlayback() {
+        val uri = lastUriString ?: return
+        if (released) return
+        cancelPendingReconnect()
+        cancelSustainedStallTimer()
+        reconnectAttempts = 0
+        val resumePos = if (isEffectivelyLive()) 0L else currentPositionMs()
+        playMedia(uri, lastSubtitles, resumePos, isRetry = true)
+    }
+
+    /** Aborts a pending live reconnect and leaves the error overlay with a manual Retry option. */
+    fun cancelReconnect() {
+        cancelPendingReconnect()
+        reconnectAttempts = 0
+        _uiState.update {
+            it.copy(
+                isPlaying = false,
+                isBuffering = false,
+                isReconnecting = false,
+                reconnectAttempt = 0,
+                errorMessage = str(R.string.playback_stopped),
+                errorUri = lastUriString
+            )
+        }
     }
 
     fun playMedia(

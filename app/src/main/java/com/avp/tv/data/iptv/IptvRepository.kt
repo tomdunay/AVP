@@ -140,6 +140,10 @@ class IptvRepository(private val context: Context) {
         }
     }
 
+    /**
+     * Returns saved playlists at once, however old. Callers check [isCacheStale] and call again with
+     * [refreshStale] to update them; only a playlist that was never saved is downloaded first.
+     */
     suspend fun loadCountryGroups(
         customUrls: Set<String> = emptySet(),
         refreshStale: Boolean = false,
@@ -158,7 +162,7 @@ class IptvRepository(private val context: Context) {
                     async {
                         semaphore.withPermit {
                             kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                            fetchOrReadCache(cacheName, url, forceRefresh, ttl = COUNTRY_TTL_MS)
+                            fetchOrReadCache(cacheName, url, forceRefresh, ttl = COUNTRY_TTL_MS, allowStale = !refreshStale)
                         }
                     }
                 }.awaitAll()
@@ -346,11 +350,11 @@ class IptvRepository(private val context: Context) {
     /** Keep concurrent downloads on disk. Parse one source at a time in playlist order. */
     private suspend fun fetchOrReadCache(
         cacheName: String, urlString: String, forceRefresh: Boolean, dir: File = cacheDir,
-        ttl: Long = ONE_DAY_MS
+        ttl: Long = ONE_DAY_MS, allowStale: Boolean = false
     ): File? {
         val cache = File(dir, "$cacheName.m3u")
         val stale = cache.takeIf { it.isFile && it.length() > 0 }
-        if (!forceRefresh && stale != null && System.currentTimeMillis() - stale.lastModified() in 0 until ttl) {
+        if (stale != null && canUseSaved(System.currentTimeMillis() - stale.lastModified(), ttl, forceRefresh, allowStale)) {
             return stale
         }
         try {
@@ -401,6 +405,9 @@ class IptvRepository(private val context: Context) {
     }
 
     companion object {
+        internal fun canUseSaved(ageMs: Long, ttl: Long, forceRefresh: Boolean, allowStale: Boolean): Boolean =
+            !forceRefresh && (allowStale || ageMs in 0 until ttl)
+
         private const val COUNTRY_TTL_MS = 12L * 60 * 60 * 1000
         private const val ONE_DAY_MS = 24L * 60L * 60L * 1000L
         private val HEX_CHARS = "0123456789abcdef".toCharArray()

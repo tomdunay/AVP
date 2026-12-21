@@ -24,6 +24,8 @@ import com.avp.tv.ui.MainViewModel
 import com.avp.tv.ui.browser.CoverArt
 import androidx.compose.ui.graphics.graphicsLayer
 import com.avp.tv.ui.NavSection
+import com.avp.tv.ui.recent.HistoryActions
+import com.avp.tv.data.db.WatchHistoryEntity
 import com.avp.tv.ui.theme.AvpColors
 
 @OptIn(ExperimentalTvMaterial3Api::class)
@@ -32,18 +34,22 @@ fun HomeScreen(model: MainViewModel) {
     val recent by model.watchHistory.collectAsStateWithLifecycle()
     val pinned by model.favorites.collectAsStateWithLifecycle()
     val locations by model.servers.collectAsStateWithLifecycle()
+    var contextEntry by remember { mutableStateOf<WatchHistoryEntity?>(null) }
+    HistoryActions(contextEntry, { contextEntry = null }, model::openFolderFromHistory,
+        model::removeFromHistory, model::deleteFromHistory)
     val featured = recent.firstOrNull { !it.completed && it.positionMs > 5000 }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(22.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
             Text(str(R.string.nav_home), style = MaterialTheme.typography.displaySmall)
         }
-        if (featured != null) item { ResumeCard(featured) { model.playFromHistory(featured) } }
+        if (featured != null) item { ResumeCard(featured, onLongClick = { contextEntry = featured }) { model.playFromHistory(featured) } }
         if (recent.isNotEmpty()) item {
             Shelf(NavSection.RECENT.label) {
                 items(recent, key = { it.uri }) { entry ->
                     Tile(if (entry.completed) Icons.Rounded.CheckCircle else Icons.Rounded.PlayCircleFilled,
-                        entry.title, FileFormatUtils.formatDuration(entry.durationMs), AvpColors.Secondary) {
+                        entry.title, FileFormatUtils.formatDuration(entry.durationMs), AvpColors.Secondary,
+                        onLongClick = { contextEntry = entry }) {
                         model.playFromHistory(entry)
                     }
                 }
@@ -76,8 +82,8 @@ private fun Shelf(title: String, content: LazyListScope.() -> Unit) {
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun Tile(icon: ImageVector, name: String, detail: String, accent: Color, open: () -> Unit) {
-    Surface(onClick = open, shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
+private fun Tile(icon: ImageVector, name: String, detail: String, accent: Color, onLongClick: (() -> Unit)? = null, open: () -> Unit) {
+    Surface(onClick = open, onLongClick = onLongClick, shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
         colors = ClickableSurfaceDefaults.colors(containerColor = AvpColors.SurfaceElevated,
             focusedContainerColor = AvpColors.SurfaceFocused)) {
         Column(Modifier.size(190.dp, 116.dp).padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
@@ -90,8 +96,8 @@ private fun Tile(icon: ImageVector, name: String, detail: String, accent: Color,
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-internal fun ResumeCard(featured: com.avp.tv.data.db.WatchHistoryEntity, onResume: () -> Unit) {
-    Surface(onClick = { onResume() },
+internal fun ResumeCard(featured: WatchHistoryEntity, onLongClick: (() -> Unit)? = null, onResume: () -> Unit) {
+    Surface(onClick = onResume, onLongClick = onLongClick,
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(20.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f)) {
         Box(Modifier.fillMaxWidth().background(Brush.linearGradient(

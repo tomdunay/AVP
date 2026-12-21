@@ -1,17 +1,21 @@
 package com.avp.tv.ui.iptv
 
 import com.avp.tv.data.iptv.*
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import java.text.Normalizer
 
 class ChannelSearch private constructor(private val entries: List<Entry>, val missing: Int) {
     private class Entry(val channel: IptvChannel, val country: String) {
-        val name = channel.name.lowercase()
-        val category = channel.category.lowercase()
+        val name = fold(channel.name)
+        val category = fold(channel.category)
     }
 
     constructor(groups: List<IptvCountryGroup>) : this(groups.flatMap { group ->
-        val country = IptvSource.displayName(group.country).lowercase()
+        val country = fold(IptvSource.displayName(group.country))
         group.channels.map { Entry(it, country) }
     }, 0)
 
@@ -21,7 +25,8 @@ class ChannelSearch private constructor(private val entries: List<Entry>, val mi
 
     suspend fun find(query: String, hidden: Set<String>, favorites: Set<String>,
         labels: Map<String, ChannelLabel> = emptyMap()): List<IptvChannel> {
-        val term = query.trim().lowercase()
+        val term = fold(query)
+        if (term.isBlank()) return emptyList()
         val group = term.takeIf { it.startsWith("group:") }?.substringAfter(':')?.trim()
         val number = term.removePrefix("#").toIntOrNull()
         val buckets = List(8) { ArrayList<IptvChannel>() }
@@ -32,7 +37,7 @@ class ChannelSearch private constructor(private val entries: List<Entry>, val mi
             if (channel.streamUrl in hidden) continue
             val label = labels[channel.streamUrl]
             val rank = when {
-                group != null -> if (label?.group?.lowercase() == group) 0 else continue
+                group != null -> if (label?.group?.let { fold(it) } == group) 0 else continue
                 number != null && label?.number == number -> 0
                 number != null && term.startsWith("#") -> continue
                 entry.name == term -> 0
@@ -46,10 +51,18 @@ class ChannelSearch private constructor(private val entries: List<Entry>, val mi
         val matches = buckets.asSequence().flatten().distinctBy { it.streamUrl }.toList()
         return if (group == null) matches else matches.sortedBy { labels[it.streamUrl]?.number ?: Int.MAX_VALUE }
     }
+
+    private companion object {
+        /** Accent-insensitive, case-insensitive matching (e.g. "Telefe" finds "Telefé"). */
+        fun fold(value: String): String =
+            Normalizer.normalize(value, Normalizer.Form.NFD)
+                .replace(Regex("\\p{M}+"), "")
+                .lowercase()
+                .trim()
+    }
 }
 
-// Keep provider downloads independent of each keystroke. Each repository load already
-// fetches up to six playlists concurrently, so process one provider at a time.
+// Load every extra provider in parallel; a missing/slow provider must not serialize the rest.
 internal fun searchCatalog(
     current: IptvSource,
     groups: List<IptvCountryGroup>,
@@ -57,10 +70,13 @@ internal fun searchCatalog(
 ) = kotlinx.coroutines.flow.flow {
     var index = ChannelSearch(groups)
     emit(index)
-    for (source in IptvSource.entries.sortedBy { it.playlists.size }) {
-        if (source == current && groups.isNotEmpty()) continue
-        currentCoroutineContext().ensureActive()
-        index = index.extend(load(source).getOrNull().orEmpty())
-        emit(index)
+    val toLoad = IptvSource.entries.filter { it != current || groups.isEmpty() }
+    val loaded = coroutineScope {
+        toLoad.map { source -> async { load(source) } }.awaitAll()
     }
+    for (result in loaded) {
+        currentCoroutineContext().ensureActive()
+        index = index.extend(result.getOrNull().orEmpty())
+    }
+    emit(index)
 }

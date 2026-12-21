@@ -67,7 +67,9 @@ class NetworkRepository(
         server: NetworkServer,
         relativePath: String,
         directUri: String? = null,
-        forceRefresh: Boolean = false
+        forceRefresh: Boolean = false,
+        reconnect: Boolean = false,
+        onUnconfirmed: suspend (List<NetworkFileItem>) -> Unit = {}
     ): Result<List<NetworkFileItem>> {
         val key = cacheKey(server, relativePath, directUri)
         if (!forceRefresh) {
@@ -77,33 +79,45 @@ class NetworkRepository(
         }
 
         return try {
-            val smbItems = if (server.protocol == NetworkProtocol.SMB) {
-                val hostKey = "${server.host.trim().lowercase()}:${server.port}"
-                val (shareName, _) = smbBrowser.resolveShareAndPath(server, relativePath)
-                if (shareName.isNotBlank() && !isSmbjUnavailable(hostKey)) {
+            val smb = server.protocol == NetworkProtocol.SMB
+            val hostKey = "${server.host.trim().lowercase()}:${server.port}"
+            val hasShare = smb && smbBrowser.resolveShareAndPath(server, relativePath).first.isNotBlank()
+            val rawItems = directoryCache.readDirectory(key, smb, manualRefresh = reconnect, onUnconfirmed = onUnconfirmed) { retry ->
+                if (smb && (reconnect || retry)) {
+                    smbjUnavailableHosts.remove(hostKey)
+                    NetBiosResolver.invalidate(server.host)
+                }
+                var smbFailure: Throwable? = null
+                val smbItems = if (hasShare && !isSmbjUnavailable(hostKey)) {
                     try {
-                        smbBrowser.listDirectory(server, relativePath)
-                    } catch (smbErr: Throwable) {
-                        if (smbErr is CancellationException) throw smbErr
-                        if (!isFolderOrAuthSmbError(smbErr)) {
-                            Log.w(REPO_TAG, "SMBJ failed for $hostKey (${smbErr.message}), remembering LibVLC-only")
-                            smbjUnavailableHosts[hostKey] = System.currentTimeMillis()
-                        } else {
-                            Log.w(REPO_TAG, "SMBJ folder/auth error for $hostKey (${smbErr.message}), trying LibVLC fallback")
-                        }
+                        smbBrowser.listDirectory(server, relativePath, reconnect || retry)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        smbFailure = e
+                        Log.w(REPO_TAG, "SMBJ listing failed for $hostKey, trying LibVLC")
                         null
                     }
                 } else null
-            } else null
 
-            val rawItems = smbItems ?: libVlcBrowser.listUri(
-                server,
-                relativePath,
-                directUri?.takeIf { it.isNotBlank() } ?: FileFormatUtils.buildVlcUri(server, relativePath)
-            )
-            // Only cache non-empty results so a transient timeout never poisons the cache
-            if (rawItems.isNotEmpty()) {
-                directoryCache.put(key, rawItems)
+                smbItems ?: libVlcBrowser.listUri(
+                    server, relativePath,
+                    directUri?.takeIf { it.isNotBlank() } ?: FileFormatUtils.buildVlcUri(server, relativePath),
+                    throwOnFailure = true,
+                    timeoutMs = if (retry) 20_000L else 9_000L
+                ).also { fallback ->
+                    // Only prefer VLC when it actually retrieved a usable listing.
+                    val failure = smbFailure
+                    if (failure != null) {
+                        if (fallback.isEmpty()) {
+                            if (isFolderOrAuthSmbError(failure)) throw failure
+                            throw java.io.IOException(str(R.string.err_open_location), failure)
+                        }
+                        if (fallback.any { it.isDirectory || it.isVideo } && !isFolderOrAuthSmbError(failure)) {
+                            smbjUnavailableHosts[hostKey] = System.currentTimeMillis()
+                        }
+                    }
+                }
             }
             Result.success(rawItems)
         } catch (e: CancellationException) {

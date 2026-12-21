@@ -52,20 +52,24 @@ object CrashLog {
 
     /** Remember what is playing off the main thread so a native crash can be tied to a stream without QueuedWork stalls. */
     fun notePlaying(uri: String?) {
-        if (uri == lastNotedUri) return
-        lastNotedUri = uri
+        val clean = sanitize(uri)
+        if (clean == lastNotedUri) return
+        lastNotedUri = clean
         val ctx = appContext ?: return
         runCatching {
             ioExecutor.execute {
                 runCatching {
-                    ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_LAST_STREAM, uri).commit()
+                    ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_LAST_STREAM, clean).commit()
                 }
             }
         }
     }
 
     private fun lastStream(ctx: Context): String =
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_LAST_STREAM, null) ?: "(none)"
+        sanitize(ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_LAST_STREAM, null)) ?: "(none)"
+
+    /** SMB/FTP URLs can embed credentials in the user-info section; never persist those. */
+    private fun sanitize(uri: String?): String? = uri?.replace(Regex("(://)[^/@]+@")) { it.groupValues[1] }
 
     private fun logPreviousExit(ctx: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return

@@ -156,8 +156,10 @@ class SmbBrowser {
      */
     suspend fun listDirectory(
         server: NetworkServer,
-        relativePath: String
+        relativePath: String,
+        reconnect: Boolean = false
     ): List<NetworkFileItem> = withContext(Dispatchers.IO) {
+        if (reconnect) closeSession(sessionKey(server))
         val (shareName, dirPath) = resolveShareAndPath(server, relativePath)
         require(shareName.isNotBlank()) { "Share name is required for SMB listing" }
 
@@ -168,8 +170,12 @@ class SmbBrowser {
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             closeSession(sessionKey(server))
-            val share = getOrCreateShare(server, shareName)
-            share.list(smbPath)
+            try {
+                getOrCreateShare(server, shareName).list(smbPath)
+            } catch (retryError: Exception) {
+                closeSession(sessionKey(server))
+                throw retryError
+            }
         }
         val items = ArrayList<NetworkFileItem>(entries.size)
 

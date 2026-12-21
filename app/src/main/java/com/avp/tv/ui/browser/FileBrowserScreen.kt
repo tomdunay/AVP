@@ -9,6 +9,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.automirrored.rounded.ViewList
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Folder
@@ -81,6 +83,7 @@ import androidx.tv.material3.Text
 import com.avp.tv.data.db.WatchHistoryEntity
 import com.avp.tv.data.model.FileFormatUtils
 import com.avp.tv.data.model.NetworkFileItem
+import com.avp.tv.data.model.SortOrder
 import com.avp.tv.data.model.ViewMode
 import com.avp.tv.ui.BrowserUiState
 import com.avp.tv.ui.components.AvpAlphabetRail
@@ -113,21 +116,38 @@ fun FileBrowserScreen(
     onToggleFavoriteItem: (NetworkFileItem) -> Unit,
     onMarkWatched: (NetworkFileItem, Boolean) -> Unit,
     onDeleteItem: (NetworkFileItem) -> Unit,
-    onCycleSortOrder: () -> Unit,
+    onSetSortOrder: (SortOrder) -> Unit,
     onToggleViewMode: () -> Unit,
     onRefresh: () -> Unit,
     onSearchQueryChange: (String) -> Unit
 ) {
     var library by remember(state.currentFolderUri) { mutableStateOf(false) }
-    if (library) FolderLibrary(state.visibleItems, state.currentPath, watchHistoryMap,
+    // The library is a folder-wide view; filtered/hidden items must still be browsable.
+    if (library) FolderLibrary(state.rawItems, state.currentPath, watchHistoryMap,
         onPlay = { library = false; onPlayVideo(it, false) }, dismiss = { library = false })
     val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
+    val breadcrumbState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
     var showSearchBar by remember { mutableStateOf(state.searchQuery.isNotEmpty()) }
+    val searchFocusRequester = remember { FocusRequester() }
+    var showSortDialog by remember { mutableStateOf(false) }
     var hideWatched by remember { mutableStateOf(false) }
     var contextItem by remember { mutableStateOf<NetworkFileItem?>(null) }
+
+    // Back closes the filter before it leaves the folder, matching the on-screen Back arrow.
+    BackHandler(enabled = showSearchBar || state.searchQuery.isNotEmpty()) {
+        showSearchBar = false
+        if (state.searchQuery.isNotEmpty()) onSearchQueryChange("")
+    }
+
+    // Keep the deepest breadcrumb in view as the user descends into long paths.
+    LaunchedEffect(state.currentPath, state.breadcrumbs.size) {
+        if (state.breadcrumbs.isNotEmpty()) {
+            breadcrumbState.scrollToItem(state.breadcrumbs.lastIndex)
+        }
+    }
 
     val watchedCount = remember(state.visibleItems, watchHistoryMap) {
         state.visibleItems.count { !it.isDirectory && watchHistoryMap[it.fullUri].isWatched() }
@@ -162,7 +182,9 @@ fun FileBrowserScreen(
         state.currentDirectUri,
         state.isLoading,
         state.initialScrollIndex, state.initialFocusUri, state.viewMode,
-        displayedItems.isNotEmpty()
+        displayedItems.isNotEmpty(),
+        showSearchBar,
+        state.searchQuery
     ) {
         if (state.isLoading || displayedItems.isEmpty() || showSearchBar || state.searchQuery.isNotBlank()) return@LaunchedEffect
         val target = restoreIdx
@@ -238,6 +260,7 @@ fun FileBrowserScreen(
 
             // Breadcrumb bar
             LazyRow(
+                state = breadcrumbState,
                 modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -307,7 +330,7 @@ fun FileBrowserScreen(
             AvpTextPill(
                 icon = Icons.AutoMirrored.Rounded.Sort,
                 label = state.sortOrder.shortLabel,
-                onClick = onCycleSortOrder
+                onClick = { showSortDialog = true }
             )
 
             AvpIconPill(
@@ -342,7 +365,8 @@ fun FileBrowserScreen(
             visible = showSearchBar,
             query = state.searchQuery,
             placeholder = str(R.string.filter_files_placeholder),
-            onQueryChange = onSearchQueryChange
+            onQueryChange = onSearchQueryChange,
+            focusRequester = searchFocusRequester
         )
 
         // Subtle stats line
@@ -360,7 +384,9 @@ fun FileBrowserScreen(
                     if (folderCount > 0) append(str(R.string.folders_count, folderCount))
                     if (folderCount > 0 && videoCount > 0) append("  •  ")
                     if (videoCount > 0) append(str(R.string.videos_count, videoCount))
-                    if (folderCount == 0 && videoCount == 0 && !state.isLoading) append(str(R.string.empty_folder))
+                    if (state.visibleItems.isEmpty() && !state.isLoading && !state.isRefreshing &&
+                        state.errorMessage == null && state.searchQuery.isBlank()
+                    ) append(str(R.string.empty_folder))
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = AvpColors.TextSecondary
@@ -546,6 +572,23 @@ fun FileBrowserScreen(
                 onDeleteItem(item)
             }
         )
+    }
+
+    if (showSortDialog) {
+        AvpContextDialog(str(R.string.sort_by), onDismiss = { showSortDialog = false }) { focus ->
+            SortOrder.entries.forEachIndexed { index, order ->
+                AvpDialogActionRow(
+                    icon = if (order == state.sortOrder) Icons.Rounded.Check else Icons.AutoMirrored.Rounded.Sort,
+                    label = order.label,
+                    tint = if (order == state.sortOrder) AvpColors.Secondary else null,
+                    modifier = if (index == 0) Modifier.focusRequester(focus) else Modifier,
+                    onClick = {
+                        showSortDialog = false
+                        onSetSortOrder(order)
+                    }
+                )
+            }
+        }
     }
 }
 

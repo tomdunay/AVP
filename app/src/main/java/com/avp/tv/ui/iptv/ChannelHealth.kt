@@ -98,7 +98,8 @@ internal class ChannelHealth(
                                     _iptvState.update { st ->
                                         st.copy(
                                             streamCheckCheckedCount = done,
-                                            deadChannelUrls = (st.deadChannelUrls - aliveSnapshot) + deadSnapshot
+                                            deadChannelUrls = (st.deadChannelUrls - aliveSnapshot) + deadSnapshot,
+                                            aliveChannelUrls = (st.aliveChannelUrls - deadSnapshot) + aliveSnapshot
                                         )
                                     }
                                 }
@@ -126,7 +127,8 @@ internal class ChannelHealth(
                         isCheckingStreams = false,
                         streamCheckCheckedCount = total,
                         streamCheckTotalCount = total,
-                        deadChannelUrls = persistedSnapshot.keys
+                        deadChannelUrls = persistedSnapshot.keys,
+                        aliveChannelUrls = finalAlive
                     )
                 }
                 showToast(str(R.string.checked_streams, total, finalAlive.size, finalDead.size))

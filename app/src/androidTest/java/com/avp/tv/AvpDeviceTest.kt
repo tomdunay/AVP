@@ -62,6 +62,24 @@ class AvpDeviceTest {
         }
     }
 
+    @Test fun continueOpensNetworkFolderByButtonAndLongPress() {
+        val entry = WatchHistoryEntity("smb://nas/TV/sample.mkv", "Example", 0, "", 754000L, 2756000L)
+        val opened = mutableListOf<WatchHistoryEntity>()
+        val label = ApplicationProvider.getApplicationContext<android.content.Context>().getString(R.string.open_folder)
+        compose.setContent {
+            AvpTheme {
+                com.avp.tv.ui.recent.ContinueWatchingScreen(
+                    history = listOf(entry), onResume = { fail("Unexpected playback") },
+                    onOpenFolder = { opened.add(it) }, onRemoveItem = {}, onDeleteItem = {}, onClearHistory = {}
+                )
+            }
+        }
+        compose.onNodeWithContentDescription(label).performClick()
+        compose.onNodeWithText(entry.title).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)
+        compose.onNodeWithText(label).assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(listOf(entry, entry), opened) }
+    }
+
     @Test fun resumeLabelShowsBothTimes() {
         val entry = WatchHistoryEntity("sample", "Example", 1, "/", 754000L, 2756000L)
         compose.setContent { AvpTheme { com.avp.tv.ui.home.ResumeCard(entry) {} } }

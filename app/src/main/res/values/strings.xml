@@ -3,6 +3,7 @@
     <string name="app_name" translatable="false">AVP</string>
 
     <!-- enum SortOrder -->
+    <string name="sort_by">Sort by</string>
     <string name="sort_name_asc">Name (A–Z)</string>
     <string name="sort_name_desc">Name (Z–A)</string>
     <string name="sort_date_desc">Newest First</string>
@@ -121,9 +122,15 @@
     <string name="action_open">Open</string>
     <string name="section_security">SECURITY</string>
     <string name="password_protect">Password Protect App</string>
-    <string name="password_protect_sub">Ask for your password every time AVP is launched</string>
+    <string name="password_protect_sub">Ask for your password whenever you leave the app</string>
     <string name="app_password">App Password</string>
-    <string name="app_password_sub">Password required on launch when protection is enabled</string>
+    <string name="app_password_sub">Required after you leave the app when protection is enabled</string>
+    <string name="password_keep_hint">Enter a new password. Leave both fields blank to keep the current one.</string>
+    <string name="password_confirm">Confirm password</string>
+    <string name="password_mismatch">Passwords do not match</string>
+    <string name="password_too_short">Use at least 4 characters</string>
+    <string name="password_remove">Remove password</string>
+    <string name="password_forgot_hint">If you forget it, the only recovery is clearing AVP\'s app data.</string>
     <string name="password_set_edit">••••••  (Edit)</string>
     <string name="not_set">Not Set</string>
     <string name="section_storage">STORAGE &amp; CACHE</string>
@@ -132,9 +139,18 @@
     <string name="action_clear">Clear</string>
     <string name="clear_watch_history">Clear Watch History</string>
     <string name="clear_watch_history_sub">Remove all saved resume positions and watched badges</string>
+    <string name="clear_history_confirm_title">Clear watch history?</string>
+    <string name="clear_history_confirm_message">This removes every saved resume position and watched badge. It cannot be undone.</string>
+    <string name="delete_server_confirm_title">Delete this server?</string>
+    <string name="delete_server_confirm_message">\'%1$s\' will be removed. Favorites and resume points that point to it may stop working.</string>
+    <string name="remove_favorite_confirm_title">Remove from Favorites?</string>
+    <string name="remove_favorite_confirm_message">\'%1$s\' will be removed from Favorites. You can add it again from the library.</string>
+    <string name="host_required">Enter the server address (for example 192.168.1.50)</string>
+    <string name="test_connected">Connected: %1$s</string>
     <string name="action_cancel">Cancel</string>
     <string name="set_app_password">Set App Password</string>
-    <string name="set_app_password_sub">Enter the password that AVP will ask for on launch.</string>
+    <string name="change_app_password">Change App Password</string>
+    <string name="set_app_password_sub">Enter the password AVP will ask for after you leave the app. There is no way to recover it except clearing AVP data.</string>
     <string name="password">Password</string>
     <string name="action_save">Save</string>
     <string name="value_on">ON</string>
@@ -257,6 +273,7 @@
     <string name="add_server">Add Server</string>
     <string name="direct_url">Direct URL</string>
     <string name="scanning">Scanning…</string>
+    <string name="stop_scan">Stop Scan</string>
     <string name="scan_lan">Scan LAN</string>
     <string name="saved_servers">SAVED SERVERS</string>
     <string name="no_saved_servers">No saved servers yet. Click \"Add Server\" or pick a discovered device below.</string>
@@ -316,6 +333,7 @@
     <string name="no_channels_countries_match">No channels or countries match \"%1$s\"</string>
     <string name="matching_channels_all">%1$s matching channels</string>
     <string name="badge_offline">OFFLINE</string>
+    <string name="badge_unknown">UNKNOWN</string>
     <string name="badge_live">LIVE</string>
     <string name="no_countries_match">No countries match \"%1$s\"</string>
     <string name="unpin_channel_top">Unpin Channel from Top</string>
@@ -347,6 +365,12 @@
     <string name="casting">Casting</string>
     <string name="casting_to">Casting to %1$s</string>
     <string name="reconnecting_stream">Reconnecting stream…</string>
+    <string name="reconnecting_attempt">Reconnecting… attempt %1$d of %2$d</string>
+    <string name="cancel_reconnect">Cancel reconnection</string>
+    <string name="playback_stopped">Reconnection cancelled</string>
+    <string name="still_buffering">Still buffering…</string>
+    <string name="next_channel">Next Channel</string>
+    <string name="retry_playback">Retry</string>
     <string name="buffering_pct">Buffering %1$d%%</string>
     <string name="back_to_browser">Back to Browser</string>
     <string name="channel_x_of_y">Channel %1$d of %2$d</string>

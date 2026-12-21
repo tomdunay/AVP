@@ -177,6 +177,7 @@ private fun AvpRootApp(viewModel: MainViewModel) {
 
     fun canNavigateBackInMainApp(): Boolean {
         if (isNavRailHidden && isNavRailPeeking) return true
+        if (selectedSection == NavSection.IPTV && viewModel.iptvState.value.searchQuery.isNotEmpty()) return true
         if (isBrowserOpen) return true
         if (selectedSection == NavSection.IPTV && isIptvCountryOpen) return true
         return false
@@ -185,6 +186,10 @@ private fun AvpRootApp(viewModel: MainViewModel) {
     fun performBackInMainApp(): Boolean {
         if (isNavRailHidden && isNavRailPeeking) {
             dismissPeekRail()
+            return true
+        }
+        if (selectedSection == NavSection.IPTV && viewModel.iptvState.value.searchQuery.isNotEmpty()) {
+            viewModel.updateIptvSearch("")
             return true
         }
         if (viewModel.browserState.value.server != null) {
@@ -365,7 +370,7 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                                         onToggleFavoriteItem = viewModel::toggleFavoriteItem,
                                         onMarkWatched = viewModel::markItemWatched,
                                         onDeleteItem = viewModel::deleteNetworkItem,
-                                        onCycleSortOrder = viewModel::cycleSortOrder,
+                                        onSetSortOrder = viewModel::setSortOrder,
                                         onToggleViewMode = viewModel::toggleViewMode,
                                         onRefresh = viewModel::refreshCurrentDirectory,
                                         onSearchQueryChange = viewModel::updateSearchQuery
@@ -399,7 +404,10 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                                             onSaveServer = { viewModel.saveServer(it) },
                                             onDeleteServer = viewModel::deleteServer,
                                             onTestConnection = viewModel::testServerConnection,
-                                            onStartScan = viewModel::startLanDiscovery,
+                                            onStartScan = {
+                                                if (isScanningLan) viewModel.stopLanDiscovery()
+                                                else viewModel.startLanDiscovery()
+                                            },
                                             onPlayDirectUrl = viewModel::playDirectUrl
                                         )
                                     }

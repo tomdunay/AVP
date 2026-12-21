@@ -22,6 +22,7 @@ import com.avp.tv.data.model.SortOrder
 import com.avp.tv.data.model.ViewMode
 import com.avp.tv.data.prefs.AppSettings
 import com.avp.tv.data.prefs.PrefWriter
+import com.avp.tv.ui.browser.Episodes
 import androidx.datastore.preferences.core.Preferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.combine
@@ -192,11 +194,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
         if (_browserState.value.server != null) {
             closeBrowser()
         }
-        if (section == NavSection.NETWORK) {
-            if (discoveredDevices.value.isEmpty() && !isScanningLan.value) {
-                startLanDiscovery()
-            }
-        } else if (isScanningLan.value) {
+        if (section != NavSection.NETWORK && isScanningLan.value) {
             // Release Wi-Fi MulticastLock & stop NetBIOS/UPnP broadcasts when leaving Network tab
             stopLanDiscovery()
         }
@@ -302,12 +300,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
             )
             result.onSuccess { groups ->
                 _iptvState.update {
+                    if (it.source == IptvSource.COUNTRIES) it.copy(isBackgroundUpdating = false) else it
+                }
+                // New lists restart an open search, so wait until the user has finished with it.
+                _iptvState.first { it.source != IptvSource.COUNTRIES || it.searchQuery.isBlank() }
+                _iptvState.update {
                     if (it.source != IptvSource.COUNTRIES) return@update it
-                    it.copy(
-                        countries = groups,
-                        isBackgroundUpdating = false,
-                        lastUpdatedMs = iptvRepo.lastUpdatedMs
-                    )
+                    it.copy(countries = groups, lastUpdatedMs = iptvRepo.lastUpdatedMs)
                 }
             }.onFailure {
                 _iptvState.update {
@@ -558,28 +557,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
     }
 
     fun openServer(server: NetworkServer, initialPath: String = "", initialDirectUri: String? = null) {
-        val cleanPath = initialPath.trim('/')
+        val rootStack = browserStack(server, initialPath, initialDirectUri)
+        val cleanPath = rootStack.last().path
         val (view, sort) = layoutFor(server, cleanPath, initialDirectUri)
-        val rootStack = mutableListOf(
-            BrowserStackEntry(
-                label = server.name,
-                path = "",
-                directUri = if (cleanPath.isBlank()) initialDirectUri else null
-            )
-        )
-        if (cleanPath.isNotBlank()) {
-            val parts = cleanPath.split('/').filter { it.isNotBlank() }
-            parts.forEachIndexed { idx, part ->
-                val subPath = parts.take(idx + 1).joinToString("/")
-                rootStack.add(
-                    BrowserStackEntry(
-                        label = part,
-                        path = subPath,
-                        directUri = if (idx == parts.lastIndex) initialDirectUri else null
-                    )
-                )
-            }
-        }
         _browserState.update {
             it.copy(
                 server = server,
@@ -630,7 +610,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
                     id = 0L,
                     name = favorite.alias,
                     protocol = NetworkProtocol.fromName(favorite.protocol),
-                    host = android.net.Uri.parse(favorite.fullUri).host ?: favorite.alias
+                    host = android.net.Uri.parse(favorite.fullUri).host ?: favorite.alias,
+                    port = android.net.Uri.parse(favorite.fullUri).port.takeIf { it > 0 }
+                        ?: NetworkProtocol.fromName(favorite.protocol).defaultPort
                 )
                 openServer(fallbackServer, "", initialDirectUri = favorite.fullUri)
             }
@@ -734,7 +716,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
                         isRefreshing = false, errorMessage = null, initialScrollIndex = saved.index, initialFocusUri = saved.uri)
                 }
             }
-            val result = networkRepo.listDirectory(server, path, directUri = directUri, forceRefresh = true)
+            val result = networkRepo.listDirectory(
+                server, path, directUri = directUri, forceRefresh = true, reconnect = forceRefresh,
+                // Show the empty folder now; the spinner stays while a sleeping drive is ruled out.
+                onUnconfirmed = { publish(it, refreshing = true) }
+            )
             result.onSuccess { items ->
                 publish(items, refreshing = false)
             }.onFailure { err ->
@@ -775,6 +761,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
         val snapshot = _browserState.value
         val next = SortOrder.entries[(snapshot.sortOrder.ordinal + 1) % SortOrder.entries.size]
         refilterCurrentDirectory(sortOrder = next, query = snapshot.searchQuery)
+        rememberLayout()
+    }
+
+    fun setSortOrder(sortOrder: SortOrder) {
+        val snapshot = _browserState.value
+        if (snapshot.sortOrder == sortOrder) return
+        refilterCurrentDirectory(sortOrder = sortOrder, query = snapshot.searchQuery)
         rememberLayout()
     }
 
@@ -877,11 +870,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
 
     // --- Playback ---
 
+    private fun orderedVideos(items: List<NetworkFileItem>, path: String): List<NetworkFileItem> {
+        val videos = items.filter { it.isVideo }
+        // Up Next must follow episode numbers even when the folder itself is sorted by
+        // date/size (or lexicographically, where E10 sorts before E2).
+        val episodes = videos.mapNotNull { video ->
+            Episodes.parse(video.name, path)?.let { video.fullUri to it }
+        }.toMap()
+        return if (episodes.size >= 2 && episodes.size * 2 >= videos.size) {
+            val (parsed, other) = videos.partition { episodes.containsKey(it.fullUri) }
+            parsed.sortedWith(
+                compareBy(
+                    { episodes[it.fullUri]?.season ?: Int.MAX_VALUE },
+                    { episodes[it.fullUri]?.number ?: Int.MAX_VALUE }
+                )
+            ) + other
+        } else {
+            videos
+        }
+    }
+
     fun playVideoFromBrowser(item: NetworkFileItem, forceStartFromBeginning: Boolean = false) {
         stopLanDiscovery()
         val state = _browserState.value
         val server = state.server
-        val videoPlaylist = state.visibleItems.filter { it.isVideo }
+        val videoPlaylist = orderedVideos(state.visibleItems, state.currentPath)
         val index = videoPlaylist.indexOfFirst { it.fullUri == item.fullUri }.coerceAtLeast(0)
         val visibleIdx = state.visibleItems.indexOfFirst { it.fullUri == item.fullUri }
         if (visibleIdx >= 0) {
@@ -962,6 +975,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
         stopLanDiscovery()
         viewModelScope.launch {
             val server = loadSavedServer(entry.serverId)
+                ?: if (entry.uri.startsWith("smb://", true)) transientServerFromUri(entry.uri) else null
             val isLiveIptv = server == null && FileFormatUtils.isStreamUri(entry.uri)
             val item = NetworkFileItem.video(entry.uri, entry.title, entry.parentPath, server?.protocol ?: inferProtocolFromUri(entry.uri), entry.serverId)
             val startPos = if (!isLiveIptv && !entry.completed && settings.value.resumeMode != ResumeMode.OFF) {
@@ -970,6 +984,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
                 0L
             }
             val parentUri = if (!isLiveIptv) entry.uri.substringBeforeLast('/', "").ifBlank { null } else null
+            val parentPath = server?.let { browserStack(it, entry.parentPath, parentUri).last().path }
+                ?: entry.parentPath
             if (!requestPlayback(PlaybackSession(
                 currentItem = item,
                 playlist = listOf(item),
@@ -977,7 +993,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
                 sidecarSubtitles = emptyList(),
                 startPositionMs = startPos,
                 server = server,
-                parentPath = entry.parentPath,
+                parentPath = parentPath,
                 parentDirectUri = parentUri,
                 isIptv = isLiveIptv
             ))) return@launch
@@ -987,7 +1003,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
             if (!isLiveIptv && server != null) {
                 val dirResult = networkRepo.listDirectory(
                     server = server,
-                    relativePath = entry.parentPath,
+                    relativePath = parentPath,
                     directUri = parentUri,
                     forceRefresh = false
                 )
@@ -1000,7 +1016,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
                             ""
                         )
                     }
-                    val videoPlaylist = sorted.filter { it.isVideo }
+                    val videoPlaylist = orderedVideos(sorted, parentPath)
                     val foundIdx = videoPlaylist.indexOfFirst { it.fullUri == entry.uri }
                         .takeIf { it >= 0 }
                         ?: videoPlaylist.indexOfFirst { it.name.equals(entry.title, ignoreCase = true) }
@@ -1091,6 +1107,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
 
     fun saveWatchProgress(positionMs: Long, durationMs: Long) {
         val session = _playbackSession.value ?: lastPlaybackSession ?: return
+        if (session.isIptv) return
         if (durationMs <= 0L) return
         val completed = PlaybackPolicy.completed(positionMs, durationMs)
         viewModelScope.launch {
@@ -1185,7 +1202,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
 
     fun markItemWatched(item: NetworkFileItem, watched: Boolean) {
         viewModelScope.launch {
+            val existing = db.watchHistoryDao().getByUri(item.fullUri)
             if (watched) {
+                // Preserve any real playback timestamp so manually marking an item
+                // watched does not push it to the top of Continue Watching.
                 db.watchHistoryDao().upsert(
                     WatchHistoryEntity(
                         uri = item.fullUri,
@@ -1193,13 +1213,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
                         serverId = item.serverId,
                         parentPath = _browserState.value.currentPath,
                         positionMs = 0L,
-                        durationMs = 1L,
-                        lastPlayedMs = System.currentTimeMillis(),
+                        durationMs = existing?.durationMs?.takeIf { it > 1L } ?: 1L,
+                        lastPlayedMs = existing?.lastPlayedMs ?: 0L,
                         completed = true
                     )
                 )
-            } else {
+            } else if (existing != null && existing.durationMs <= 1L) {
+                // Synthetic "marked watched" entry: remove it entirely.
                 db.watchHistoryDao().deleteByUri(item.fullUri)
+            } else if (existing != null) {
+                // Keep real resume data, but clear the completed state.
+                db.watchHistoryDao().upsert(existing.copy(completed = false, positionMs = 0L))
             }
         }
     }
@@ -1227,8 +1251,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
             val browser = _browserState.value
             val sameFolderOpen = browser.server != null &&
                 closingSession.server != null &&
-                browser.server.id == closingSession.server.id &&
-                browser.currentPath == closingSession.parentPath
+                browser.server == closingSession.server &&
+                browser.currentPath == closingSession.parentPath &&
+                browser.currentDirectUri == closingSession.parentDirectUri
             if (sameFolderOpen) {
                 val itemIdx = browser.visibleItems.indexOfFirst { it.fullUri == closingSession.currentItem.fullUri }
                 if (itemIdx >= 0) {
@@ -1268,24 +1293,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
     }
     fun setAppPassword(password: String) = viewModelScope.launch {
         val clean = if (password.isBlank()) "" else password
-        val autoEnable = clean.isNotBlank()
+        val stored = if (clean.isBlank()) "" else withContext(Dispatchers.Default) { com.avp.tv.data.prefs.PasswordHasher.hash(clean) }
+        val autoEnable = stored.isNotBlank()
         latestSettings = latestSettings.copy(
-            appPassword = clean,
+            appPassword = stored,
             passwordProtectEnabled = autoEnable
         )
-        settingsRepo.setAppPassword(clean)
+        settingsRepo.setAppPassword(stored)
         settingsRepo.setPasswordProtectEnabled(autoEnable)
         if (!autoEnable) _isAppUnlocked.value = true
         showToast(if (autoEnable) str(R.string.password_saved_enabled) else str(R.string.password_cleared_disabled))
     }
-    fun tryUnlockApp(input: String): Boolean {
-        val ok = input == latestSettings.appPassword
+    suspend fun tryUnlockApp(input: String): Boolean {
+        val stored = latestSettings.appPassword
+        val ok = withContext(Dispatchers.Default) { com.avp.tv.data.prefs.PasswordHasher.verify(input, stored) }
         if (ok) {
             _isAppUnlocked.value = true
+            // Migrate plaintext passwords written by earlier versions.
+            if (stored.isNotBlank() && !com.avp.tv.data.prefs.PasswordHasher.isHashed(stored)) {
+                // Not tied to the caller: the lock screen leaves as soon as the app unlocks.
+                viewModelScope.launch {
+                    val hashed = withContext(Dispatchers.Default) { com.avp.tv.data.prefs.PasswordHasher.hash(input) }
+                    if (latestSettings.appPassword != stored) return@launch // changed meanwhile
+                    latestSettings = latestSettings.copy(appPassword = hashed)
+                    settingsRepo.setAppPassword(hashed)
+                }
+            }
         }
         return ok
     }
     fun lockAppIfProtected() {
+        if (com.avp.tv.ExternalActivityGuard.isActive) return
         val s = latestSettings
         if (s.passwordProtectEnabled && s.appPassword.isNotBlank()) {
             _isAppUnlocked.value = false

@@ -38,6 +38,7 @@ data class IptvUiState(
     val selectedCategoryByCountry: Map<String, String?> = emptyMap(),
     val savedCountryGridIndex: Int = 0,
     val deadChannelUrls: Set<String> = emptySet(),
+    val aliveChannelUrls: Set<String> = emptySet(),
     val showHiddenChannels: Boolean = false,
     val isCheckingStreams: Boolean = false,
     val streamCheckCheckedCount: Int = 0,

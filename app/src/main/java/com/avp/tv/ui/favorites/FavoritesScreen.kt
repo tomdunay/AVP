@@ -50,6 +50,7 @@ import androidx.tv.material3.Text
 import com.avp.tv.data.db.FavoriteEntity
 import com.avp.tv.ui.components.AvpDialogButton
 import com.avp.tv.ui.components.AvpDialogContainer
+import com.avp.tv.ui.components.AvpConfirmDialog
 import com.avp.tv.ui.components.AvpEmptyStateCard
 import com.avp.tv.ui.components.AvpRowIconButton
 import com.avp.tv.ui.components.avpOutlinedTextFieldColors
@@ -65,6 +66,7 @@ fun FavoritesScreen(
     onRemoveFavorite: (Long) -> Unit
 ) {
     var renamingFav by remember { mutableStateOf<FavoriteEntity?>(null) }
+    var pendingRemoveFav by remember { mutableStateOf<FavoriteEntity?>(null) }
 
     Column(
         modifier = Modifier
@@ -174,7 +176,7 @@ fun FavoritesScreen(
                             contentDescription = str(R.string.action_remove),
                             tint = AvpColors.Danger,
                             focusedContainerColor = AvpColors.Danger,
-                            onClick = { onRemoveFavorite(fav.id) }
+                            onClick = { pendingRemoveFav = fav }
                         )
                     }
                 }
@@ -206,5 +208,19 @@ fun FavoritesScreen(
                 )
             }
         }
+    }
+
+    pendingRemoveFav?.let { fav ->
+        AvpConfirmDialog(
+            title = str(R.string.remove_favorite_confirm_title),
+            message = str(R.string.remove_favorite_confirm_message, fav.alias),
+            confirmLabel = str(R.string.action_remove),
+            icon = Icons.Rounded.Star,
+            onDismiss = { pendingRemoveFav = null },
+            onConfirm = {
+                pendingRemoveFav = null
+                onRemoveFavorite(fav.id)
+            }
+        )
     }
 }

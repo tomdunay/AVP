@@ -9,6 +9,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +30,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Alignment
@@ -38,6 +41,10 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -52,6 +59,7 @@ import com.avp.tv.player.PlayerScreen
 import com.avp.tv.ui.MainViewModel
 import com.avp.tv.ui.theme.AvpColors
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun AvpToastOverlay(
@@ -76,6 +84,7 @@ internal fun AvpToastOverlay(
                 .clip(RoundedCornerShape(12.dp))
                 .background(AvpColors.SurfaceElevated)
                 .padding(horizontal = 20.dp, vertical = 12.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite }
         ) {
             Text(
                 text = toastMessage ?: "",
@@ -89,7 +98,7 @@ internal fun AvpToastOverlay(
 @OptIn(ExperimentalTvMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
 internal fun PasswordLockScreen(
-    onUnlockAttempt: (String) -> Boolean
+    onUnlockAttempt: suspend (String) -> Boolean
 ) {
     var password by remember { mutableStateOf("") }
     var showError by remember { mutableStateOf(false) }
@@ -98,6 +107,24 @@ internal fun PasswordLockScreen(
     LaunchedEffect(Unit) {
         delay(50)
         runCatching { passwordFocus.requestFocus() }
+    }
+
+    // Checking the hash can take a moment on slow sticks, so it runs in the background.
+    val scope = rememberCoroutineScope()
+    var checking by remember { mutableStateOf(false) }
+    fun attemptUnlock() {
+        if (checking) return
+        checking = true
+        scope.launch {
+            try {
+                if (!onUnlockAttempt(password)) {
+                    showError = true
+                    password = ""
+                }
+            } finally {
+                checking = false
+            }
+        }
     }
 
     // Consume Back presses while locked so they cannot interact with any underlying PlayerScreen
@@ -160,12 +187,16 @@ internal fun PasswordLockScreen(
             OutlinedTextField(
                 value = password,
                 onValueChange = {
-                    password = it
-                    showError = false
+                    if (!checking) {
+                        password = it
+                        showError = false
+                    }
                 },
                 label = { Text(str(R.string.password)) },
                 singleLine = true,
                 visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { attemptUnlock() }),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = AvpColors.Primary,
                     unfocusedBorderColor = AvpColors.Divider,
@@ -187,14 +218,14 @@ internal fun PasswordLockScreen(
                     color = AvpColors.Danger
                 )
             }
+            Text(
+                text = str(R.string.password_forgot_hint),
+                style = MaterialTheme.typography.bodyMedium,
+                color = AvpColors.TextMuted
+            )
 
             Surface(
-                onClick = {
-                    if (!onUnlockAttempt(password)) {
-                        showError = true
-                        password = ""
-                    }
-                },
+                onClick = { attemptUnlock() },
                 shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
                 scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
                 colors = ClickableSurfaceDefaults.colors(

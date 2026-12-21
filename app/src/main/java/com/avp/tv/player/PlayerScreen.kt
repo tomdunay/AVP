@@ -54,6 +54,7 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
@@ -178,6 +179,10 @@ fun PlayerScreen(
     val uiState by controller.uiState.collectAsState()
     var upNextDismissed by remember(session.currentItem.fullUri) { mutableStateOf(false) }
     var isUpNextVisible by remember(session.currentItem.fullUri) { mutableStateOf(false) }
+    val retryFocusRequester = remember { FocusRequester() }
+    val cancelReconnectFocusRequester = remember { FocusRequester() }
+    var showStallHelp by remember { mutableStateOf(false) }
+    var reconnectWasActive by remember { mutableStateOf(false) }
 
     val isIptvStream = session.isIptv || (session.server == null && FileFormatUtils.isStreamUri(session.currentItem.fullUri))
 
@@ -656,7 +661,7 @@ fun PlayerScreen(
     LaunchedEffect(isUpNextVisible, isPipMode, isLocked) {
         if (!isUpNextVisible && !isPipMode && !isLocked) {
             delay(30)
-            runCatching { rootFocusRequester.requestFocus() }
+            if (!isUpNextVisible) runCatching { rootFocusRequester.requestFocus() }
         }
     }
 
@@ -718,15 +723,51 @@ fun PlayerScreen(
         }
     }
 
+    // A click and VLC's end event can arrive in the same frame.
+    var advancing by remember(mediaUri) { mutableStateOf(false) }
+    fun playUpNext() {
+        if (advancing || uiState.activeMediaUri != mediaUri) return
+        advancing = true
+        saveCurrentProgress()
+        if (!onPlayNext()) advancing = false
+    }
+
     // Auto-play next video on end
     LaunchedEffect(uiState.hasEnded) {
-        if (uiState.hasEnded) {
+        if (uiState.hasEnded && !advancing && uiState.activeMediaUri == mediaUri) {
+            advancing = true
             onSaveProgress(controller.currentDurationMs(), controller.currentDurationMs())
-            if (settings.autoPlayNext && onPlayNext()) {
-                // Next item starts automatically
-            } else {
-                onExit()
-            }
+            if (!settings.autoPlayNext || upNextDismissed || !onPlayNext()) onExit()
+        }
+    }
+
+    // A stream that buffers forever must not trap the user: surface Retry/Back after a while.
+    LaunchedEffect(uiState.isBuffering, uiState.isReconnecting, uiState.errorMessage) {
+        if (uiState.isBuffering && uiState.errorMessage == null) {
+            showStallHelp = false
+            delay(if (uiState.isReconnecting) 20_000L else 15_000L)
+            if (uiState.isBuffering && uiState.errorMessage == null) showStallHelp = true
+        } else {
+            showStallHelp = false
+        }
+    }
+
+    LaunchedEffect(showStallHelp, uiState.errorMessage) {
+        if (showStallHelp || uiState.errorMessage != null) {
+            delay(60)
+            runCatching { retryFocusRequester.requestFocus() }
+        }
+    }
+
+    LaunchedEffect(uiState.isReconnecting) {
+        if (uiState.isReconnecting) {
+            reconnectWasActive = true
+            delay(80)
+            runCatching { cancelReconnectFocusRequester.requestFocus() }
+        } else if (reconnectWasActive) {
+            reconnectWasActive = false
+            delay(30)
+            runCatching { rootFocusRequester.requestFocus() }
         }
     }
 
@@ -1042,17 +1083,16 @@ fun PlayerScreen(
                                 skipOpening()
                             }
                             true
-                        } else if (!hud.showControls && isUpNextVisible) {
+                        } else if (isUpNextVisible && !hud.showControls) {
+                            // Let the focused Play Now or Dismiss button receive OK.
+                            // If focus is still on the player, default to Play Now.
                             if (isRootFocused) {
                                 if (native.repeatCount == 0) {
                                     consumedCenterDown = true
-                                    onPlayNext()
+                                    playUpNext()
                                 }
                                 true
-                            } else {
-                                // Let the focused Up Next button (Play Now / Dismiss) handle the click
-                                false
-                            }
+                            } else false
                         } else if (!hud.showControls) {
                             if (native.repeatCount == 0) {
                                 consumedCenterDown = true
@@ -1259,6 +1299,8 @@ fun PlayerScreen(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     CircularProgressIndicator(color = AvpColors.Primary, strokeWidth = 3.5.dp)
                     val statusText = when {
+                        uiState.isReconnecting && uiState.reconnectAttempt > 0 ->
+                            str(R.string.reconnecting_attempt, uiState.reconnectAttempt, 3)
                         uiState.isReconnecting -> str(R.string.reconnecting_stream)
                         uiState.bufferingPercent > 0f && uiState.bufferingPercent < 99f -> str(R.string.buffering_pct, uiState.bufferingPercent.toInt())
                         else -> null
@@ -1270,6 +1312,42 @@ fun PlayerScreen(
                             style = MaterialTheme.typography.labelLarge,
                             color = Color.White
                         )
+                    }
+                    if (uiState.isReconnecting) {
+                        Spacer(Modifier.height(12.dp))
+                        HudPillButton(
+                            icon = Icons.Rounded.Close,
+                            label = str(R.string.cancel_reconnect),
+                            modifier = Modifier.focusRequester(cancelReconnectFocusRequester),
+                            onClick = { controller.cancelReconnect() }
+                        )
+                    }
+                }
+            }
+        }
+
+        // Give a stalled stream an explicit escape hatch instead of an endless spinner.
+        if (showStallHelp && uiState.isBuffering && uiState.errorMessage == null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.78f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(str(R.string.still_buffering), style = MaterialTheme.typography.titleLarge, color = Color.White)
+                    Spacer(Modifier.height(16.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        HudPillButton(
+                            icon = Icons.Rounded.PlayArrow,
+                            label = str(R.string.retry_playback),
+                            modifier = Modifier.focusRequester(retryFocusRequester),
+                            onClick = {
+                                showStallHelp = false
+                                controller.retryPlayback()
+                            }
+                        )
+                        HudPillButton(icon = Icons.Rounded.Close, label = str(R.string.back_to_browser), onClick = onExit)
                     }
                 }
             }
@@ -1286,7 +1364,22 @@ fun PlayerScreen(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(err, style = MaterialTheme.typography.titleLarge, color = AvpColors.Danger)
                     Spacer(Modifier.height(16.dp))
-                    HudPillButton(icon = Icons.Rounded.PlayArrow, label = str(R.string.back_to_browser), onClick = onExit)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        HudPillButton(
+                            icon = Icons.Rounded.PlayArrow,
+                            label = str(R.string.retry_playback),
+                            modifier = Modifier.focusRequester(retryFocusRequester),
+                            onClick = { controller.retryPlayback() }
+                        )
+                        if (isIptvStream && session.playlist.size > 1) {
+                            HudPillButton(
+                                icon = Icons.Rounded.SkipNext,
+                                label = str(R.string.next_channel),
+                                onClick = { onPlayNext() }
+                            )
+                        }
+                        HudPillButton(icon = Icons.Rounded.Close, label = str(R.string.back_to_browser), onClick = onExit)
+                    }
                 }
             }
         }
@@ -1725,12 +1818,13 @@ fun PlayerScreen(
         val nextVideo = if (!session.isIptv && session.currentIndex + 1 < session.playlist.size) {
             session.playlist[session.currentIndex + 1]
         } else null
-        if (!isPipMode && nextVideo != null && uiState.durationMs > 60_000L && !upNextDismissed && !hud.showControls && !isScrubbing && !hud.showAudioSyncOverlay) {
+        if (!isPipMode && !isLocked && !advancing && nextVideo != null && uiState.activeMediaUri == mediaUri &&
+            uiState.durationMs > 60_000L && !upNextDismissed && !hud.showControls && !isScrubbing && !hud.showAudioSyncOverlay) {
             UpNextOverlaySlot(
                 positionFlow = controller.positionMs,
                 durationMs = uiState.durationMs,
                 nextTitle = nextVideo.name,
-                onPlayNow = { onPlayNext() },
+                onPlayNow = { playUpNext() },
                 onDismiss = { upNextDismissed = true },
                 onVisibilityChanged = { visible -> isUpNextVisible = visible },
                 modifier = Modifier

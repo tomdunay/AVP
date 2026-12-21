@@ -11,7 +11,8 @@ class DirectoryLruCache(private val maxEntries: Int = 64) {
     data class CachedDirectory(
         val items: List<NetworkFileItem>,
         val subtitles: List<NetworkFileItem> = items.filter { it.isSubtitle },
-        val timestampMs: Long = System.currentTimeMillis()
+        val timestampMs: Long = System.currentTimeMillis(),
+        val unconfirmedEmpty: Boolean = false
     )
 
     private val map = object : LinkedHashMap<String, CachedDirectory>(maxEntries, 0.75f, true) {
@@ -30,6 +31,17 @@ class DirectoryLruCache(private val maxEntries: Int = 64) {
             subtitles = items.filter { it.isSubtitle },
             timestampMs = System.currentTimeMillis()
         )
+    }
+
+    // Compare by identity so a slow response cannot expire a newer listing.
+    @Synchronized
+    internal fun markEmptyResponse(key: String, previous: CachedDirectory) {
+        if (map[key] === previous) map[key] = previous.copy(timestampMs = 0L, unconfirmedEmpty = true)
+    }
+
+    @Synchronized
+    internal fun invalidateIfCurrent(key: String, previous: CachedDirectory) {
+        if (map[key] === previous) map.remove(key)
     }
 
     @Synchronized
