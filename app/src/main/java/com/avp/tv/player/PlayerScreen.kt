@@ -565,8 +565,12 @@ fun PlayerScreen(
         val uri = session.currentItem.fullUri
         autoDetectCompletedUri = null
         if (isIptvStream) {
-            val (savedMode, detectedMode) = withContext(Dispatchers.IO) {
-                IptvAspectCache.get(context, uri) to IptvAspectCache.getDetected(context, uri)
+            val (savedMode, detectedMode, detectedZoom) = withContext(Dispatchers.IO) {
+                Triple(
+                    IptvAspectCache.get(context, uri),
+                    IptvAspectCache.getDetected(context, uri),
+                    IptvAspectCache.getDetectedZoom(context, uri)
+                )
             }
             if (savedMode != null) {
                 // The user picked this mode by hand for this channel
@@ -576,7 +580,10 @@ fun PlayerScreen(
                 controller.setScaleMode(AspectScaleMode.AUTO)
                 if (detectedMode != null) {
                     // Stay in Auto, reuse last detection — skip Stage 2 completely!
-                    controller.applyAutoDetectedScale(detectedMode, null)
+                    val label = if (detectedZoom > 1.01f || detectedMode == AspectScaleMode.FIT_SCREEN) {
+                        str(R.string.scale_fit)
+                    } else null
+                    controller.applyAutoDetectedScale(detectedMode, label, detectedZoom)
                     autoDetectCompletedUri = uri
                 }
             }
@@ -617,47 +624,58 @@ fun PlayerScreen(
         autoDetectRetryToken
     ) {
         val uri = session.currentItem.fullUri
-        if (uiState.activeMediaUri != uri) return@LaunchedEffect
+        val activeUri = selectedBitstream?.url ?: uri
+        if (uiState.activeMediaUri != activeUri) return@LaunchedEffect
         if (uiState.scaleMode != AspectScaleMode.AUTO) return@LaunchedEffect
         if (autoDetectCompletedUri == uri) return@LaunchedEffect
         if (!uiState.isPlaying || uiState.isBuffering || isPipMode || uiState.activeCastDeviceName != null) {
             return@LaunchedEffect
         }
 
-        // Stage 1: Stream metadata Display Aspect Ratio
+        // Stage 1: Stream metadata Display Aspect Ratio (keep running Stage 2 for 4:3 streams too
+        // because 4:3 channels with burned-in top/bottom letterbox bars otherwise render as a small
+        // windowboxed square in the middle of a 16:9 TV).
         val dar = uiState.videoAspectRatio
-        if (dar > 0f && (dar < 1.55f || dar > 1.90f)) {
-            val label = if (dar < 1.55f) "4:3" else str(R.string.scale_wide)
-            controller.applyAutoDetectedScale(AspectScaleMode.BEST_FIT, label)
-            autoDetectCompletedUri = uri
-            if (isIptvStream) {
-                withContext(Dispatchers.IO) { IptvAspectCache.putDetected(context, uri, AspectScaleMode.BEST_FIT) }
-            }
-            return@LaunchedEffect
-        }
+        val isNarrowDar = dar > 0f && dar < 1.55f
+        val isUltraWideDar = dar > 1.90f
 
-        // Stage 2: Fallback PixelCopy burned-in black bar detection (only runs once ~1.8s after play starts)
+        // Stage 2: PixelCopy burned-in black bar detection (runs once ~1.8s after play starts)
         delay(1800L)
         if (!isActive || uiState.scaleMode != AspectScaleMode.AUTO || autoDetectCompletedUri == uri) return@LaunchedEffect
 
         val reusablePixels = IntArray(160 * 90)
-        suspend fun runSamplePass(): Pair<Int, Int> {
+        data class SampleResult(
+            val windowboxVotes: Int,
+            val minWindowboxZoom: Float,
+            val cropVotes: Int,
+            val validSamples: Int
+        )
+        suspend fun runSamplePass(): SampleResult {
+            var windowboxVotes = 0
+            var minZoom = Float.MAX_VALUE
             var cropVotes = 0
             var validSamples = 0
             repeat(3) { idx ->
                 if (idx > 0) delay(500L)
-                if (!isActive || uiState.scaleMode != AspectScaleMode.AUTO) return cropVotes to validSamples
+                if (!isActive || uiState.scaleMode != AspectScaleMode.AUTO) {
+                    return SampleResult(windowboxVotes, minZoom, cropVotes, validSamples)
+                }
                 val bmp = suspendCancellableCoroutine<Bitmap?> { cont ->
                     controller.captureAnalysisBitmap { captured ->
                         if (cont.isActive) cont.resume(captured) else captured?.recycle()
                     }
                 } ?: return@repeat
-                val verdict = try {
+                val analysis = try {
                     withContext(Dispatchers.Default) { analyzeFrameBlackBars(bmp, reusablePixels) }
                 } finally {
                     bmp.recycle()
                 }
-                when (verdict) {
+                when (analysis.verdict) {
+                    BarVerdict.WINDOWBOX_ZOOM -> {
+                        validSamples++
+                        windowboxVotes++
+                        minZoom = minOf(minZoom, analysis.zoomFactor)
+                    }
                     BarVerdict.CROP_TO_FIT -> {
                         validSamples++
                         cropVotes++
@@ -670,31 +688,45 @@ fun PlayerScreen(
                     }
                 }
             }
-            return cropVotes to validSamples
+            return SampleResult(windowboxVotes, minZoom, cropVotes, validSamples)
         }
 
-        var (cropVotes, validSamples) = runSamplePass()
+        var result = runSamplePass()
         // If all 3 initial samples were solid-black intro fade, try one more pass 2.5s later
-        if (validSamples == 0 && isActive && uiState.scaleMode == AspectScaleMode.AUTO) {
+        if (result.validSamples == 0 && isActive && uiState.scaleMode == AspectScaleMode.AUTO) {
             delay(2500L)
             if (isActive && uiState.scaleMode == AspectScaleMode.AUTO) {
-                val second = runSamplePass()
-                cropVotes = second.first
-                validSamples = second.second
+                result = runSamplePass()
             }
         }
 
         if (!isActive || uiState.scaleMode != AspectScaleMode.AUTO) return@LaunchedEffect
-        val detectedMode = if (validSamples > 0 && cropVotes >= 2) {
-            controller.applyAutoDetectedScale(AspectScaleMode.FIT_SCREEN, str(R.string.scale_fit))
-            AspectScaleMode.FIT_SCREEN
-        } else {
-            controller.applyAutoDetectedScale(AspectScaleMode.BEST_FIT, null)
-            AspectScaleMode.BEST_FIT
+        val (detectedMode, detectedZoom) = when {
+            result.validSamples > 0 && result.windowboxVotes >= 2 -> {
+                val zoom = result.minWindowboxZoom.coerceIn(1.10f, 2.20f)
+                controller.applyAutoDetectedScale(AspectScaleMode.BEST_FIT, str(R.string.scale_fit), zoom)
+                AspectScaleMode.BEST_FIT to zoom
+            }
+            result.validSamples > 0 && (result.cropVotes + result.windowboxVotes) >= 2 -> {
+                controller.applyAutoDetectedScale(AspectScaleMode.FIT_SCREEN, str(R.string.scale_fit), 1f)
+                AspectScaleMode.FIT_SCREEN to 1f
+            }
+            isNarrowDar -> {
+                controller.applyAutoDetectedScale(AspectScaleMode.BEST_FIT, "4:3", 1f)
+                AspectScaleMode.BEST_FIT to 1f
+            }
+            isUltraWideDar -> {
+                controller.applyAutoDetectedScale(AspectScaleMode.BEST_FIT, str(R.string.scale_wide), 1f)
+                AspectScaleMode.BEST_FIT to 1f
+            }
+            else -> {
+                controller.applyAutoDetectedScale(AspectScaleMode.BEST_FIT, null, 1f)
+                AspectScaleMode.BEST_FIT to 1f
+            }
         }
         autoDetectCompletedUri = uri
-        if (isIptvStream && validSamples > 0) {
-            withContext(Dispatchers.IO) { IptvAspectCache.putDetected(context, uri, detectedMode) }
+        if (isIptvStream && result.validSamples > 0) {
+            withContext(Dispatchers.IO) { IptvAspectCache.putDetected(context, uri, detectedMode, detectedZoom) }
         }
     }
 
@@ -922,6 +954,7 @@ fun PlayerScreen(
     }
 
     LaunchedEffect(isPipMode) {
+        controller.setPipZoomSuspended(isPipMode)
         if (isPipMode) {
             surf.clear()
             hud.showControls = false

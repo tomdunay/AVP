@@ -1,29 +1,26 @@
 package com.avp.tv.player
 
 import android.graphics.Bitmap
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import kotlin.math.abs
 
 internal enum class BarVerdict {
     TOO_DARK,
+    WINDOWBOX_ZOOM,
     CROP_TO_FIT,
     FULL_FRAME
 }
 
-/**
- * Fast (<1ms) Stage 2 pixel analysis on a 160x90 frame to detect burned-in black bars
- * (letterboxed, pillarboxed, or windowboxed) while ignoring dark/fade-in scenes.
- */
-internal fun analyzeFrameBlackBars(bitmap: Bitmap, reusableBuffer: IntArray? = null): BarVerdict {
-    val w = bitmap.width
-    val h = bitmap.height
-    if (w < 32 || h < 32) return BarVerdict.TOO_DARK
+internal data class FrameBarAnalysis(
+    val verdict: BarVerdict,
+    val zoomFactor: Float = 1f
+)
 
-    val needed = w * h
-    val pixels = if (reusableBuffer != null && reusableBuffer.size >= needed) reusableBuffer else IntArray(needed)
-    bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+/**
+ * Pure pixel-buffer black bar detector so both on-device PixelCopy and JVM unit tests share
+ * the exact same logic.
+ */
+internal fun analyzePixelsBlackBars(pixels: IntArray, w: Int, h: Int): FrameBarAnalysis {
+    if (w < 32 || h < 32 || pixels.size < w * h) return FrameBarAnalysis(BarVerdict.TOO_DARK)
 
     fun luma(px: Int): Int {
         val r = (px shr 16) and 0xFF
@@ -47,14 +44,15 @@ internal fun analyzeFrameBlackBars(bitmap: Bitmap, reusableBuffer: IntArray? = n
         }
     }
     if (centerCount == 0 || (centerSum / centerCount) < 16L) {
-        return BarVerdict.TOO_DARK
+        return FrameBarAnalysis(BarVerdict.TOO_DARK)
     }
 
-    val blackThreshold = 18
+    // Slightly above limited-range black (16) to tolerate compression noise in burned-in bars.
+    val blackThreshold = 22
     fun isBlackRow(y: Int): Boolean {
         val rowOff = y * w
         var nonBlack = 0
-        val maxAllowed = (w * 0.05f).toInt().coerceAtLeast(1)
+        val maxAllowed = (w * 0.06f).toInt().coerceAtLeast(1)
         for (x in 0 until w) {
             if (luma(pixels[rowOff + x]) > blackThreshold) {
                 nonBlack++
@@ -66,7 +64,7 @@ internal fun analyzeFrameBlackBars(bitmap: Bitmap, reusableBuffer: IntArray? = n
 
     fun isBlackCol(x: Int): Boolean {
         var nonBlack = 0
-        val maxAllowed = (h * 0.05f).toInt().coerceAtLeast(1)
+        val maxAllowed = (h * 0.06f).toInt().coerceAtLeast(1)
         for (y in 0 until h) {
             if (luma(pixels[y * w + x]) > blackThreshold) {
                 nonBlack++
@@ -91,13 +89,36 @@ internal fun analyzeFrameBlackBars(bitmap: Bitmap, reusableBuffer: IntArray? = n
     val leftFrac = left.toFloat() / w.toFloat()
     val rightFrac = right.toFloat() / w.toFloat()
 
+    val windowBoxed = topFrac >= 0.06f && bottomFrac >= 0.06f && leftFrac >= 0.06f && rightFrac >= 0.06f
+    if (windowBoxed) {
+        val vertActive = (1f - topFrac - bottomFrac).coerceAtLeast(0.40f)
+        val horizActive = (1f - leftFrac - rightFrac).coerceAtLeast(0.40f)
+        // Uniform zoom removes black margins on all 4 sides without clipping active content.
+        val zoom = (minOf(1f / vertActive, 1f / horizActive) * 0.98f).coerceIn(1.10f, 2.20f)
+        return FrameBarAnalysis(BarVerdict.WINDOWBOX_ZOOM, zoomFactor = zoom)
+    }
+
     val symmetricVert = topFrac >= 0.08f && bottomFrac >= 0.08f && abs(topFrac - bottomFrac) <= 0.05f
     val symmetricHoriz = leftFrac >= 0.10f && rightFrac >= 0.10f && abs(leftFrac - rightFrac) <= 0.05f
-    val windowBoxed = topFrac >= 0.07f && bottomFrac >= 0.07f && leftFrac >= 0.07f && rightFrac >= 0.07f
 
-    return if (windowBoxed || symmetricVert || symmetricHoriz) {
-        BarVerdict.CROP_TO_FIT
+    return if (symmetricVert || symmetricHoriz) {
+        FrameBarAnalysis(BarVerdict.CROP_TO_FIT)
     } else {
-        BarVerdict.FULL_FRAME
+        FrameBarAnalysis(BarVerdict.FULL_FRAME)
     }
+}
+
+/**
+ * Fast (<1ms) Stage 2 pixel analysis on a 160x90 frame to detect burned-in black bars
+ * (letterboxed, pillarboxed, or windowboxed) while ignoring dark/fade-in scenes.
+ */
+internal fun analyzeFrameBlackBars(bitmap: Bitmap, reusableBuffer: IntArray? = null): FrameBarAnalysis {
+    val w = bitmap.width
+    val h = bitmap.height
+    if (w < 32 || h < 32) return FrameBarAnalysis(BarVerdict.TOO_DARK)
+
+    val needed = w * h
+    val pixels = if (reusableBuffer != null && reusableBuffer.size >= needed) reusableBuffer else IntArray(needed)
+    bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+    return analyzePixelsBlackBars(pixels, w, h)
 }

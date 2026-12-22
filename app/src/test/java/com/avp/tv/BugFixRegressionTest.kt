@@ -6,6 +6,8 @@ import com.avp.tv.data.model.NetworkProtocol
 import com.avp.tv.data.model.NetworkServer
 import com.avp.tv.data.network.SmbBrowser
 import com.avp.tv.player.AdaptiveQualityTier
+import com.avp.tv.player.BarVerdict
+import com.avp.tv.player.analyzePixelsBlackBars
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -109,9 +111,16 @@ class BugFixRegressionTest {
     @Test
     fun adaptiveQualityTier_stepsDownStrictlyBelowCurrentHeight() {
         assertEquals(
+            AdaptiveQualityTier.CAP_1080P,
+            AdaptiveQualityTier.AUTO.nextLowerForHeight(2160)
+        )
+        assertEquals(
             AdaptiveQualityTier.CAP_720P,
             AdaptiveQualityTier.AUTO.nextLowerForHeight(1080)
         )
+        assertEquals("highest", AdaptiveQualityTier.AUTO.vlcAdaptiveLogic)
+        assertEquals("highest", AdaptiveQualityTier.CAP_720P.vlcAdaptiveLogic)
+        assertEquals("lowest", AdaptiveQualityTier.CAP_360P.vlcAdaptiveLogic)
         assertEquals(
             AdaptiveQualityTier.CAP_480P,
             AdaptiveQualityTier.AUTO.nextLowerForHeight(720)
@@ -124,5 +133,37 @@ class BugFixRegressionTest {
             null,
             AdaptiveQualityTier.AUTO.nextLowerForHeight(360)
         )
+    }
+
+    @Test
+    fun windowboxedFrameProducesUniformAutoZoom() {
+        val w = 160
+        val h = 90
+        val bright = (0xFF shl 24) or (180 shl 16) or (180 shl 8) or 180
+        val black = (0xFF shl 24)
+
+        // Windowboxed 16:9 frame: 12.5% black bars on all 4 sides (small rectangle in the center).
+        val windowboxed = IntArray(w * h) { idx ->
+            val x = idx % w
+            val y = idx / w
+            if (x in 20 until 140 && y in 12 until 78) bright else black
+        }
+        val wbResult = analyzePixelsBlackBars(windowboxed, w, h)
+        assertEquals(BarVerdict.WINDOWBOX_ZOOM, wbResult.verdict)
+        assertTrue("Expected zoom ~1.3x, got ${wbResult.zoomFactor}", wbResult.zoomFactor in 1.25f..1.38f)
+
+        // Normal full-frame video: no crop or zoom.
+        val full = IntArray(w * h) { bright }
+        val fullResult = analyzePixelsBlackBars(full, w, h)
+        assertEquals(BarVerdict.FULL_FRAME, fullResult.verdict)
+        assertEquals(1f, fullResult.zoomFactor)
+
+        // Letterboxed 4:3 frame (bars top & bottom only): triggers CROP_TO_FIT.
+        val letterboxed = IntArray(w * h) { idx ->
+            val y = idx / w
+            if (y in 12 until 78) bright else black
+        }
+        val lbResult = analyzePixelsBlackBars(letterboxed, w, h)
+        assertEquals(BarVerdict.CROP_TO_FIT, lbResult.verdict)
     }
 }

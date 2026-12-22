@@ -90,6 +90,13 @@ class VlcPlayerController(
     @Volatile
     private var currentVideoScale: MediaPlayer.ScaleType = AspectScaleMode.BEST_FIT.vlcScale
 
+    /** Native LibVLC zoom multiplier (> 1.0f) for windowboxed streams in Auto mode. */
+    @Volatile
+    private var currentAutoZoom: Float = 1f
+
+    @Volatile
+    private var pipZoomSuspended: Boolean = false
+
     // Bounded to 4 concurrent teardowns so rapid channel surfing never exhausts hardware MediaCodec slots
     private val reaper = ThreadPoolExecutor(
         4,
@@ -254,7 +261,7 @@ class VlcPlayerController(
             "--adaptive-livedelay=$liveDelayMs",
             "--adaptive-maxbuffer=30000",
             "--adaptive-lowlatency=0",
-            "--adaptive-logic=rate",
+            "--adaptive-logic=highest",
             "--ipv4-timeout=5000",
             // Plain HTTP / MPEG-TS IPTV: resume the connection inside LibVLC on a dropped socket
             "--http-reconnect",
@@ -296,7 +303,13 @@ class VlcPlayerController(
 
     private fun onPlayerEvent(event: MediaPlayer.Event) {
         when (event.type) {
-            MediaPlayer.Event.Vout -> if (event.voutCount == 0) onVideoOutputLost?.invoke()
+            MediaPlayer.Event.Vout -> {
+                if (event.voutCount == 0) {
+                    onVideoOutputLost?.invoke()
+                } else if (currentAutoZoom > 1.01f && !pipZoomSuspended && _uiState.value.scaleMode == AspectScaleMode.AUTO) {
+                    mainHandler.postDelayed({ reapplyNativeZoomIfNeeded() }, 120L)
+                }
+            }
             MediaPlayer.Event.Opening -> {
                 _uiState.update { it.copy(isBuffering = true, errorMessage = null, hasEnded = false) }
             }
@@ -840,7 +853,7 @@ class VlcPlayerController(
                 media.addOption(":adaptive-livedelay=${cacheMs.coerceAtLeast(12000)}")
                 media.addOption(":adaptive-maxbuffer=30000")
                 media.addOption(":adaptive-lowlatency=0")
-                media.addOption(if (tier == AdaptiveQualityTier.CAP_360P) ":adaptive-logic=lowest" else ":adaptive-logic=rate")
+                media.addOption(":adaptive-logic=${tier.vlcAdaptiveLogic}")
                 if (tier != AdaptiveQualityTier.AUTO) {
                     media.addOption(":adaptive-maxheight=${tier.maxHeight}")
                     media.addOption(":adaptive-bw=${tier.maxBwKbps}")
@@ -1144,19 +1157,36 @@ class VlcPlayerController(
 
     fun setScaleMode(mode: AspectScaleMode) {
         if (released) return
-        _uiState.update { it.copy(scaleMode = mode, autoDetectedScaleLabel = null) }
+        currentAutoZoom = 1f
+        _uiState.update { it.copy(scaleMode = mode, autoDetectedScaleLabel = null, autoZoomFactor = 1f) }
         currentVideoScale = mode.vlcScale
-        runVlcOnPlayer { mp -> mp.videoScale = mode.vlcScale }
+        runVlcOnPlayer { mp ->
+            mp.videoScale = mode.vlcScale
+            if (mode == AspectScaleMode.AUTO || mode == AspectScaleMode.BEST_FIT) {
+                mp.aspectRatio = null
+                mp.scale = 0f
+            }
+        }
     }
 
-    /** Applies a Stage 1 / Stage 2 auto-detected scale while keeping the HUD in Auto mode. */
-    fun applyAutoDetectedScale(effectiveMode: AspectScaleMode, label: String?) {
+    /** Suspends windowbox zoom while in PiP and restores it upon returning to full screen. */
+    fun setPipZoomSuspended(suspended: Boolean) {
+        if (released || pipZoomSuspended == suspended) return
+        pipZoomSuspended = suspended
+        if (currentAutoZoom > 1.01f && _uiState.value.scaleMode == AspectScaleMode.AUTO) {
+            mainHandler.postDelayed({ reapplyNativeZoomIfNeeded() }, 80L)
+        }
+    }
+
+    /** Applies a Stage 1 / Stage 2 auto-detected scale (and native LibVLC windowbox zoom) while keeping the HUD in Auto mode. */
+    fun applyAutoDetectedScale(effectiveMode: AspectScaleMode, label: String?, zoomFactor: Float = 1f) {
         if (released) return
+        val cleanZoom = zoomFactor.coerceIn(1f, 2.20f)
         var applied = false
         _uiState.update {
             if (it.scaleMode == AspectScaleMode.AUTO) {
                 applied = true
-                it.copy(autoDetectedScaleLabel = label)
+                it.copy(autoDetectedScaleLabel = label, autoZoomFactor = cleanZoom)
             } else {
                 it
             }
@@ -1164,11 +1194,51 @@ class VlcPlayerController(
         if (!applied) return
         // Update synchronously so a subsequent retireActivePlayer() inherits the detected scale!
         currentVideoScale = effectiveMode.vlcScale
+        currentAutoZoom = cleanZoom
         runVlcOnPlayer { mp ->
             if (_uiState.value.scaleMode == AspectScaleMode.AUTO) {
                 mp.videoScale = effectiveMode.vlcScale
+                if (cleanZoom > 1.01f && !pipZoomSuspended) {
+                    applyNativeZoomBlocking(mp, cleanZoom)
+                }
             }
         }
+        if (cleanZoom > 1.01f && !pipZoomSuspended) {
+            // Re-apply after VideoHelper's async layout pass finishes so mp.scale is never overwritten back to 0f.
+            mainHandler.postDelayed({ reapplyNativeZoomIfNeeded() }, 120L)
+            mainHandler.postDelayed({ reapplyNativeZoomIfNeeded() }, 350L)
+        }
+    }
+
+    private fun reapplyNativeZoomIfNeeded() {
+        if (released || _uiState.value.scaleMode != AspectScaleMode.AUTO) return
+        val zoom = if (pipZoomSuspended) 1f else currentAutoZoom
+        runVlcOnPlayer { mp ->
+            if (_uiState.value.scaleMode == AspectScaleMode.AUTO) {
+                if (zoom > 1.01f) {
+                    applyNativeZoomBlocking(mp, zoom)
+                } else {
+                    mp.videoScale = currentVideoScale
+                }
+            }
+        }
+    }
+
+    private fun applyNativeZoomBlocking(mp: MediaPlayer, zoom: Float) {
+        val track = mp.currentVideoTrack ?: return
+        val surface = attachedLayout?.let { findVideoSurfaceView(it, requireSized = true) } ?: return
+        val displayW = surface.width.toFloat()
+        val displayH = surface.height.toFloat()
+        if (displayW <= 0f || displayH <= 0f || track.width <= 0 || track.height <= 0) return
+        val swapped = track.orientation == 5 || track.orientation == 6
+        var videoW = if (swapped) track.height.toFloat() else track.width.toFloat()
+        val videoH = if (swapped) track.width.toFloat() else track.height.toFloat()
+        if (track.sarNum > 0 && track.sarDen > 0 && track.sarNum != track.sarDen) {
+            videoW = videoW * track.sarNum.toFloat() / track.sarDen.toFloat()
+        }
+        val baseFitScale = minOf(displayW / videoW, displayH / videoH)
+        mp.aspectRatio = null
+        mp.scale = baseFitScale * zoom
     }
 
     private fun refreshTracksBlocking(mp: MediaPlayer, expectedGen: Long) {

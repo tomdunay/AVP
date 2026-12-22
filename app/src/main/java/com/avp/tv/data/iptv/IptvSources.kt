@@ -24,10 +24,9 @@ enum class IptvGrouping {
 
 /**
  * The entries under IPTV in the left menu. [COUNTRIES] is the original iptv-org / Free-TV view; the
- * others are free ad-supported (FAST) services whose public playlists are maintained by apsattv.com
- * and, for Australia / New Zealand free-to-air, i.mjh.nz. Lists were checked on 2026-12-09: services
- * whose playlists no longer resolve or play (Pluto TV, Samsung TV Plus US, Roku, DistroTV, Cineverse)
- * are left out.
+ * others are free ad-supported (FAST) services whose public playlists are maintained by apsattv.com,
+ * BuddyChewChew/app-m3u-generator (Pluto TV, Plex, Roku, Samsung TV+ Global/US), and, for Australia /
+ * New Zealand free-to-air, i.mjh.nz.
  */
 enum class IptvSource(
     val label: String,
@@ -35,12 +34,17 @@ enum class IptvSource(
     val playlists: List<IptvPlaylist>
 ) {
     COUNTRIES("", IptvGrouping.REGION, emptyList()),
+    PLUTO("Pluto TV", IptvGrouping.GENRE, buddy("plutotv_all")),
+    PLEX("Plex Live TV", IptvGrouping.GENRE, buddy("plex_all")),
+    ROKU("Roku Channel", IptvGrouping.GENRE, buddy("roku_all")),
     XUMO("Xumo Play", IptvGrouping.GENRE, aps("xumo")),
     LG("LG Channels", IptvGrouping.REGION, regional(
         listOf("us", "ca", "gb", "ie", "fr", "de", "at", "ch", "it", "es", "pt", "nl", "be", "lu", "dk", "se", "no",
             "fi", "pl", "au", "nz", "in", "jp", "kr", "sg", "ae", "br", "mx", "ar", "cl", "co", "pe")
     ) { "${it}lg" }),
     SAMSUNG("Samsung TV+", IptvGrouping.REGION, listOf(
+        IptvPlaylist(buddyUrl("samsungtvplus_all"), region = "Global")
+    ) + listOf(
         "ssungaus" to "au", "ssungnz" to "nz", "ssungbra" to "br", "ssungph" to "ph", "ssungsg" to "sg",
         "ssungth" to "th", "ssungneth" to "nl", "ssungswe" to "se"
     ).map { (file, cc) -> IptvPlaylist(apsUrl(file), region = countryName(cc)) }),
@@ -52,6 +56,9 @@ enum class IptvSource(
     LOCAL_NOW("Local Now", IptvGrouping.GENRE, aps("localnow")),
     FIRE_TV("Fire TV", IptvGrouping.GENRE, aps("firetv")),
     TCL("TCL+", IptvGrouping.GENRE, aps("tclplus")),
+    TABLO("Tablo", IptvGrouping.GENRE, aps("tablo")),
+    METAX("MetaX", IptvGrouping.GENRE, aps("metax")),
+    ORKA("Orka", IptvGrouping.GENRE, aps("orka")),
     WHALE("Whale TV+", IptvGrouping.GENRE, aps("whaletvplus_all")),
     VIDAA("VIDAA", IptvGrouping.GENRE, aps("vidaa")),
     FREE_LIVE_SPORTS("Live Sports", IptvGrouping.GENRE, aps("freelivesports")),
@@ -85,6 +92,11 @@ enum class IptvSource(
 private fun apsUrl(file: String) = "https://www.apsattv.com/$file.m3u"
 
 private fun aps(file: String) = listOf(IptvPlaylist(apsUrl(file)))
+
+private fun buddyUrl(file: String) =
+    "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/refs/heads/main/playlists/$file.m3u"
+
+private fun buddy(file: String) = listOf(IptvPlaylist(buddyUrl(file)))
 
 private fun regional(codes: List<String>, file: (String) -> String): List<IptvPlaylist> =
     codes.map { IptvPlaylist(apsUrl(file(it)), region = countryName(if (it == "uk") "gb" else it)) }

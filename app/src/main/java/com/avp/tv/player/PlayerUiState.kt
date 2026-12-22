@@ -33,9 +33,14 @@ enum class AspectScaleMode(@param:StringRes val labelRes: Int, val vlcScale: Med
 
 enum class AdaptiveQualityTier(val maxHeight: Int, val maxBwKbps: Int, val label: String) {
     AUTO(0, 0, ""),
+    CAP_1080P(1080, 5000, "1080p"),
     CAP_720P(720, 2500, "720p"),
     CAP_480P(480, 1200, "480p"),
     CAP_360P(360, 600, "360p");
+
+    /** Start live streams at the highest available bitrate (within the active cap), dropping to lowest at 360p. */
+    val vlcAdaptiveLogic: String
+        get() = if (this == CAP_360P) "lowest" else "highest"
 
     fun nextLowerForHeight(currentHeight: Int): AdaptiveQualityTier? =
         entries.firstOrNull { tier ->
@@ -56,6 +61,7 @@ data class PlayerUiState(
     val playbackRate: Float = 1.0f,
     val scaleMode: AspectScaleMode = AspectScaleMode.AUTO,
     val autoDetectedScaleLabel: String? = null,
+    val autoZoomFactor: Float = 1f,
     val activeBitrateCapLabel: String? = null,
     val audioTracks: List<TrackOption> = emptyList(),
     val selectedAudioTrackId: Int = -1,
