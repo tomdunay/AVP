@@ -49,6 +49,61 @@ class RecoveryDirectoryTest {
         assertTrue(policy.recoverDecoder(true))
     }
 
+    @Test fun droppedFileIsNotMistakenForItsEnd() {
+        val policy = StreamRecovery()
+        policy.open(false)
+        policy.onOpened()
+        assertEquals(StopAction.RECONNECT, policy.onEnd(600_000, 3_600_000, true))
+        assertEquals(StopAction.FINISHED, policy.onEnd(3_590_000, 3_600_000, true))
+        assertEquals(StopAction.FINISHED, policy.onEnd(600_000, 0, true))
+        assertEquals(StopAction.FINISHED, policy.onEnd(600_000, 3_600_000, false))
+    }
+
+    @Test fun fileThatAlwaysStopsAtOnePlaceIsFinished() {
+        val policy = StreamRecovery()
+        policy.open(false)
+        policy.onOpened()
+        assertEquals(StopAction.RECONNECT, policy.onEnd(600_000, 3_600_000, true))
+        policy.open(true)
+        // The server is still away: this says nothing about the file.
+        repeat(5) { assertEquals(StopAction.RECONNECT, policy.onEnd(600_000, 3_600_000, true)) }
+        policy.onOpened()
+        assertEquals(StopAction.RECONNECT, policy.onEnd(601_000, 3_600_000, true))
+        assertEquals(StopAction.FINISHED, policy.onEnd(602_000, 3_600_000, true))
+    }
+
+    @Test fun networkErrorsKeepHardwareDecoding() {
+        val policy = StreamRecovery()
+        policy.open(false)
+        assertEquals(StopAction.RECONNECT, policy.onError(remote = true, hardware = true))
+        policy.onOpened()
+        policy.onAdvanced()
+        assertEquals(StopAction.RECONNECT, policy.onError(remote = true, hardware = true))
+        assertFalse(policy.software)
+        policy.open(true)
+        policy.onOpened()
+        assertEquals(StopAction.SOFTWARE_DECODER, policy.onError(remote = true, hardware = true))
+        assertTrue(policy.software)
+        policy.startOver()
+        assertFalse(policy.software)
+        policy.open(false)
+        assertEquals(StopAction.SOFTWARE_DECODER, policy.onError(remote = false, hardware = true))
+        assertEquals(StopAction.GIVE_UP, policy.onError(remote = false, hardware = true))
+    }
+
+    @Test fun onlyStreamsThatPlayedGetALongRetry() {
+        val policy = StreamRecovery()
+        policy.open(false)
+        assertEquals(3, policy.maxAttempts(live = true))
+        assertEquals(2, policy.maxAttempts(live = false))
+        policy.onAdvanced()
+        policy.open(true)
+        assertEquals(12, policy.maxAttempts(live = true))
+        assertTrue((1..12).sumOf { StreamRecovery.retryDelayMs(it) } in 50_000L..75_000L)
+        policy.open(false)
+        assertEquals(3, policy.maxAttempts(live = true))
+    }
+
     @Test fun skipsToNearbyChapterOrClampedFallback() {
         val chapters = listOf(0L to "Start", 44000L to "Act 1", 600000L to "Act 2")
         assertEquals(44000L, introTarget(1000, 700000, chapters))

@@ -50,6 +50,7 @@ data class PlayerUiState(
     val isBuffering: Boolean = true,
     val isReconnecting: Boolean = false,
     val reconnectAttempt: Int = 0,
+    val reconnectLimit: Int = 3,
     val bufferingPercent: Float = 0f,
     val durationMs: Long = 0L,
     val playbackRate: Float = 1.0f,

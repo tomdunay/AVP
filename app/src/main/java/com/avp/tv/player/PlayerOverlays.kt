@@ -153,7 +153,7 @@ internal fun BufferingLabel(state: State<PlayerUiState>) {
     val current = state.value
     val text = when {
         current.isReconnecting && current.reconnectAttempt > 0 ->
-            str(R.string.reconnecting_attempt, current.reconnectAttempt, 3)
+            str(R.string.reconnecting_attempt, current.reconnectAttempt, current.reconnectLimit)
         current.isReconnecting -> str(R.string.reconnecting_stream)
         current.bufferingPercent > 0f && current.bufferingPercent < 99f ->
             str(R.string.buffering_pct, current.bufferingPercent.toInt())

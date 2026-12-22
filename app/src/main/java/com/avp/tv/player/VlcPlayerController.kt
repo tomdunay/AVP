@@ -30,7 +30,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import org.videolan.libvlc.Dialog
 import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
@@ -145,10 +144,20 @@ class VlcPlayerController(
     @Volatile var currentIsIptv: Boolean = false
 
     /** Live for reconnect / resume purposes: a known IPTV channel, or a network stream with no length. */
-    private fun isEffectivelyLive(): Boolean =
-        isCurrentStreamLive && (currentIsIptv || _uiState.value.durationMs <= 0L)
+    private fun isEffectivelyLive(): Boolean = isCurrentStreamLive &&
+        (if (currentIsIptv) !isVideoFileUrl(lastUriString.orEmpty()) else _uiState.value.durationMs <= 0L)
 
     private var reconnectAttempts: Int = 0
+    private var offlineWaits: Int = 0
+    private val network = NetworkWatch(appContext) {
+        mainHandler.post {
+            // Do not sit out the rest of the delay once the connection is back.
+            reconnectRunnable?.let { pending ->
+                mainHandler.removeCallbacks(pending)
+                mainHandler.postDelayed(pending, 800L)
+            }
+        }
+    }
     private var reconnectRunnable: Runnable? = null
     private var trackRefreshRunnable: Runnable? = null
     // Keep subtitles off by default on every new video until the user explicitly selects a track
@@ -270,19 +279,7 @@ class VlcPlayerController(
         }
 
         libVlc = LibVLC(context.applicationContext, options)
-        Dialog.setCallbacks(libVlc, object : Dialog.Callbacks {
-            override fun onDisplay(dialog: Dialog.ErrorMessage) {}
-            override fun onDisplay(dialog: Dialog.LoginDialog) {
-                dialog.postLogin("Guest", "", false)
-            }
-            override fun onDisplay(dialog: Dialog.QuestionDialog) {
-                dialog.postAction(1)
-            }
-            override fun onDisplay(dialog: Dialog.ProgressDialog) {}
-            override fun onCanceled(dialog: Dialog) {}
-            override fun onProgressUpdate(dialog: Dialog.ProgressDialog) {}
-        })
-
+        VlcDialogs.attach(libVlc)
         mediaPlayer = createPlayer()
     }
 
@@ -328,6 +325,7 @@ class VlcPlayerController(
                 cancelSustainedStallTimer()
                 hasPlayedSinceOpen = true
                 lastPlayingAtMs = SystemClock.elapsedRealtime()
+                recovery.onOpened()
                 val gen = playGeneration.get()
                 _uiState.update {
                     it.copy(
@@ -368,9 +366,13 @@ class VlcPlayerController(
             MediaPlayer.Event.TimeChanged -> {
                 // Some broken manifests alternate Playing and EndReached without
                 // displaying a frame. Only restore the retry budget after progress.
-                if (reconnectAttempts > 0 && event.timeChanged > 0 &&
-                    SystemClock.elapsedRealtime() - lastPlayingAtMs >= 10_000L) {
-                    reconnectAttempts = 0
+                if (event.timeChanged > 0) {
+                    val playedMs = SystemClock.elapsedRealtime() - lastPlayingAtMs
+                    if (playedMs >= 3_000L) recovery.onAdvanced()
+                    if (playedMs >= 10_000L) {
+                        reconnectAttempts = 0
+                        offlineWaits = 0
+                    }
                 }
                 _positionMs.value = event.timeChanged.coerceAtLeast(0L)
             }
@@ -380,33 +382,52 @@ class VlcPlayerController(
             }
 
             MediaPlayer.Event.ESAdded, MediaPlayer.Event.ESDeleted, MediaPlayer.Event.ESSelected -> {
+                if (event.type == MediaPlayer.Event.ESAdded) recovery.onOpened()
                 // Coalesce bursty ES events (5-15 fired back-to-back on stream start) into one JNI query
                 scheduleTrackRefresh(playGeneration.get())
             }
 
             MediaPlayer.Event.EndReached -> {
-                if (!(isEffectivelyLive() && tryScheduleLiveReconnect())) {
+                val action = if (isEffectivelyLive()) StopAction.RECONNECT
+                    else recovery.onEnd(resumePositionMs(), currentDurationMs(), isRemoteSource())
+                if (action == StopAction.FINISHED) {
                     _uiState.update { it.copy(isPlaying = false, isBuffering = false, isReconnecting = false, hasEnded = true) }
+                } else if (!scheduleReconnect()) {
+                    showPlaybackError()
                 }
             }
 
             MediaPlayer.Event.EncounteredError -> {
                 val uri = lastUriString
-                if (uri != null && !isEffectivelyLive() && !stoppedForBackground &&
-                    recovery.recoverDecoder(currentSettings.hwDecodingMode != HwDecodingMode.DISABLED)) {
-                    playMedia(uri, lastSubtitles, maxOf(pendingSeekMs, currentPositionMs()), isRetry = true)
-                } else if (!(isCurrentStreamLive && tryScheduleLiveReconnect())) {
-                    _uiState.update {
-                        it.copy(
-                            isPlaying = false,
-                            isBuffering = false,
-                            isReconnecting = false,
-                            errorMessage = str(R.string.playback_failed),
-                            errorUri = lastUriString
-                        )
-                    }
+                val action = if (isEffectivelyLive()) StopAction.RECONNECT
+                    else recovery.onError(isRemoteSource(), currentSettings.hwDecodingMode != HwDecodingMode.DISABLED)
+                if (action == StopAction.SOFTWARE_DECODER && uri != null && !stoppedForBackground) {
+                    playMedia(uri, lastSubtitles, resumePositionMs(), isRetry = true)
+                } else if (action != StopAction.RECONNECT || !scheduleReconnect()) {
+                    showPlaybackError()
                 }
             }
+        }
+    }
+
+    /** A cast device reads the file itself, so its end and errors are taken as reported. */
+    private fun isRemoteSource(): Boolean = _uiState.value.activeCastDeviceName == null &&
+        lastUriString?.let { !it.startsWith("file:", true) && !it.startsWith("content:", true) } == true
+
+    /** A seek or resume point VLC has not reached yet counts as the current position. */
+    private fun resumePositionMs(): Long = maxOf(pendingSeekMs, currentPositionMs())
+
+    private fun showPlaybackError() {
+        // Without a network the channel is not to blame, so it is not reported as offline.
+        val failedUri = lastUriString.takeIf { network.online }
+        _uiState.update {
+            it.copy(
+                isPlaying = false,
+                isBuffering = false,
+                isReconnecting = false,
+                errorMessage = str(R.string.playback_failed),
+                errorUri = failedUri
+            )
         }
     }
 
@@ -621,34 +642,48 @@ class VlcPlayerController(
         val state = _uiState.value
         if (currentIsIptv && state.isPlaying && !state.isBuffering && !state.isReconnecting &&
             state.activeCastDeviceName == null && !released && !stoppedForBackground) {
-            tryScheduleLiveReconnect()
+            scheduleReconnect()
         }
     }
 
-    private fun tryScheduleLiveReconnect(): Boolean {
+    /**
+     * Reopens the stream after a pause: a live channel at the live edge, a file where it stopped.
+     * While the device has no network it keeps waiting (up to five minutes) without using up attempts.
+     */
+    private fun scheduleReconnect(): Boolean {
         val uri = lastUriString ?: return false
         if (released || stoppedForBackground) return false
         if (reconnectRunnable != null) return true
-        if (reconnectAttempts >= 3) return false
-        recovery.increaseCache()
-        reconnectAttempts++
+        val live = isEffectivelyLive()
+        val limit = recovery.maxAttempts(live)
+        // Some Wi-Fi without internet is not reported as a network, so still try now and then.
+        val offline = !network.online && offlineWaits < 30
+        if (offline) {
+            offlineWaits++
+        } else {
+            if (reconnectAttempts >= limit) return false
+            recovery.increaseCache()
+            reconnectAttempts++
+        }
+        val resumeAt = if (live) 0L else resumePositionMs()
         _uiState.update {
             it.copy(
                 isPlaying = false,
                 isBuffering = true,
                 isReconnecting = true,
-                reconnectAttempt = reconnectAttempts,
+                reconnectAttempt = if (offline) 0 else reconnectAttempts,
+                reconnectLimit = limit,
                 errorMessage = null
             )
         }
         val r = Runnable {
             reconnectRunnable = null
             if (!released && !stoppedForBackground) {
-                playMedia(uri, lastSubtitles, 0L, isRetry = true)
+                playMedia(uri, lastSubtitles, resumeAt, isRetry = true)
             }
         }
         reconnectRunnable = r
-        mainHandler.postDelayed(r, 1200L * reconnectAttempts)
+        mainHandler.postDelayed(r, if (offline) 10_000L else StreamRecovery.retryDelayMs(reconnectAttempts))
         return true
     }
 
@@ -659,7 +694,9 @@ class VlcPlayerController(
         cancelPendingReconnect()
         cancelSustainedStallTimer()
         reconnectAttempts = 0
-        val resumePos = if (isEffectivelyLive()) 0L else currentPositionMs()
+        offlineWaits = 0
+        recovery.startOver()
+        val resumePos = if (isEffectivelyLive()) 0L else resumePositionMs()
         playMedia(uri, lastSubtitles, resumePos, isRetry = true)
     }
 
@@ -693,6 +730,7 @@ class VlcPlayerController(
         cancelSustainedStallTimer()
         if (!isRetry) {
             reconnectAttempts = 0
+            offlineWaits = 0
         }
         if (!isRetry || uriString != lastUriString) {
             resetBitrateGuardian()
@@ -708,7 +746,8 @@ class VlcPlayerController(
                 isBuffering = true,
                 isReconnecting = isRetry,
                 bufferingPercent = 0f,
-                durationMs = 0L,
+                // Kept while reopening, to tell a second drop from the real end
+                durationMs = if (isRetry && uriString == lastUriString) it.durationMs else 0L,
                 audioTracks = emptyList(),
                 subtitleTracks = emptyList(),
                 selectedSubtitleTrackId = -1,
@@ -1379,6 +1418,7 @@ class VlcPlayerController(
         if (released) return
         released = true
         CrashLog.notePlaying(null)
+        network.close()
         playGeneration.incrementAndGet()
         cancelPendingReconnect()
         cancelSustainedStallTimer()
@@ -1411,7 +1451,6 @@ class VlcPlayerController(
                 runCatching { active?.release() }
                 runCatching { mp.stop() }
                 runCatching { mp.release() }
-                runCatching { Dialog.setCallbacks(vlc, null) }
                 runCatching { vlc.release() }
             }
             vlcExecutor.shutdown()

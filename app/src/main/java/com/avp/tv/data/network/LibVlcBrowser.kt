@@ -9,6 +9,7 @@ import com.avp.tv.data.model.FileFormatUtils
 import com.avp.tv.data.model.NetworkFileItem
 import com.avp.tv.data.model.NetworkProtocol
 import com.avp.tv.data.model.NetworkServer
+import com.avp.tv.player.VlcDialogs
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -62,6 +63,48 @@ class LibVlcBrowser(private val context: Context) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val browseMutex = Mutex()
 
+    /** Answers VLC's login prompts while [listUri] is running. */
+    private val dialogs = object : Dialog.Callbacks {
+        override fun onDisplay(dialog: Dialog.ErrorMessage) {
+            val msg = listOfNotNull(dialog.title?.takeIf { it.isNotBlank() }, dialog.text?.takeIf { it.isNotBlank() })
+                .joinToString(": ")
+            if (msg.isNotBlank()) lastDialogError = msg
+            Log.w(DISCOVERY_TAG, "VLC Dialog Error: ${dialog.title} - ${dialog.text}")
+        }
+
+        override fun onDisplay(dialog: Dialog.LoginDialog) {
+            val creds = activeCreds
+            if (creds != null && creds.first.isNotBlank()) {
+                if (!credsAttemptedForCurrentBrowse) {
+                    credsAttemptedForCurrentBrowse = true
+                    Log.d(DISCOVERY_TAG, "VLC LoginDialog: posting saved credentials for '${creds.first}'")
+                    dialog.postLogin(creds.first, creds.second, false)
+                } else {
+                    authRejectedForCurrentBrowse = true
+                    Log.w(DISCOVERY_TAG, "VLC LoginDialog: saved credentials rejected, dismissing")
+                    dialog.dismiss()
+                }
+            } else if (!guestAttemptedForCurrentBrowse) {
+                guestAttemptedForCurrentBrowse = true
+                Log.d(DISCOVERY_TAG, "VLC LoginDialog: trying Guest login")
+                dialog.postLogin("Guest", "", false)
+            } else {
+                authRejectedForCurrentBrowse = true
+                Log.w(DISCOVERY_TAG, "VLC LoginDialog: guest rejected, dismissing")
+                dialog.dismiss()
+            }
+        }
+
+        override fun onDisplay(dialog: Dialog.QuestionDialog) {
+            // Auto-accept host key / certificate prompts
+            dialog.postAction(1)
+        }
+
+        override fun onDisplay(dialog: Dialog.ProgressDialog) {}
+        override fun onCanceled(dialog: Dialog) {}
+        override fun onProgressUpdate(dialog: Dialog.ProgressDialog) {}
+    }
+
     /** Shared with [LanDiscoveryManager] so a LAN scan does not load a whole extra LibVLC. */
     fun getLibVlc(): LibVLC {
         return libVlc ?: synchronized(this) {
@@ -72,46 +115,7 @@ class LibVlcBrowser(private val context: Context) {
                     "--no-skip-frames"
                 )
             ).also { vlc ->
-                Dialog.setCallbacks(vlc, object : Dialog.Callbacks {
-                    override fun onDisplay(dialog: Dialog.ErrorMessage) {
-                        val msg = listOfNotNull(dialog.title?.takeIf { it.isNotBlank() }, dialog.text?.takeIf { it.isNotBlank() })
-                            .joinToString(": ")
-                        if (msg.isNotBlank()) lastDialogError = msg
-                        Log.w(DISCOVERY_TAG, "VLC Dialog Error: ${dialog.title} - ${dialog.text}")
-                    }
-
-                    override fun onDisplay(dialog: Dialog.LoginDialog) {
-                        val creds = activeCreds
-                        if (creds != null && creds.first.isNotBlank()) {
-                            if (!credsAttemptedForCurrentBrowse) {
-                                credsAttemptedForCurrentBrowse = true
-                                Log.d(DISCOVERY_TAG, "VLC LoginDialog: posting saved credentials for '${creds.first}'")
-                                dialog.postLogin(creds.first, creds.second, false)
-                            } else {
-                                authRejectedForCurrentBrowse = true
-                                Log.w(DISCOVERY_TAG, "VLC LoginDialog: saved credentials rejected, dismissing")
-                                dialog.dismiss()
-                            }
-                        } else if (!guestAttemptedForCurrentBrowse) {
-                            guestAttemptedForCurrentBrowse = true
-                            Log.d(DISCOVERY_TAG, "VLC LoginDialog: trying Guest login")
-                            dialog.postLogin("Guest", "", false)
-                        } else {
-                            authRejectedForCurrentBrowse = true
-                            Log.w(DISCOVERY_TAG, "VLC LoginDialog: guest rejected, dismissing")
-                            dialog.dismiss()
-                        }
-                    }
-
-                    override fun onDisplay(dialog: Dialog.QuestionDialog) {
-                        // Auto-accept host key / certificate prompts
-                        dialog.postAction(1)
-                    }
-
-                    override fun onDisplay(dialog: Dialog.ProgressDialog) {}
-                    override fun onCanceled(dialog: Dialog) {}
-                    override fun onProgressUpdate(dialog: Dialog.ProgressDialog) {}
-                })
+                VlcDialogs.attach(vlc)
                 libVlc = vlc
             }
         }
@@ -135,6 +139,7 @@ class LibVlcBrowser(private val context: Context) {
             guestAttemptedForCurrentBrowse = false
             authRejectedForCurrentBrowse = false
             lastDialogError = null
+            VlcDialogs.browsing = dialogs
 
             val normalizedUri = if (server.protocol == NetworkProtocol.SMB &&
                 !targetUri.endsWith("/") &&
@@ -247,6 +252,7 @@ class LibVlcBrowser(private val context: Context) {
             } finally {
                 // Always clear credentials so subsequent discovery/browses never leak them
                 activeCreds = null
+                VlcDialogs.browsing = null
                 // Always release MediaBrowser BEFORE releasing browseMutex, so the next folder browse never
                 // races with teardown. Off the main thread: release() joins VLC's discovery threads.
                 val browserToRelease = synchronized(browserLock) {
@@ -282,7 +288,6 @@ class LibVlcBrowser(private val context: Context) {
     fun release() {
         synchronized(this) {
             libVlc?.let { vlc ->
-                runCatching { Dialog.setCallbacks(vlc, null) }
                 runCatching { vlc.release() }
             }
             libVlc = null

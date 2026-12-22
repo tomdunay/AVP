@@ -34,10 +34,13 @@ import kotlinx.coroutines.launch
 /** Movies and episodes in an M3U playlist keep Left/Right for seeking. */
 private val VIDEO_FILE = Regex("""\.(mp4|mkv|avi|mov|m4v|webm|wmv|flv)$""", RegexOption.IGNORE_CASE)
 
+internal fun isVideoFileUrl(uri: String): Boolean =
+    VIDEO_FILE.containsMatchIn(uri.substringBefore('?').substringBefore('#'))
+
 internal fun canSurf(session: PlaybackSession): Boolean = session.isIptv && session.playlist.size > 1
 
 internal fun arrowsSurf(session: PlaybackSession): Boolean = canSurf(session) &&
-    !VIDEO_FILE.containsMatchIn(session.currentItem.fullUri.substringBefore('?').substringBefore('#'))
+    !isVideoFileUrl(session.currentItem.fullUri)
 
 /** A number the user assigned wins; otherwise the number is the position in the list being watched. */
 internal fun findChannel(number: Int, playlist: List<NetworkFileItem>, numbers: Map<String, Int>): Int? {
