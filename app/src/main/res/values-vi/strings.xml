@@ -340,7 +340,6 @@
     <string name="action_dismiss">Bỏ qua</string>
     <string name="err_load_iptv">Không thể tải kênh IPTV</string>
     <string name="stream_check_cancelled">Đã hủy kiểm tra luồng</string>
-    <string name="no_visible_channels">Không có kênh nào để kiểm tra</string>
     <string name="checked_streams">Đã kiểm tra %1$d luồng: %2$d hoạt động, %3$d ngoại tuyến</string>
     <string name="hid_offline">Đã ẩn kênh ngoại tuyến: %1$d</string>
     <string name="hidden_name">Đã ẩn «%1$s»</string>

@@ -447,6 +447,7 @@ internal fun AvpRootApp(viewModel: MainViewModel) {
                     label = "pipY"
                 )
 
+                val playerFavorites by viewModel.favoriteUris.collectAsStateWithLifecycle()
                 PlayerScreen(
                     session = activeSession,
                     settings = settings,
@@ -490,6 +491,10 @@ internal fun AvpRootApp(viewModel: MainViewModel) {
                     channelNumbers = viewModel.channelDirectory.numbers.collectAsStateWithLifecycle().value,
                     onTuneChannel = viewModel::playInPlaylist,
                     onReportDeadIptvChannel = viewModel::reportDeadIptvChannel,
+                    isFavoriteChannel = activeSession.currentItem.fullUri in playerFavorites,
+                    isPinnedChannel = activeSession.currentItem.fullUri in settings.pinnedIptvChannels,
+                    onToggleFavoriteChannel = viewModel::toggleFavoritePlayingChannel,
+                    onTogglePinChannel = viewModel::togglePinPlayingChannel,
                     isLocked = isLocked,
                     onExit = viewModel::closePlayer,
                     modifier = if (isPipMode) {

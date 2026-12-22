@@ -340,7 +340,6 @@
     <string name="action_dismiss">Ignorer</string>
     <string name="err_load_iptv">Impossible de charger les chaînes IPTV</string>
     <string name="stream_check_cancelled">Vérification des flux annulée</string>
-    <string name="no_visible_channels">Aucune chaîne visible à vérifier</string>
     <string name="checked_streams">%1$d flux vérifiés : %2$d actifs, %3$d hors ligne</string>
     <string name="hid_offline">Chaînes hors ligne masquées : %1$d</string>
     <string name="hidden_name">« %1$s » masquée</string>

@@ -340,7 +340,6 @@
     <string name="action_dismiss">关闭</string>
     <string name="err_load_iptv">无法加载 IPTV 频道</string>
     <string name="stream_check_cancelled">已取消直播源检查</string>
-    <string name="no_visible_channels">没有可检查的频道</string>
     <string name="checked_streams">已检查 %1$d 个直播源：%2$d 个在线，%3$d 个离线</string>
     <string name="hid_offline">已隐藏离线频道：%1$d</string>
     <string name="hidden_name">已隐藏「%1$s」</string>

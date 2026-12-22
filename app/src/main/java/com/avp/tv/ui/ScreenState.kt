@@ -36,6 +36,8 @@ data class IptvUiState(
     val errorMessage: String? = null,
     val searchQuery: String = "",
     val savedChannelIndexByCountry: Map<String, Int> = emptyMap(),
+    /** The channel itself: pinning one, or finding one offline, changes positions in the list. */
+    val savedChannelUrlByCountry: Map<String, String> = emptyMap(),
     val selectedCategoryByCountry: Map<String, String?> = emptyMap(),
     val savedCountryGridIndex: Int = 0,
     val deadChannelUrls: Set<String> = emptySet(),
@@ -53,6 +55,9 @@ data class IptvUiState(
 
     val activeSavedChannelIndex: Int
         get() = selectedCountry?.let { savedChannelIndexByCountry[it] } ?: 0
+
+    val activeSavedChannelUrl: String?
+        get() = selectedCountry?.let { savedChannelUrlByCountry[it] }
 
     val activeSelectedCategory: String?
         get() = selectedCountry?.let { selectedCategoryByCountry[it] }

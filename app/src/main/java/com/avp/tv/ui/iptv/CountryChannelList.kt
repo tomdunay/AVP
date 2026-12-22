@@ -76,6 +76,7 @@ internal fun CountryChannelList(
     selectedCategory: String?,
     onSelectCategory: (String?) -> Unit,
     savedChannelIndex: Int,
+    savedChannelUrl: String?,
     favoriteUris: Set<String>,
     pinnedChannels: Set<String>,
     hiddenChannels: Set<String>,
@@ -123,10 +124,13 @@ internal fun CountryChannelList(
         )
     }
 
-    val restoreIdx = savedChannelIndex.coerceIn(0, (visibleChannels.size - 1).coerceAtLeast(0))
+    val restoreIdx = remember(visibleChannels, savedChannelIndex, savedChannelUrl) {
+        visibleChannels.indexOfFirst { it.streamUrl == savedChannelUrl }.takeIf { it >= 0 }
+            ?: savedChannelIndex.coerceIn(0, (visibleChannels.size - 1).coerceAtLeast(0))
+    }
 
     // Restore exact channel scroll & D-pad focus when returning from a live stream!
-    LaunchedEffect(group.country, savedChannelIndex, isGridView, visibleChannels.isNotEmpty()) {
+    LaunchedEffect(group.country, savedChannelIndex, savedChannelUrl, isGridView, visibleChannels.isNotEmpty()) {
         if (visibleChannels.isNotEmpty()) {
             scrollTo(restoreIdx)
             snapshotFlow {

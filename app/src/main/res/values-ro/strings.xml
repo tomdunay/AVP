@@ -340,7 +340,6 @@
     <string name="action_dismiss">Închide</string>
     <string name="err_load_iptv">Canalele IPTV nu au putut fi încărcate</string>
     <string name="stream_check_cancelled">Verificarea fluxurilor a fost anulată</string>
-    <string name="no_visible_channels">Nu există canale vizibile de verificat</string>
     <string name="checked_streams">%1$d fluxuri verificate: %2$d active, %3$d offline</string>
     <string name="hid_offline">Canale offline ascunse: %1$d</string>
     <string name="hidden_name">„%1$s” ascuns</string>

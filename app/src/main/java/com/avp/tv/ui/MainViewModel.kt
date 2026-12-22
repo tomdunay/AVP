@@ -340,7 +340,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
     }
 
     fun cancelStreamCheck() = health.cancelStreamCheck()
-    fun checkActiveCountryStreams() = health.checkActiveCountryStreams(latestSettings.hiddenIptvChannels)
+    fun checkActiveCountryStreams() = health.checkActiveCountryStreams()
 
     fun hideOfflineChannelsInActiveCountry() {
         val group = _iptvState.value.activeCountryGroup ?: return
@@ -402,9 +402,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
         }
     }
 
-    fun rememberIptvChannelIndex(country: String, index: Int) {
+    fun rememberIptvChannelIndex(country: String, index: Int, streamUrl: String) {
         _iptvState.update {
-            it.copy(savedChannelIndexByCountry = it.savedChannelIndexByCountry + (country to index))
+            it.copy(
+                savedChannelIndexByCountry = it.savedChannelIndexByCountry + (country to index),
+                savedChannelUrlByCountry = it.savedChannelUrlByCountry + (country to streamUrl)
+            )
         }
     }
 
@@ -413,7 +416,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
         _iptvState.update {
             it.copy(
                 selectedCategoryByCountry = it.selectedCategoryByCountry + (country to category),
-                savedChannelIndexByCountry = it.savedChannelIndexByCountry + (country to 0)
+                savedChannelIndexByCountry = it.savedChannelIndexByCountry + (country to 0),
+                savedChannelUrlByCountry = it.savedChannelUrlByCountry - country
             )
         }
     }
@@ -428,7 +432,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
         stopLanDiscovery()
         cancelStreamCheck()
         if (_iptvState.value.searchQuery.isBlank() && _iptvState.value.selectedCountry == channel.country) {
-            rememberIptvChannelIndex(channel.country, clickedIndex)
+            rememberIptvChannelIndex(channel.country, clickedIndex, channel.streamUrl)
         }
         val playlist = siblingChannels.ifEmpty { listOf(channel) }.map { ch ->
             NetworkFileItem.video(ch.streamUrl, ch.name, ch.country, NetworkProtocol.HTTP)
@@ -454,7 +458,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
         val prevIdx = session.playlist.indexOfFirst { it.fullUri == prev.fullUri }
         val targetIdx = if (prevIdx >= 0) prevIdx else session.currentIndex
         if (session.isIptv && session.parentPath.isNotBlank() && prevIdx >= 0) {
-            rememberIptvChannelIndex(session.parentPath, prevIdx)
+            rememberIptvChannelIndex(session.parentPath, prevIdx, prev.fullUri)
         }
         _playbackSession.value = session.copy(
             currentItem = prev,
@@ -500,6 +504,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
         addedToast = str(R.string.pinned_to_favorites_name, channel.name),
         removedToast = { str(R.string.removed_from_favorites, channel.name) }
     )
+
+    private fun playingChannel(): IptvChannel? = _playbackSession.value?.takeIf { it.isIptv }?.currentItem?.let {
+        IptvChannel(id = it.fullUri, name = it.name, streamUrl = it.fullUri, country = it.path)
+    }
+
+    fun toggleFavoritePlayingChannel() { playingChannel()?.let(::toggleFavoriteIptvChannel) }
+
+    fun togglePinPlayingChannel() { playingChannel()?.let(::togglePinIptvChannelToTop) }
 
     fun addCustomIptvUrl(url: String) {
         val clean = url.trim()
@@ -1075,7 +1087,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
         if (session.server == null && _selectedSection.value == NavSection.IPTV &&
             session.parentPath.isNotBlank() && _iptvState.value.selectedCountry == session.parentPath
         ) {
-            rememberIptvChannelIndex(session.parentPath, targetIdx)
+            rememberIptvChannelIndex(session.parentPath, targetIdx, targetItem.fullUri)
         }
         val subtitles = session.server?.let {
             networkRepo.findSidecarSubtitles(it, session.parentPath, targetItem.name, session.parentDirectUri)

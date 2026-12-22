@@ -48,18 +48,16 @@ internal class ChannelHealth(
         }
     }
 
-    fun checkActiveCountryStreams(hidden: Set<String>) {
+    /** Checks every channel in the country, hidden ones included. */
+    fun checkActiveCountryStreams() {
         if (_iptvState.value.isCheckingStreams) {
             cancelStreamCheck()
             showToast(str(R.string.stream_check_cancelled))
             return
         }
         val group = _iptvState.value.activeCountryGroup ?: return
-        val targets = group.channels.filter { it.streamUrl !in hidden }
-        if (targets.isEmpty()) {
-            showToast(str(R.string.no_visible_channels))
-            return
-        }
+        val targets = group.channels
+        if (targets.isEmpty()) return
 
         streamCheckJob?.cancel()
         streamCheckJob = viewModelScope.launch {

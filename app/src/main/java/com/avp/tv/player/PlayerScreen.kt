@@ -47,9 +47,12 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
@@ -123,6 +126,10 @@ fun PlayerScreen(
     channelNumbers: Map<String, Int> = emptyMap(),
     onTuneChannel: (index: Int) -> Boolean = { false },
     onReportDeadIptvChannel: (String) -> Unit = {},
+    isFavoriteChannel: Boolean = false,
+    isPinnedChannel: Boolean = false,
+    onToggleFavoriteChannel: () -> Unit = {},
+    onTogglePinChannel: () -> Unit = {},
     isLocked: Boolean = false,
     onExit: () -> Unit,
     modifier: Modifier = Modifier,
@@ -1524,6 +1531,26 @@ fun PlayerScreen(
                                         onClick = {
                                             pingControls(true)
                                             onJumpToLastChannel()
+                                        }
+                                    )
+                                }
+                                if (session.isIptv) {
+                                    HudPillButton(
+                                        icon = if (isFavoriteChannel) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                        label = str(R.string.cd_favorite),
+                                        highlighted = isFavoriteChannel,
+                                        onClick = {
+                                            pingControls(true)
+                                            onToggleFavoriteChannel()
+                                        }
+                                    )
+                                    HudPillButton(
+                                        icon = Icons.Rounded.PushPin,
+                                        label = str(if (isPinnedChannel) R.string.pinned else R.string.action_pin),
+                                        highlighted = isPinnedChannel,
+                                        onClick = {
+                                            pingControls(true)
+                                            onTogglePinChannel()
                                         }
                                     )
                                 }

@@ -23,6 +23,8 @@ import java.util.concurrent.atomic.AtomicReference
 class ChannelSurfPlayerTest {
     @get:Rule val compose = createComposeRule()
     private val index = mutableStateOf(0)
+    private val favorite = mutableStateOf(false)
+    private val pinned = mutableStateOf(false)
     private val player = AtomicReference<VlcPlayerController>()
 
     private fun play(live: Boolean) {
@@ -37,6 +39,9 @@ class ChannelSurfPlayerTest {
                 PlayerScreen(session = PlaybackSession(clips[index.value], clips, index.value, emptyList(), 0, null, "", isIptv = live),
                     settings = AppSettings(), onSaveProgress = { _, _ -> },
                     onPlayNext = { false }, onPlayPrevious = { false }, onExit = {},
+                    isFavoriteChannel = favorite.value, isPinnedChannel = pinned.value,
+                    onToggleFavoriteChannel = { favorite.value = !favorite.value },
+                    onTogglePinChannel = { pinned.value = !pinned.value },
                     onTuneChannel = { index.value = it; true }, onController = { player.set(it) })
             }
         }
@@ -66,8 +71,21 @@ class ChannelSurfPlayerTest {
         compose.waitUntil(8000) { player.get().uiState.value.isPlaying }
     }
 
+    @Test fun favoriteAndPinAreInTheChannelControls() {
+        play(live = true)
+        press(Key.DirectionCenter)
+        compose.onNodeWithText("Favorite").performClick()
+        compose.waitUntil(3000) { favorite.value }
+        compose.onNodeWithText("Pin").performClick()
+        compose.waitUntil(3000) { pinned.value }
+        compose.onNodeWithText("Pinned").performClick()
+        compose.waitUntil(3000) { !pinned.value }
+        assertEquals(0, index.value)
+    }
+
     @Test fun arrowsStillSeekInVideos() {
         play(live = false)
+        compose.onNodeWithText("Favorite").assertDoesNotExist()
         press(Key.Back)
         val before = player.get().currentPositionMs()
         press(Key.DirectionRight)

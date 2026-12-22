@@ -414,7 +414,6 @@
     <!-- MainViewModel.kt -->
     <string name="err_load_iptv">Unable to load IPTV channels</string>
     <string name="stream_check_cancelled">Stream check cancelled</string>
-    <string name="no_visible_channels">No visible channels to check</string>
     <string name="checked_streams">Checked %1$d streams: %2$d alive, %3$d offline</string>
     <string name="hid_offline">Hidden offline channels: %1$d</string>
     <string name="hidden_name">Hidden \'%1$s\'</string>

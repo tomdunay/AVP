@@ -551,6 +551,7 @@ fun IptvScreen(
                         selectedCategory = state.activeSelectedCategory,
                         onSelectCategory = onSelectCategory,
                         savedChannelIndex = state.activeSavedChannelIndex,
+                        savedChannelUrl = state.activeSavedChannelUrl,
                         favoriteUris = favoriteUris,
                         pinnedChannels = pinnedChannels,
                         hiddenChannels = hiddenChannels,

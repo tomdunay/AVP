@@ -340,7 +340,6 @@
     <string name="action_dismiss">Elvetés</string>
     <string name="err_load_iptv">Nem sikerült betölteni az IPTV-csatornákat</string>
     <string name="stream_check_cancelled">Az adások ellenőrzése megszakítva</string>
-    <string name="no_visible_channels">Nincs ellenőrizhető látható csatorna</string>
     <string name="checked_streams">%1$d adás ellenőrizve: %2$d működik, %3$d offline</string>
     <string name="hid_offline">Elrejtett offline csatornák: %1$d</string>
     <string name="hidden_name">„%1$s” elrejtve</string>

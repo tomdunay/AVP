@@ -340,7 +340,6 @@
     <string name="action_dismiss">Закрыть</string>
     <string name="err_load_iptv">Не удалось загрузить IPTV-каналы</string>
     <string name="stream_check_cancelled">Проверка каналов отменена</string>
-    <string name="no_visible_channels">Нет видимых каналов для проверки</string>
     <string name="checked_streams">Проверено каналов: %1$d, работают: %2$d, недоступны: %3$d</string>
     <string name="hid_offline">Скрыто недоступных каналов: %1$d</string>
     <string name="hidden_name">«%1$s» скрыт</string>
