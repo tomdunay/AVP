@@ -5,6 +5,7 @@ import android.os.Build
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
+import androidx.core.content.edit
 import org.videolan.libvlc.LibVLC
 
 /**
@@ -37,6 +38,6 @@ internal object PlayerWarmUp {
         val vlc = LibVLC(app, arrayListOf<String>())
         val built = try { vlc.buildFontCache() } finally { vlc.release() }
         Log.i("AVP_WARMUP", "font list built=$built ms=${SystemClock.elapsedRealtime() - started}")
-        if (built) prefs.edit().putString("fonts", wanted).apply()
+        if (built) prefs.edit { putString("fonts", wanted) }
     }
 }

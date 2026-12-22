@@ -2,10 +2,10 @@ package com.avp.tv
 
 import com.avp.tv.data.iptv.IptvRepository
 import com.avp.tv.data.prefs.PasswordHasher
-import java.security.NoSuchAlgorithmException
-import javax.crypto.SecretKeyFactory
 import org.junit.Assert.*
 import org.junit.Test
+import java.security.NoSuchAlgorithmException
+import javax.crypto.SecretKeyFactory
 
 class PasswordHasherTest {
     private fun check(stored: String) {

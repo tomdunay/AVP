@@ -1,8 +1,8 @@
 package com.avp.tv.ui
 
-import com.avp.tv.i18n.str
-import com.avp.tv.R
+import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
+import com.avp.tv.R
 import com.avp.tv.data.iptv.IptvCountryGroup
 import com.avp.tv.data.iptv.IptvSource
 import com.avp.tv.data.model.FileFormatUtils
@@ -10,9 +10,10 @@ import com.avp.tv.data.model.NetworkFileItem
 import com.avp.tv.data.model.NetworkServer
 import com.avp.tv.data.model.SortOrder
 import com.avp.tv.data.model.ViewMode
+import com.avp.tv.i18n.str
 import kotlinx.coroutines.flow.map
 
-enum class NavSection(@androidx.annotation.StringRes val labelRes: Int) {
+enum class NavSection(@param:StringRes val labelRes: Int) {
     HOME(R.string.nav_home),
     FAVORITES(R.string.nav_favorites),
     NETWORK(R.string.nav_network),

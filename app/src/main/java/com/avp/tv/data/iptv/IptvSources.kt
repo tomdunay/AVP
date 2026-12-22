@@ -90,4 +90,4 @@ private fun regional(codes: List<String>, file: (String) -> String): List<IptvPl
     codes.map { IptvPlaylist(apsUrl(file(it)), region = countryName(if (it == "uk") "gb" else it)) }
 
 private fun countryName(code: String): String =
-    Locale("", code.uppercase(Locale.ROOT)).getDisplayCountry(Locale.ENGLISH).ifBlank { code.uppercase(Locale.ROOT) }
+    Locale.Builder().setRegion(code).build().getDisplayCountry(Locale.ENGLISH).ifBlank { code.uppercase(Locale.ROOT) }

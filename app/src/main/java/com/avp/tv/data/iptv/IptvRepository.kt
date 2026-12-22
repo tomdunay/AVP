@@ -1,24 +1,31 @@
 package com.avp.tv.data.iptv
 
-import com.avp.tv.i18n.str
-import com.avp.tv.R
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.os.Process
+import android.os.SystemClock
 import android.util.Log
+import android.util.LruCache
 import androidx.compose.runtime.Immutable
+import com.avp.tv.R
 import com.avp.tv.data.model.FileFormatUtils
+import com.avp.tv.i18n.str
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 
 private const val IPTV_TAG = "AVP_IPTV"
 
@@ -120,7 +127,7 @@ class IptvRepository(private val context: Context) {
         private set
 
     private fun stableUrlHash(url: String): String {
-        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(url.toByteArray(Charsets.UTF_8))
+        val digest = MessageDigest.getInstance("SHA-256").digest(url.toByteArray(Charsets.UTF_8))
         val chars = CharArray(16)
         for (i in 0 until 8) {
             val b = digest[i].toInt() and 0xFF
@@ -159,14 +166,14 @@ class IptvRepository(private val context: Context) {
         }
 
         try {
-            val loadStartMs = android.os.SystemClock.elapsedRealtime()
+            val loadStartMs = SystemClock.elapsedRealtime()
             val semaphore = Semaphore(6)
             val jobs = sources(customUrls)
             val files = coroutineScope {
                 jobs.map { (cacheName, url) ->
                     async {
                         semaphore.withPermit {
-                            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                            currentCoroutineContext().ensureActive()
                             fetchOrReadCache(cacheName, url, forceRefresh, ttl = COUNTRY_TTL_MS, allowStale = !refreshStale)
                         }
                     }
@@ -189,7 +196,7 @@ class IptvRepository(private val context: Context) {
             Log.i(IPTV_TAG, "Loaded ${allChannels.size} channels in ${android.os.SystemClock.elapsedRealtime() - loadStartMs} ms (forceRefresh=$forceRefresh)")
             lastUpdatedMs = cacheDir.listFiles()?.maxOfOrNull { it.lastModified() } ?: System.currentTimeMillis()
             Result.success(grouped)
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
             Result.failure(e)
@@ -197,7 +204,7 @@ class IptvRepository(private val context: Context) {
     }
 
     // Bounded LRU keeps at most 3 FAST services in RAM (disk cache makes reloads instant)
-    private val sourceCache = android.util.LruCache<IptvSource, List<IptvCountryGroup>>(3)
+    private val sourceCache = LruCache<IptvSource, List<IptvCountryGroup>>(3)
 
     private val servicesCacheDir: File by lazy {
         // Separate from cacheDir so service lists don't affect the country lists' "is stale" check
@@ -219,7 +226,7 @@ class IptvRepository(private val context: Context) {
             sourceCache[source]?.let { return@withContext Result.success(it) }
         }
         try {
-            val startMs = android.os.SystemClock.elapsedRealtime()
+            val startMs = SystemClock.elapsedRealtime()
             val semaphore = Semaphore(6)
             val files = coroutineScope {
                 source.playlists.mapIndexed { idx, playlist ->
@@ -251,7 +258,7 @@ class IptvRepository(private val context: Context) {
             sourceCache.put(source, groups)
             Log.i(IPTV_TAG, "Loaded ${source.label}: ${groups.sumOf { it.channels.size }} channels in ${groups.size} groups in ${android.os.SystemClock.elapsedRealtime() - startMs} ms")
             Result.success(groups)
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
             Result.failure(e)
@@ -265,10 +272,11 @@ class IptvRepository(private val context: Context) {
     }
 
     /** Called from Application.onTrimMemory to free cached playlists on low-RAM TV sticks. */
+    @Suppress("DEPRECATION") // still sent by the Android versions AVP supports
     fun trimMemory(level: Int) {
-        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
             clearMemoryCache()
-        } else if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+        } else if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
             sourceCache.evictAll()
         }
     }
@@ -375,7 +383,7 @@ class IptvRepository(private val context: Context) {
                         temp.outputStream().buffered().use { output ->
                             val buffer = ByteArray(32768)
                             while (true) {
-                                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                                currentCoroutineContext().ensureActive()
                                 val size = input.read(buffer)
                                 if (size < 0) break
                                 output.write(buffer, 0, size)
@@ -393,7 +401,7 @@ class IptvRepository(private val context: Context) {
             } finally {
                 connection.disconnect()
             }
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w(IPTV_TAG, "Playlist $cacheName unavailable: " + e.javaClass.simpleName)
@@ -402,12 +410,12 @@ class IptvRepository(private val context: Context) {
     }
 
     private suspend fun readPlaylist(file: File, fallback: String, asCategory: Boolean): List<IptvChannel> {
-        val context = kotlinx.coroutines.currentCoroutineContext()
+        val context = currentCoroutineContext()
         return try {
             file.useLines { lines ->
                 parseLines(lines.onEach { context.ensureActive() }, fallback, asCategory)
             }
-        } catch (_: java.io.IOException) {
+        } catch (_: IOException) {
             emptyList()
         }
     }

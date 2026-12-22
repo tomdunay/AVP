@@ -1,7 +1,5 @@
 package com.avp.tv.ui.network
 
-import com.avp.tv.i18n.str
-import com.avp.tv.R
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -49,17 +47,19 @@ import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
-import com.avp.tv.ui.theme.Surface
 import androidx.tv.material3.Text
+import com.avp.tv.R
 import com.avp.tv.data.model.DiscoveredDevice
 import com.avp.tv.data.model.NetworkProtocol
 import com.avp.tv.data.model.NetworkServer
-import com.avp.tv.ui.components.AvpDialogContainer
+import com.avp.tv.i18n.str
 import com.avp.tv.ui.components.AvpConfirmDialog
+import com.avp.tv.ui.components.AvpDialogContainer
 import com.avp.tv.ui.components.AvpRowIconButton
-import com.avp.tv.ui.components.AvpTextPill
 import com.avp.tv.ui.components.AvpTextField
+import com.avp.tv.ui.components.AvpTextPill
 import com.avp.tv.ui.theme.AvpColors
+import com.avp.tv.ui.theme.Surface
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalTvMaterial3Api::class)
@@ -453,117 +453,117 @@ private fun AddEditServerDialog(
         modifier = Modifier.verticalScroll(rememberScrollState()),
         onDismiss = onDismiss
     ) {
-            Text(
-                text = if (initial != null && initial.id != 0L) str(R.string.edit_network_server) else str(R.string.add_network_server),
-                style = MaterialTheme.typography.headlineMedium,
-                color = AvpColors.TextPrimary
-            )
+        Text(
+            text = if (initial != null && initial.id != 0L) str(R.string.edit_network_server) else str(R.string.add_network_server),
+            style = MaterialTheme.typography.headlineMedium,
+            color = AvpColors.TextPrimary
+        )
 
-            // Protocol selector row
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(NetworkProtocol.SMB, NetworkProtocol.FTP, NetworkProtocol.SFTP, NetworkProtocol.WEBDAV).forEach { p ->
-                    val selected = p == protocol
-                    Surface(
-                        onClick = {
-                            protocol = p
-                            port = p.defaultPort.toString()
-                            testStatus = null
-                            hostError = false
-                        },
-                        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
-                        colors = ClickableSurfaceDefaults.colors(
-                            containerColor = if (selected) AvpColors.Primary else AvpColors.Surface,
-                            focusedContainerColor = AvpColors.PrimaryGlow,
-                            contentColor = if (selected) Color(0xFF061124) else AvpColors.TextPrimary,
-                            focusedContentColor = Color.White
-                        )
-                    ) {
-                        Text(
-                            text = p.name,
-                            style = MaterialTheme.typography.labelLarge,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                        )
-                    }
+        // Protocol selector row
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(NetworkProtocol.SMB, NetworkProtocol.FTP, NetworkProtocol.SFTP, NetworkProtocol.WEBDAV).forEach { p ->
+                val selected = p == protocol
+                Surface(
+                    onClick = {
+                        protocol = p
+                        port = p.defaultPort.toString()
+                        testStatus = null
+                        hostError = false
+                    },
+                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
+                    colors = ClickableSurfaceDefaults.colors(
+                        containerColor = if (selected) AvpColors.Primary else AvpColors.Surface,
+                        focusedContainerColor = AvpColors.PrimaryGlow,
+                        contentColor = if (selected) AvpColors.OnAccent else AvpColors.TextPrimary,
+                        focusedContentColor = Color.White
+                    )
+                ) {
+                    Text(
+                        text = p.name,
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                    )
                 }
             }
-
-            AvpTextField(name, { name = it; testStatus = null }, str(R.string.field_display_name))
-
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                AvpTextField(host, { host = it; testStatus = null; hostError = false }, str(R.string.field_host), modifier = Modifier.weight(2.2f))
-                AvpTextField(port, { port = it.filter { ch -> ch.isDigit() }.take(5); testStatus = null }, str(R.string.field_port), modifier = Modifier.weight(0.8f))
-            }
-            if (hostError) {
-                Text(
-                    text = str(R.string.host_required),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = AvpColors.Danger
-                )
-            }
-
-            if (protocol == NetworkProtocol.SMB) {
-                AvpTextField(shareName, { shareName = it; testStatus = null }, str(R.string.field_share_name))
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                AvpTextField(username, { username = it; testStatus = null }, str(R.string.field_username), modifier = Modifier.weight(1f))
-                AvpTextField(password, { password = it; testStatus = null }, str(R.string.password), password = true, modifier = Modifier.weight(1f))
-            }
-
-            if (testStatus != null) {
-                Text(
-                    text = testStatus!!,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (testOk) AvpColors.Secondary else AvpColors.Danger
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                AvpTextPill(
-                    icon = Icons.Rounded.Radar,
-                    label = if (isTesting) str(R.string.testing) else str(R.string.action_test),
-                    onClick = {
-                        if (isTesting) return@AvpTextPill
-                        if (host.isBlank()) {
-                            hostError = true
-                            return@AvpTextPill
-                        }
-                        hostError = false
-                        isTesting = true
-                        testStatus = null
-                        scope.launch {
-                            val result = onTest(buildCandidate())
-                            testOk = result.isSuccess
-                            testStatus = result.fold(
-                                onSuccess = { str(R.string.test_connected, it) },
-                                onFailure = { str(R.string.error_prefixed, it.message ?: str(R.string.connection_failed)) }
-                            )
-                            isTesting = false
-                        }
-                    }
-                )
-                Spacer(Modifier.width(10.dp))
-                AvpTextPill(icon = Icons.Rounded.Close, label = str(R.string.action_cancel), onClick = onDismiss)
-                Spacer(Modifier.width(10.dp))
-                AvpTextPill(
-                    icon = Icons.Rounded.Add,
-                    label = str(R.string.action_save),
-                    primary = true,
-                    onClick = {
-                        if (host.isBlank()) {
-                            hostError = true
-                        } else {
-                            hostError = false
-                            onSave(buildCandidate())
-                        }
-                    }
-                )
-            }
         }
+
+        AvpTextField(name, { name = it; testStatus = null }, str(R.string.field_display_name))
+
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            AvpTextField(host, { host = it; testStatus = null; hostError = false }, str(R.string.field_host), modifier = Modifier.weight(2.2f))
+            AvpTextField(port, { port = it.filter { ch -> ch.isDigit() }.take(5); testStatus = null }, str(R.string.field_port), modifier = Modifier.weight(0.8f))
+        }
+        if (hostError) {
+            Text(
+                text = str(R.string.host_required),
+                style = MaterialTheme.typography.bodyMedium,
+                color = AvpColors.Danger
+            )
+        }
+
+        if (protocol == NetworkProtocol.SMB) {
+            AvpTextField(shareName, { shareName = it; testStatus = null }, str(R.string.field_share_name))
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            AvpTextField(username, { username = it; testStatus = null }, str(R.string.field_username), modifier = Modifier.weight(1f))
+            AvpTextField(password, { password = it; testStatus = null }, str(R.string.password), password = true, modifier = Modifier.weight(1f))
+        }
+
+        if (testStatus != null) {
+            Text(
+                text = testStatus!!,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (testOk) AvpColors.Secondary else AvpColors.Danger
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AvpTextPill(
+                icon = Icons.Rounded.Radar,
+                label = if (isTesting) str(R.string.testing) else str(R.string.action_test),
+                onClick = {
+                    if (isTesting) return@AvpTextPill
+                    if (host.isBlank()) {
+                        hostError = true
+                        return@AvpTextPill
+                    }
+                    hostError = false
+                    isTesting = true
+                    testStatus = null
+                    scope.launch {
+                        val result = onTest(buildCandidate())
+                        testOk = result.isSuccess
+                        testStatus = result.fold(
+                            onSuccess = { str(R.string.test_connected, it) },
+                            onFailure = { str(R.string.error_prefixed, it.message ?: str(R.string.connection_failed)) }
+                        )
+                        isTesting = false
+                    }
+                }
+            )
+            Spacer(Modifier.width(10.dp))
+            AvpTextPill(icon = Icons.Rounded.Close, label = str(R.string.action_cancel), onClick = onDismiss)
+            Spacer(Modifier.width(10.dp))
+            AvpTextPill(
+                icon = Icons.Rounded.Add,
+                label = str(R.string.action_save),
+                primary = true,
+                onClick = {
+                    if (host.isBlank()) {
+                        hostError = true
+                    } else {
+                        hostError = false
+                        onSave(buildCandidate())
+                    }
+                }
+            )
+        }
+    }
 }
 
 @OptIn(ExperimentalTvMaterial3Api::class)

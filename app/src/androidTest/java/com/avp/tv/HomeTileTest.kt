@@ -1,5 +1,6 @@
 package com.avp.tv
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -13,18 +14,19 @@ import com.avp.tv.ui.browser.VideoFrames
 import com.avp.tv.ui.home.RecentTile
 import com.avp.tv.ui.home.featuredEntry
 import com.avp.tv.ui.theme.AvpTheme
-import java.io.File
 import org.junit.Assert.*
+import org.junit.Assume
 import org.junit.Rule
 import org.junit.Test
+import java.io.File
 
 class HomeTileTest {
     @get:Rule val compose = createComposeRule()
 
     @Test fun showsProgressOnlyForStartedVideos() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        org.junit.Assume.assumeTrue(context.packageName.endsWith(".lab"))
-        val picture = android.graphics.Bitmap.createBitmap(480, 270, android.graphics.Bitmap.Config.ARGB_8888)
+        Assume.assumeTrue(context.packageName.endsWith(".lab"))
+        val picture = Bitmap.createBitmap(480, 270, Bitmap.Config.ARGB_8888)
         assertFalse(VideoFrames.isUseful(picture))
         picture.eraseColor(android.graphics.Color.rgb(230, 190, 120))
         assertTrue(VideoFrames.isUseful(picture))
@@ -45,7 +47,7 @@ class HomeTileTest {
             .assertCountEquals(2)
         compose.onNodeWithText("25:00 / 50:00", substring = true, useUnmergedTree = true).assertIsDisplayed()
         File(context.cacheDir, "tiles.png").outputStream().use {
-            compose.onRoot().captureToImage().asAndroidBitmap().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+            compose.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it)
         }
         VideoFrames.delete(context, "half")
         assertNull(VideoFrames.load(context, "half"))

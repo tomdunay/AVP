@@ -84,7 +84,6 @@
     <string name="fast_scroll_overlay_sub">Показывать плавающую букву А–Я при быстрой прокрутке</string>
     <string name="show_hidden_files">Показывать скрытые файлы</string>
     <string name="show_hidden_files_sub">Показывать файлы, начинающиеся с точки (напр. .DS_Store, .hidden)</string>
-    <string name="auto">Авто</string>
     <string name="section_share">ПОДЕЛИТЬСЯ AVP</string>
     <string name="share_avp">Поделиться AVP</string>
     <string name="share_avp_sub">Установите AVP на другой телефон или планшет по QR-коду или отправьте на Android TV / Fire TV</string>
@@ -212,7 +211,6 @@
     <string name="network_locations_sub">Подключение к папкам SMB / NAS, серверам FTP, SFTP, WebDAV или UPnP</string>
     <string name="add_server">Добавить сервер</string>
     <string name="direct_url">Прямой URL</string>
-    <string name="scanning">Поиск…</string>
     <string name="scan_lan">Сканировать сеть</string>
     <string name="saved_servers">СОХРАНЁННЫЕ СЕРВЕРЫ</string>
     <string name="no_saved_servers">Сохранённых серверов пока нет. Нажмите «Добавить сервер» или выберите найденное устройство ниже.</string>
@@ -260,14 +258,11 @@
     <string name="unhide_all">Показать все</string>
     <string name="pin_country">Закрепить страну</string>
     <string name="list_view">Список</string>
-    <string name="cd_search">Поиск</string>
     <string name="add_m3u">Добавить M3U</string>
-    <string name="filter_channels_in">Фильтр каналов: %1$s…</string>
     <string name="search_countries_channels">Поиск по всем каналам IPTV…</string>
     <string name="sources_unavailable">Недоступные источники IPTV: %1$d</string>
     <string name="loading_iptv_directory">Загрузка мирового каталога бесплатного IPTV…</string>
     <string name="could_not_load_iptv">Не удалось загрузить каталог IPTV</string>
-    <string name="no_channels_countries_match">Нет каналов или стран по запросу «%1$s»</string>
     <string name="matching_channels_all">Найдено каналов: %1$s</string>
     <string name="badge_offline">НЕ В ЭФИРЕ</string>
     <string name="badge_live">ЭФИР</string>
@@ -393,7 +388,6 @@
     <string name="badge_folder">ПАПКА</string>
     <string name="auto_lower_bitrate">Автоснижение качества при буферизации</string>
     <string name="auto_lower_bitrate_sub">Автоматически снижать битрейт потока при постоянной буферизации</string>
-    <string name="bitrate_lowered_to">Качество снижено до %1$s</string>
     <string name="nav_home">\u0413\u043b\u0430\u0432\u043d\u0430\u044f</string>
     <string name="playback_info">О воспроизведении</string>
     <string name="sleep_timer">Таймер сна</string>

@@ -1,10 +1,10 @@
 package com.avp.tv.data.db
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
-import androidx.room.Delete
 import androidx.room.Entity
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
@@ -15,7 +15,6 @@ import androidx.room.RoomDatabase
 import androidx.room.Update
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
-import androidx.compose.runtime.Immutable
 import com.avp.tv.data.model.NetworkProtocol
 import com.avp.tv.data.model.NetworkServer
 import kotlinx.coroutines.flow.Flow
@@ -74,10 +73,7 @@ data class FavoriteEntity(
     val addedAtMs: Long = System.currentTimeMillis(),
     /** Last rename/reorder time (0 if never edited). */
     @ColumnInfo(defaultValue = "0") val updatedAtMs: Long = 0L
-) {
-    val modifiedAtMs: Long
-        get() = maxOf(addedAtMs, updatedAtMs)
-}
+)
 
 @Immutable
 @Entity(tableName = "watch_history")
@@ -100,17 +96,11 @@ interface ServerDao {
     @Query("SELECT * FROM servers ORDER BY name COLLATE NOCASE ASC")
     fun observeAll(): Flow<List<ServerEntity>>
 
-    @Query("SELECT * FROM servers ORDER BY name COLLATE NOCASE ASC")
-    suspend fun getAll(): List<ServerEntity>
-
     @Query("SELECT * FROM servers WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): ServerEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(server: ServerEntity): Long
-
-    @Delete
-    suspend fun delete(server: ServerEntity)
 
     @Query("DELETE FROM servers WHERE id = :id")
     suspend fun deleteById(id: Long)

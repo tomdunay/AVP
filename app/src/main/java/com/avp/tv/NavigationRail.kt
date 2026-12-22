@@ -1,10 +1,8 @@
 package com.avp.tv
 
-import com.avp.tv.i18n.str
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,18 +14,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import com.avp.tv.data.iptv.IptvSource
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lan
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.OpenInFull
@@ -35,9 +33,11 @@ import androidx.compose.material.icons.rounded.PlayCircleFilled
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,20 +46,23 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.clickable
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
+import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
-import com.avp.tv.ui.theme.Surface
 import androidx.tv.material3.Text
+import com.avp.tv.data.iptv.IptvSource
+import com.avp.tv.i18n.str
 import com.avp.tv.ui.NavSection
 import com.avp.tv.ui.theme.AvpColors
+import com.avp.tv.ui.theme.LocalHighContrast
+import com.avp.tv.ui.theme.Surface
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -76,7 +79,7 @@ internal fun AvpNavRail(
     onSelect: (NavSection) -> Unit
 ) {
     // IPTV is a drop-down: Countries plus one entry per FAST service
-    var iptvExpanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(selected == NavSection.IPTV) }
+    var iptvExpanded by rememberSaveable { mutableStateOf(selected == NavSection.IPTV) }
 
     Column(
         modifier = Modifier
@@ -139,7 +142,7 @@ internal fun AvpNavRail(
             icon = Icons.Rounded.LiveTv,
             label = NavSection.IPTV.label,
             selected = selected == NavSection.IPTV,
-            accent = Color(0xFF9B7BFF),
+            accent = AvpColors.PipAccent,
             modifier = focusMod(NavSection.IPTV),
             trailingIcon = if (iptvExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
             onClick = {
@@ -162,7 +165,7 @@ internal fun AvpNavRail(
                     NavRailSubItem(
                         label = if (source == IptvSource.COUNTRIES) str(R.string.iptv_source_countries) else source.label,
                         selected = selected == NavSection.IPTV && iptvSource == source,
-                        accent = Color(0xFF9B7BFF),
+                        accent = AvpColors.PipAccent,
                         onClick = { onSelectIptvSource(source) }
                     )
                 }
@@ -192,7 +195,7 @@ internal fun AvpNavRail(
                     fontWeight = FontWeight.SemiBold,
                     color = Color.White,
                     maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis
                 )
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -274,7 +277,7 @@ private fun RailAction(selected: Boolean, modifier: Modifier, onClick: () -> Uni
     // Change only the two affected rows on focus transfer. No scaling or full-rail alpha layer.
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(12.dp)
-    val highContrast = com.avp.tv.ui.theme.LocalHighContrast.current
+    val highContrast = LocalHighContrast.current
     val fill = when {
         focused -> AvpColors.SurfaceFocused
         selected -> AvpColors.SurfaceElevated
@@ -286,8 +289,8 @@ private fun RailAction(selected: Boolean, modifier: Modifier, onClick: () -> Uni
         .then(if (focused) outline else Modifier)
         .onFocusChanged { focused = it.isFocused }
         .clickable(interactionSource = null, indication = null, onClick = onClick)) {
-        androidx.compose.runtime.CompositionLocalProvider(
-            androidx.tv.material3.LocalContentColor provides if (selected || focused) Color.White else AvpColors.TextSecondary
+        CompositionLocalProvider(
+            LocalContentColor provides if (selected || focused) Color.White else AvpColors.TextSecondary
         ) { body() }
     }
 }
@@ -365,7 +368,7 @@ internal fun NavRailSubItem(
                 fontSize = 13.sp,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                 maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

@@ -1,6 +1,7 @@
 package com.avp.tv.ui.theme
 
 import android.content.pm.PackageManager
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.BoxScope
@@ -82,7 +83,7 @@ fun Surface(
         colors = colors,
         scale = scale,
         border = if (contrast) ClickableSurfaceDefaults.border(
-            focusedBorder = Border(androidx.compose.foundation.BorderStroke(3.dp, androidx.compose.ui.graphics.Color.White))
+            focusedBorder = Border(BorderStroke(3.dp, androidx.compose.ui.graphics.Color.White))
         ) else border,
         glow = glow,
         interactionSource = interactionSource,

@@ -5,12 +5,14 @@ import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
 import android.util.Log
+import androidx.core.content.edit
 import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.Executors
 
 /**
  * Small on-device crash log, so a crash on a TV can be read later without having had adb attached:
@@ -31,7 +33,7 @@ object CrashLog {
 
     @Volatile private var appContext: Context? = null
     @Volatile private var lastNotedUri: String? = null
-    private val ioExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+    private val ioExecutor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "avp-crashlog-io").apply { isDaemon = true }
     }
 
@@ -59,7 +61,7 @@ object CrashLog {
         runCatching {
             ioExecutor.execute {
                 runCatching {
-                    ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_LAST_STREAM, clean).commit()
+                    ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { putString(KEY_LAST_STREAM, clean) }
                 }
             }
         }
@@ -79,7 +81,7 @@ object CrashLog {
         val exits = am.getHistoricalProcessExitReasons(ctx.packageName, 0, 5)
             .filter { it.timestamp > seenTs }
         if (exits.isEmpty()) return
-        prefs.edit().putLong(KEY_LAST_EXIT_TS, exits.maxOf { it.timestamp }).apply()
+        prefs.edit { putLong(KEY_LAST_EXIT_TS, exits.maxOf { it.timestamp }) }
         // Only the most recent exit can be tied to the remembered stream.
         exits.sortedBy { it.timestamp }.forEachIndexed { i, exit ->
             val kind = when (exit.reason) {

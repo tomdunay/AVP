@@ -1,7 +1,5 @@
 package com.avp.tv.ui.favorites
 
-import com.avp.tv.i18n.str
-import com.avp.tv.R
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -17,15 +15,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.OutlinedTextField
@@ -45,16 +42,18 @@ import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
-import com.avp.tv.ui.theme.Surface
 import androidx.tv.material3.Text
+import com.avp.tv.R
 import com.avp.tv.data.db.FavoriteEntity
+import com.avp.tv.i18n.str
+import com.avp.tv.ui.components.AvpConfirmDialog
 import com.avp.tv.ui.components.AvpDialogButton
 import com.avp.tv.ui.components.AvpDialogContainer
-import com.avp.tv.ui.components.AvpConfirmDialog
 import com.avp.tv.ui.components.AvpEmptyStateCard
 import com.avp.tv.ui.components.AvpRowIconButton
 import com.avp.tv.ui.components.avpOutlinedTextFieldColors
 import com.avp.tv.ui.theme.AvpColors
+import com.avp.tv.ui.theme.Surface
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable

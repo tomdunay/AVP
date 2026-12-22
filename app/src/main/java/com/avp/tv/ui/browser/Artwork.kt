@@ -3,6 +3,7 @@ package com.avp.tv.ui.browser
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.util.AtomicFile
 import android.util.LruCache
 import android.widget.Toast
@@ -26,6 +27,18 @@ import kotlinx.coroutines.sync.withPermit
 import java.io.File
 import java.util.UUID
 
+/** Replaces the file in one step, so a failed save leaves the previous picture in place. */
+private fun AtomicFile.writeJpeg(bitmap: Bitmap, quality: Int) {
+    val stream = startWrite()
+    try {
+        check(bitmap.compress(Bitmap.CompressFormat.JPEG, quality, stream))
+        finishWrite(stream)
+    } catch (error: Throwable) {
+        failWrite(stream)
+        throw error
+    }
+}
+
 /** Pictures taken from videos while they play, for tiles with no chosen cover. */
 internal object VideoFrames {
     private const val MAX_FILES = 60
@@ -46,14 +59,7 @@ internal object VideoFrames {
     fun save(context: Context, source: String, bitmap: Bitmap) {
         val target = file(context, source)
         folder(context).mkdirs()
-        val stream = target.startWrite()
-        try {
-            check(bitmap.compress(Bitmap.CompressFormat.JPEG, 85, stream))
-            target.finishWrite(stream)
-        } catch (error: Throwable) {
-            target.failWrite(stream)
-            throw error
-        }
+        target.writeJpeg(bitmap, 85)
         folder(context).listFiles()?.sortedByDescending { it.lastModified() }?.drop(MAX_FILES)?.forEach { it.delete() }
     }
 
@@ -91,7 +97,7 @@ private object Artwork {
             .getOrNull()?.also { cache.put(source, it) }
     }
 
-    fun save(context: Context, source: String, uri: android.net.Uri) {
+    fun save(context: Context, source: String, uri: Uri) {
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         fun decode() = context.contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it, null, options) }
         decode()
@@ -103,14 +109,7 @@ private object Artwork {
         val bitmap = requireNotNull(decode())
         val file = file(context, source)
         file.baseFile.parentFile?.mkdirs()
-        val stream = file.startWrite()
-        try {
-            check(bitmap.compress(Bitmap.CompressFormat.JPEG, 88, stream))
-            file.finishWrite(stream)
-        } catch (error: Throwable) {
-            file.failWrite(stream)
-            throw error
-        }
+        file.writeJpeg(bitmap, 88)
         cache.put(source, bitmap)
     }
 }

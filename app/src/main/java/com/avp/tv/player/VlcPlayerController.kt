@@ -1,20 +1,23 @@
 package com.avp.tv.player
 
-import com.avp.tv.i18n.str
-import com.avp.tv.R
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.net.Uri
+import android.media.AudioManager
 import android.net.wifi.WifiManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.PixelCopy
 import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
-import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.net.toUri
+import com.avp.tv.CrashLog
+import com.avp.tv.R
 import com.avp.tv.data.model.ColorPreset
 import com.avp.tv.data.model.DeinterlaceMode
 import com.avp.tv.data.model.FileFormatUtils
@@ -22,11 +25,11 @@ import com.avp.tv.data.model.HwDecodingMode
 import com.avp.tv.data.model.NetworkFileItem
 import com.avp.tv.data.model.SharpeningLevel
 import com.avp.tv.data.prefs.AppSettings
+import com.avp.tv.i18n.str
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import org.json.JSONObject
 import org.videolan.libvlc.Dialog
 import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
@@ -35,176 +38,12 @@ import org.videolan.libvlc.RendererDiscoverer
 import org.videolan.libvlc.RendererItem
 import org.videolan.libvlc.interfaces.IMedia
 import org.videolan.libvlc.util.VLCVideoLayout
-import java.io.File
 import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
-
-@Immutable
-data class TrackOption(
-    val id: Int,
-    val name: String
-)
-
-@Immutable
-data class CastDeviceOption(
-    val id: String,
-    val name: String,
-    val type: String
-)
-
-enum class AspectScaleMode(@androidx.annotation.StringRes val labelRes: Int, val vlcScale: MediaPlayer.ScaleType) {
-    AUTO(R.string.scale_auto, MediaPlayer.ScaleType.SURFACE_BEST_FIT),
-    BEST_FIT(R.string.scale_best_fit, MediaPlayer.ScaleType.SURFACE_BEST_FIT),
-    FIT_SCREEN(R.string.scale_fit_screen, MediaPlayer.ScaleType.SURFACE_FIT_SCREEN),
-    FILL(R.string.scale_fill, MediaPlayer.ScaleType.SURFACE_FILL),
-    RATIO_16_9(R.string.scale_ratio_16_9, MediaPlayer.ScaleType.SURFACE_16_9),
-    RATIO_4_3(R.string.scale_ratio_4_3, MediaPlayer.ScaleType.SURFACE_4_3),
-    ORIGINAL(R.string.scale_original, MediaPlayer.ScaleType.SURFACE_ORIGINAL);
-
-    val label: String get() = str(labelRes)
-}
-
-/**
- * Persists detected or manually chosen aspect/scale modes strictly per IPTV channel URL
- * so returning to a channel applies its ideal framing immediately (0ms) without re-running Stage 2.
- */
-object IptvAspectCache {
-    // v2: v1 stored Auto's detected framing as if the user had picked it (so channels reopened in
-    // "Best Fit" instead of Auto). Detected results now live under AUTO_PREFIX keys instead.
-    private const val FILE_NAME = "iptv_aspect_modes_v2.json"
-    private const val AUTO_PREFIX = "auto|"
-    private val lock = Any()
-    private var loaded = false
-    // LRU-capped at 500 channels so channel surfing never grows the JSON file unboundedly;
-    // disk writes are offloaded to a single background thread outside synchronized(lock).
-    private const val MAX_ENTRIES = 500
-    private val cache = object : LinkedHashMap<String, AspectScaleMode>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, AspectScaleMode>?): Boolean =
-            size > MAX_ENTRIES
-    }
-    private val persistExecutor = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "avp-aspect-cache").apply { isDaemon = true }
-    }
-
-    private fun ensureLoaded(context: Context) {
-        if (loaded) return
-        loaded = true
-        val file = File(context.applicationContext.filesDir, FILE_NAME)
-        if (!file.exists()) return
-        runCatching {
-            val root = JSONObject(file.readText())
-            val keys = root.keys()
-            while (keys.hasNext()) {
-                val url = keys.next()
-                val modeName = root.optString(url, "")
-                val mode = AspectScaleMode.entries.firstOrNull { it.name == modeName }
-                if (mode != null && mode != AspectScaleMode.AUTO) {
-                    cache[url] = mode
-                }
-            }
-        }
-    }
-
-    private fun getKey(context: Context, key: String): AspectScaleMode? = synchronized(lock) {
-        ensureLoaded(context)
-        cache[key]
-    }
-
-    private fun putKey(context: Context, key: String, mode: AspectScaleMode) {
-        synchronized(lock) {
-            ensureLoaded(context)
-            if (cache[key] == mode) return
-            cache[key] = mode
-            persistLocked(context)
-        }
-    }
-
-    /** Mode the user picked by hand for this channel, if any. */
-    fun get(context: Context, streamUrl: String): AspectScaleMode? = getKey(context, streamUrl)
-
-    /** Framing Auto detected for this channel last time (the channel still opens in Auto). */
-    fun getDetected(context: Context, streamUrl: String): AspectScaleMode? = getKey(context, AUTO_PREFIX + streamUrl)
-
-    fun putDetected(context: Context, streamUrl: String, mode: AspectScaleMode) {
-        if (mode != AspectScaleMode.AUTO) putKey(context, AUTO_PREFIX + streamUrl, mode)
-    }
-
-    fun put(context: Context, streamUrl: String, mode: AspectScaleMode) {
-        if (mode == AspectScaleMode.AUTO) remove(context, streamUrl) else putKey(context, streamUrl, mode)
-    }
-
-    fun remove(context: Context, streamUrl: String) {
-        synchronized(lock) {
-            ensureLoaded(context)
-            if (cache.remove(streamUrl) != null) {
-                persistLocked(context)
-            }
-        }
-    }
-
-    private fun persistLocked(context: Context) {
-        val snapshot = LinkedHashMap(cache)
-        val appCtx = context.applicationContext
-        runCatching {
-            persistExecutor.execute {
-                runCatching {
-                    val root = JSONObject()
-                    for ((url, mode) in snapshot) {
-                        root.put(url, mode.name)
-                    }
-                    val dir = appCtx.filesDir
-                    val target = File(dir, FILE_NAME)
-                    val tmp = File(dir, "$FILE_NAME.tmp")
-                    tmp.writeText(root.toString())
-                    if (!tmp.renameTo(target)) {
-                        target.writeText(root.toString())
-                        tmp.delete()
-                    }
-                }
-            }
-        }
-    }
-}
-
-enum class AdaptiveQualityTier(val maxHeight: Int, val maxBwKbps: Int, val label: String) {
-    AUTO(0, 0, ""),
-    CAP_720P(720, 2500, "720p"),
-    CAP_480P(480, 1200, "480p"),
-    CAP_360P(360, 600, "360p");
-
-    fun nextLowerForHeight(currentHeight: Int): AdaptiveQualityTier? =
-        entries.firstOrNull { tier ->
-            tier.ordinal > this.ordinal && (currentHeight <= 0 || tier.maxHeight < currentHeight)
-        }
-}
-
-@Immutable
-data class PlayerUiState(
-    val activeMediaUri: String? = null,
-    val isPlaying: Boolean = false,
-    val isBuffering: Boolean = true,
-    val isReconnecting: Boolean = false,
-    val reconnectAttempt: Int = 0,
-    val bufferingPercent: Float = 0f,
-    val durationMs: Long = 0L,
-    val playbackRate: Float = 1.0f,
-    val scaleMode: AspectScaleMode = AspectScaleMode.AUTO,
-    val autoDetectedScaleLabel: String? = null,
-    val activeBitrateCapLabel: String? = null,
-    val audioTracks: List<TrackOption> = emptyList(),
-    val selectedAudioTrackId: Int = -1,
-    val audioDelayMs: Long = 0L,
-    val subtitleDelayMs: Long = 0L,
-    val subtitleTracks: List<TrackOption> = emptyList(),
-    val selectedSubtitleTrackId: Int = -1,
-    val resolution: String = "",
-    val videoFps: Float = 0f,
-    val videoAspectRatio: Float = 0f,
-    val activeCastDeviceName: String? = null,
-    val errorMessage: String? = null,
-    val errorUri: String? = null,
-    val hasEnded: Boolean = false
-)
+import kotlin.math.abs
 
 class VlcPlayerController(
     context: Context,
@@ -213,15 +52,15 @@ class VlcPlayerController(
     // A private positive ID only. Session zero would expose the system output mix.
     internal val introSessionId = if (initialSettings.skipIntro && initialSettings.learnIntros &&
         !initialSettings.audioPassthrough && context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
-        android.content.pm.PackageManager.PERMISSION_GRANTED) {
-        runCatching { context.getSystemService(android.media.AudioManager::class.java)?.generateAudioSessionId() }
+        PackageManager.PERMISSION_GRANTED) {
+        runCatching { context.getSystemService(AudioManager::class.java)?.generateAudioSessionId() }
             .getOrNull()?.takeIf { it > 0 }
     } else null
 
     private val recovery = StreamRecovery()
     private var pendingPausedUhdSeek: Long? = null
     private val needsUhdReopen: Boolean
-        get() = isFireTv && android.os.Build.VERSION.SDK_INT >= 30 &&
+        get() = isFireTv && Build.VERSION.SDK_INT >= 30 &&
             lastKnownVideoHeight > 1080 && !isEffectivelyLive() &&
             _uiState.value.activeCastDeviceName == null
 
@@ -253,12 +92,12 @@ class VlcPlayerController(
     private var currentVideoScale: MediaPlayer.ScaleType = AspectScaleMode.BEST_FIT.vlcScale
 
     // Bounded to 4 concurrent teardowns so rapid channel surfing never exhausts hardware MediaCodec slots
-    private val reaper = java.util.concurrent.ThreadPoolExecutor(
+    private val reaper = ThreadPoolExecutor(
         4,
         4,
         30L,
-        java.util.concurrent.TimeUnit.SECONDS,
-        java.util.concurrent.LinkedBlockingQueue()
+        TimeUnit.SECONDS,
+        LinkedBlockingQueue()
     ) { r ->
         Thread(r, "avp-vlc-reaper").apply { isDaemon = true }
     }.apply { allowCoreThreadTimeOut(true) }
@@ -308,6 +147,7 @@ class VlcPlayerController(
     /** Live for reconnect / resume purposes: a known IPTV channel, or a network stream with no length. */
     private fun isEffectivelyLive(): Boolean =
         isCurrentStreamLive && (currentIsIptv || _uiState.value.durationMs <= 0L)
+
     private var reconnectAttempts: Int = 0
     private var reconnectRunnable: Runnable? = null
     private var trackRefreshRunnable: Runnable? = null
@@ -383,14 +223,14 @@ class VlcPlayerController(
     // DolbyAudioStreamOut buffers audio ~160ms; disabling mediacodec-dr keeps full HW decoding
     // while letting LibVLC pace video frames to the audio clock.
     private val isLegacyAndroid7: Boolean =
-        android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.O
 
     // Older Fire OS releases need the indirect path. Newer MediaTek decoders can
     // reject UHD configuration without a rendering surface.
     private val isFireTv: Boolean =
-        android.os.Build.MANUFACTURER.equals("Amazon", ignoreCase = true)
+        Build.MANUFACTURER.equals("Amazon", ignoreCase = true)
 
-    private val device = DevicePlaybackProfile(isLegacyAndroid7, isFireTv, android.os.Build.VERSION.SDK_INT)
+    private val device = DevicePlaybackProfile(isLegacyAndroid7, isFireTv, Build.VERSION.SDK_INT)
 
     init {
         val liveCacheMs = device.liveCache(initialSettings.iptvBufferMs)
@@ -487,7 +327,7 @@ class VlcPlayerController(
                 cancelPendingReconnect()
                 cancelSustainedStallTimer()
                 hasPlayedSinceOpen = true
-                lastPlayingAtMs = android.os.SystemClock.elapsedRealtime()
+                lastPlayingAtMs = SystemClock.elapsedRealtime()
                 val gen = playGeneration.get()
                 _uiState.update {
                     it.copy(
@@ -507,7 +347,7 @@ class VlcPlayerController(
                         mp.setTime(target, true)
                     }
                     val targetRate = _uiState.value.playbackRate
-                    if (kotlin.math.abs(mp.rate - targetRate) > 0.01f) {
+                    if (abs(mp.rate - targetRate) > 0.01f) {
                         mp.rate = targetRate
                     }
                     if (vlcVolumePercent != 100) {
@@ -529,7 +369,7 @@ class VlcPlayerController(
                 // Some broken manifests alternate Playing and EndReached without
                 // displaying a frame. Only restore the retry budget after progress.
                 if (reconnectAttempts > 0 && event.timeChanged > 0 &&
-                    android.os.SystemClock.elapsedRealtime() - lastPlayingAtMs >= 10_000L) {
+                    SystemClock.elapsedRealtime() - lastPlayingAtMs >= 10_000L) {
                     reconnectAttempts = 0
                 }
                 _positionMs.value = event.timeChanged.coerceAtLeast(0L)
@@ -656,7 +496,7 @@ class VlcPlayerController(
         currentSettings = newSettings
 
         // Apply instant audio equalizer for Cinema/Vivid dialogue clarity when debanding/clarity toggled
-        applyAudioEnhancement(newSettings.debandingEnabled)
+        runVlcOnPlayer { mp -> applyAudioEnhancement(mp, newSettings.debandingEnabled) }
 
         val videoFilterChanged = prev.sharpeningLevel != newSettings.sharpeningLevel ||
             prev.colorPreset != newSettings.colorPreset ||
@@ -673,13 +513,7 @@ class VlcPlayerController(
         }
     }
 
-    private fun applyAudioEnhancement(enabled: Boolean) {
-        runVlcOnPlayer { mp ->
-            applyAudioEnhancementBlocking(mp, enabled)
-        }
-    }
-
-    private fun applyAudioEnhancementBlocking(mp: MediaPlayer, enabled: Boolean) {
+    private fun applyAudioEnhancement(mp: MediaPlayer, enabled: Boolean) {
         runCatching {
             if (enabled) {
                 val eq = MediaPlayer.Equalizer.create()
@@ -736,7 +570,7 @@ class VlcPlayerController(
 
     private fun onBufferingStallStarted() {
         if (!hasPlayedSinceOpen) return
-        val now = android.os.SystemClock.elapsedRealtime()
+        val now = SystemClock.elapsedRealtime()
         // Ignore immediate micro-blips right after Playing fires
         if (now - lastPlayingAtMs < 500L || now < ignoreStallsUntil) return
         recovery.stall()
@@ -902,7 +736,7 @@ class VlcPlayerController(
         recovery.open(isRetry)
         playerHasInput = true
         lastUriString = uriString
-        com.avp.tv.CrashLog.notePlaying(uriString)
+        CrashLog.notePlaying(uriString)
         lastSubtitles = sidecarSubtitles
         isCurrentStreamLive = FileFormatUtils.isStreamUri(uriString)
         pendingPausedUhdSeek = null
@@ -922,7 +756,7 @@ class VlcPlayerController(
             if (playGeneration.get() != gen) return@runVlcOnPlayer
 
             runCatching { mp.setAudioDelay(0L) }
-            val media = Media(libVlc, Uri.parse(uriString))
+            val media = Media(libVlc, uriString.toUri())
             if (openAt > 0L) media.addOption(":start-time=" + openAt / 1000.0)
 
             val filters = mutableListOf<String>()
@@ -961,12 +795,10 @@ class VlcPlayerController(
             }
 
             if (live) {
-                val liveCacheMs = cacheMs
-                val liveDelayMs = liveCacheMs.coerceAtLeast(12000)
                 val tier = currentBitrateTier
-                media.addOption(":network-caching=$liveCacheMs")
-                media.addOption(":live-caching=$liveCacheMs")
-                media.addOption(":adaptive-livedelay=$liveDelayMs")
+                media.addOption(":network-caching=$cacheMs")
+                media.addOption(":live-caching=$cacheMs")
+                media.addOption(":adaptive-livedelay=${cacheMs.coerceAtLeast(12000)}")
                 media.addOption(":adaptive-maxbuffer=30000")
                 media.addOption(":adaptive-lowlatency=0")
                 media.addOption(if (tier == AdaptiveQualityTier.CAP_360P) ":adaptive-logic=lowest" else ":adaptive-logic=rate")
@@ -975,8 +807,7 @@ class VlcPlayerController(
                     media.addOption(":adaptive-bw=${tier.maxBwKbps}")
                 }
             } else {
-                val netCacheMs = cacheMs
-                media.addOption(":network-caching=$netCacheMs")
+                media.addOption(":network-caching=$cacheMs")
             }
 
             // Never auto-enable subtitles when opening a video; sidecar tracks remain selectable in the Subtitles menu
@@ -996,7 +827,7 @@ class VlcPlayerController(
                 return@runVlcOnPlayer
             }
 
-            applyAudioEnhancementBlocking(mp, s.debandingEnabled)
+            applyAudioEnhancement(mp, s.debandingEnabled)
             mp.media = media
             media.release()
             if (playGeneration.get() == gen && mp === mediaPlayer) {
@@ -1189,7 +1020,7 @@ class VlcPlayerController(
         if (released) return
         val duration = _uiState.value.durationMs.coerceAtLeast(0L)
         val target = positionMs.coerceIn(0L, if (duration > 0L) duration else Long.MAX_VALUE)
-        ignoreStallsUntil = android.os.SystemClock.elapsedRealtime() + 2500L
+        ignoreStallsUntil = SystemClock.elapsedRealtime() + 2500L
         pendingPausedUhdSeek = target.takeIf { needsUhdReopen && !_uiState.value.isPlaying }
         _positionMs.value = target
         runVlcOnPlayer { mp ->
@@ -1244,7 +1075,7 @@ class VlcPlayerController(
         if (released) return
         val speeds = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
         val cur = _uiState.value.playbackRate
-        val idx = speeds.indexOfFirst { kotlin.math.abs(it - cur) < 0.05f }
+        val idx = speeds.indexOfFirst { abs(it - cur) < 0.05f }
         val next = speeds[(idx + 1) % speeds.size]
         _uiState.update { it.copy(playbackRate = next) }
         runVlcOnPlayer { mp -> mp.rate = next }
@@ -1547,7 +1378,7 @@ class VlcPlayerController(
     fun release() {
         if (released) return
         released = true
-        com.avp.tv.CrashLog.notePlaying(null)
+        CrashLog.notePlaying(null)
         playGeneration.incrementAndGet()
         cancelPendingReconnect()
         cancelSustainedStallTimer()

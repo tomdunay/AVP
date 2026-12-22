@@ -1,5 +1,6 @@
 package com.avp.tv
 
+import android.net.Uri
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
@@ -12,8 +13,8 @@ import com.avp.tv.player.PlayerScreen
 import com.avp.tv.player.VlcPlayerController
 import com.avp.tv.ui.PlaybackSession
 import com.avp.tv.ui.theme.AvpTheme
-import java.util.concurrent.atomic.AtomicReference
 import org.junit.*
+import java.util.concurrent.atomic.AtomicReference
 
 @OptIn(ExperimentalTestApi::class)
 class UpNextPlaybackTest {
@@ -30,7 +31,7 @@ class UpNextPlaybackTest {
         if (action == "touch") Assume.assumeTrue(context.packageManager.hasSystemFeature("android.hardware.touchscreen"))
         val clips = (1..2).map {
             val file = silentClip(context.cacheDir, "episode$it.wav", 80)
-            NetworkFileItem.video(android.net.Uri.fromFile(file).toString(), file.name, "", NetworkProtocol.HTTP, 0)
+            NetworkFileItem.video(Uri.fromFile(file).toString(), file.name, "", NetworkProtocol.HTTP, 0)
         }
         val ref = AtomicReference<VlcPlayerController>()
         val index = mutableStateOf(0)

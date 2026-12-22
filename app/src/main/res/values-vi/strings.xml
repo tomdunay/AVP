@@ -84,7 +84,6 @@
     <string name="fast_scroll_overlay_sub">Hiện chữ cái A–Z nổi khi cuộn nhanh</string>
     <string name="show_hidden_files">Hiện tệp ẩn</string>
     <string name="show_hidden_files_sub">Hiện các tệp bắt đầu bằng dấu chấm (vd. .DS_Store, .hidden)</string>
-    <string name="auto">Tự động</string>
     <string name="section_share">CHIA SẺ AVP</string>
     <string name="share_avp">Chia sẻ AVP</string>
     <string name="share_avp_sub">Cài AVP lên điện thoại hoặc máy tính bảng khác bằng mã QR, hoặc đẩy lên Android TV / Fire TV</string>
@@ -212,7 +211,6 @@
     <string name="network_locations_sub">Kết nối tới thư mục chia sẻ SMB / NAS, máy chủ FTP, SFTP, WebDAV hoặc UPnP</string>
     <string name="add_server">Thêm máy chủ</string>
     <string name="direct_url">URL trực tiếp</string>
-    <string name="scanning">Đang quét…</string>
     <string name="scan_lan">Quét mạng LAN</string>
     <string name="saved_servers">MÁY CHỦ ĐÃ LƯU</string>
     <string name="no_saved_servers">Chưa có máy chủ nào được lưu. Bấm «Thêm máy chủ» hoặc chọn một thiết bị tìm thấy bên dưới.</string>
@@ -260,14 +258,11 @@
     <string name="unhide_all">Bỏ ẩn tất cả</string>
     <string name="pin_country">Ghim quốc gia</string>
     <string name="list_view">Danh sách</string>
-    <string name="cd_search">Tìm kiếm</string>
     <string name="add_m3u">Thêm M3U</string>
-    <string name="filter_channels_in">Lọc kênh của %1$s…</string>
     <string name="search_countries_channels">Tìm trong tất cả các kênh IPTV…</string>
     <string name="sources_unavailable">Nguồn IPTV không khả dụng: %1$d</string>
     <string name="loading_iptv_directory">Đang tải danh bạ IPTV miễn phí toàn cầu…</string>
     <string name="could_not_load_iptv">Không thể tải danh bạ IPTV</string>
-    <string name="no_channels_countries_match">Không có kênh hay quốc gia nào khớp «%1$s»</string>
     <string name="matching_channels_all">%1$s kênh phù hợp</string>
     <string name="badge_offline">NGOẠI TUYẾN</string>
     <string name="badge_live">TRỰC TIẾP</string>
@@ -393,7 +388,6 @@
     <string name="badge_folder">THƯ MỤC</string>
     <string name="auto_lower_bitrate">Tự động giảm chất lượng khi đệm</string>
     <string name="auto_lower_bitrate_sub">Tự động hạ tốc độ bit của luồng khi bị đệm liên tục</string>
-    <string name="bitrate_lowered_to">Đã giảm chất lượng xuống %1$s</string>
     <string name="nav_home">Trang ch\u1ee7</string>
     <string name="playback_info">Chi tiết phát</string>
     <string name="sleep_timer">Hẹn giờ ngủ</string>

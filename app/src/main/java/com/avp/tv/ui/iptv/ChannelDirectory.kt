@@ -1,11 +1,13 @@
 package com.avp.tv.ui.iptv
 
 import android.content.Context
+import android.util.Base64
+import androidx.core.content.edit
 import com.avp.tv.data.iptv.IptvChannel
-import java.security.MessageDigest
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
+import java.security.MessageDigest
 
 fun channelLabel(channel: IptvChannel, numbers: Map<String, Int>): String =
     numbers[channel.streamUrl]?.let { "$it · " + channel.name } ?: channel.name
@@ -30,26 +32,25 @@ class ChannelDirectory(context: Context) {
 
     fun save(url: String, number: Int?): Boolean {
         val updated = entries.value.assign(url, number) ?: return false
-        val edit = prefs.edit()
-        if (number != null) edit.putString(url, JSONArray().put("").put(number).toString())
-        else edit.remove(url)
-        edit.apply()
+        prefs.edit {
+            if (number != null) putString(url, JSONArray().put("").put(number).toString()) else remove(url)
+        }
         entries.value = updated
         return true
     }
 
-    private fun key(url: String) = android.util.Base64.encodeToString(
-        MessageDigest.getInstance("SHA-256").digest(url.toByteArray()), android.util.Base64.NO_WRAP)
+    private fun key(url: String) = Base64.encodeToString(
+        MessageDigest.getInstance("SHA-256").digest(url.toByteArray()), Base64.NO_WRAP)
 
     // Positive timestamps are successful checks, negative timestamps are failures.
     fun checks(url: String) = history.getString(key(url), "").orEmpty().split(',').mapNotNull { it.toLongOrNull() }
 
     @Synchronized fun record(alive: Set<String>, failed: Set<String>, now: Long) {
-        val edit = history.edit()
-        for (url in alive + failed) {
-            val samples = listOf(if (url in failed) -now else now) + checks(url).take(4)
-            edit.putString(key(url), samples.joinToString(","))
+        history.edit {
+            for (url in alive + failed) {
+                val samples = listOf(if (url in failed) -now else now) + checks(url).take(4)
+                putString(key(url), samples.joinToString(","))
+            }
         }
-        edit.apply()
     }
 }

@@ -1,35 +1,36 @@
 package com.avp.tv.ui.home
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.*
-import com.avp.tv.ui.theme.Surface
 import com.avp.tv.R
+import com.avp.tv.data.db.WatchHistoryEntity
 import com.avp.tv.data.model.FileFormatUtils
 import com.avp.tv.i18n.str
 import com.avp.tv.ui.MainViewModel
-import com.avp.tv.ui.browser.rememberVideoPicture
-import androidx.compose.foundation.Image
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import com.avp.tv.ui.NavSection
+import com.avp.tv.ui.browser.rememberVideoPicture
 import com.avp.tv.ui.recent.HistoryActions
-import com.avp.tv.data.db.WatchHistoryEntity
 import com.avp.tv.ui.theme.AvpColors
+import com.avp.tv.ui.theme.Surface
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -125,7 +126,7 @@ internal fun RecentTile(entry: WatchHistoryEntity, onLongClick: (() -> Unit)? = 
                 Text(if (started) FileFormatUtils.formatDuration(entry.positionMs) + " / " + length else length,
                     style = MaterialTheme.typography.labelMedium, color = AvpColors.Secondary, maxLines = 1)
             }
-            if (started) androidx.compose.material3.LinearProgressIndicator(
+            if (started) LinearProgressIndicator(
                 progress = { entry.progressFraction },
                 modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp),
                 color = AvpColors.Secondary, trackColor = AvpColors.SurfaceFocused,
@@ -155,7 +156,7 @@ internal fun ResumeCard(featured: WatchHistoryEntity, onLongClick: (() -> Unit)?
                     Text(str(R.string.resume_at, FileFormatUtils.formatDuration(featured.positionMs),
                         FileFormatUtils.formatDuration(featured.durationMs)),
                         color = AvpColors.TextPrimary)
-                    androidx.compose.material3.LinearProgressIndicator(
+                    LinearProgressIndicator(
                         progress = { featured.progressFraction }, modifier = Modifier.fillMaxWidth(),
                         color = AvpColors.Secondary, trackColor = AvpColors.SurfaceFocused)
                 }

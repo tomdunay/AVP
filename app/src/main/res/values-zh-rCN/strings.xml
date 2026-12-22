@@ -84,7 +84,6 @@
     <string name="fast_scroll_overlay_sub">快速滚动时显示浮动的 A–Z 字母</string>
     <string name="show_hidden_files">显示隐藏文件</string>
     <string name="show_hidden_files_sub">显示以点开头的文件（如 .DS_Store、.hidden）</string>
-    <string name="auto">自动</string>
     <string name="section_share">分享 AVP</string>
     <string name="share_avp">分享 AVP</string>
     <string name="share_avp_sub">通过二维码在其他手机或平板上安装 AVP，或推送到 Android TV / Fire TV</string>
@@ -212,7 +211,6 @@
     <string name="network_locations_sub">连接 SMB / NAS 共享、FTP、SFTP、WebDAV 或 UPnP 服务器</string>
     <string name="add_server">添加服务器</string>
     <string name="direct_url">直接 URL</string>
-    <string name="scanning">正在扫描…</string>
     <string name="scan_lan">扫描局域网</string>
     <string name="saved_servers">已保存的服务器</string>
     <string name="no_saved_servers">还没有保存的服务器。点击「添加服务器」或在下方选择发现的设备。</string>
@@ -260,14 +258,11 @@
     <string name="unhide_all">全部取消隐藏</string>
     <string name="pin_country">收藏国家</string>
     <string name="list_view">列表视图</string>
-    <string name="cd_search">搜索</string>
     <string name="add_m3u">添加 M3U</string>
-    <string name="filter_channels_in">筛选 %1$s 的频道…</string>
     <string name="search_countries_channels">搜索所有 IPTV 频道…</string>
     <string name="sources_unavailable">不可用的 IPTV 来源：%1$d</string>
     <string name="loading_iptv_directory">正在加载全球免费 IPTV 目录…</string>
     <string name="could_not_load_iptv">无法加载 IPTV 目录</string>
-    <string name="no_channels_countries_match">没有与「%1$s」匹配的频道或国家</string>
     <string name="matching_channels_all">找到 %1$s 个频道</string>
     <string name="badge_offline">离线</string>
     <string name="badge_live">直播</string>
@@ -393,7 +388,6 @@
     <string name="badge_folder">文件夹</string>
     <string name="auto_lower_bitrate">缓冲时自动降低画质</string>
     <string name="auto_lower_bitrate_sub">持续缓冲时自动切换到更低码率的清晰度</string>
-    <string name="bitrate_lowered_to">画质已降至 %1$s</string>
     <string name="nav_home">\u9996\u9875</string>
     <string name="playback_info">播放信息</string>
     <string name="sleep_timer">睡眠定时器</string>

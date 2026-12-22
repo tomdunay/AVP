@@ -3,13 +3,13 @@ package com.avp.tv
 import com.avp.tv.data.cache.DirectoryLruCache
 import com.avp.tv.data.model.NetworkFileItem
 import com.avp.tv.data.network.readDirectory
-import java.io.IOException
-import java.net.SocketTimeoutException
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
+import java.io.IOException
+import java.net.SocketTimeoutException
 
 class DirectoryReadTest {
     private val cache = DirectoryLruCache()

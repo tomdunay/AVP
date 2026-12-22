@@ -1,14 +1,16 @@
 package com.avp.tv.ui.iptv
 
+import android.os.SystemClock
 import com.avp.tv.R
-import com.avp.tv.i18n.str
 import com.avp.tv.data.iptv.IptvRepository
+import com.avp.tv.i18n.str
 import com.avp.tv.ui.IptvUiState
-import java.util.Collections
-import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import java.util.Collections
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 internal class ChannelHealth(
     private val viewModelScope: CoroutineScope,
@@ -75,7 +77,7 @@ internal class ChannelHealth(
                 )
             }
 
-            val lastFlushMs = java.util.concurrent.atomic.AtomicLong(0L)
+            val lastFlushMs = AtomicLong(0L)
             try {
                 coroutineScope {
                     // Bound allocations as well as connections for large channel lists.
@@ -90,7 +92,7 @@ internal class ChannelHealth(
                                     deadUrls.add(channel.streamUrl)
                                 }
                                 val done = checkedCounter.incrementAndGet()
-                                val nowMs = android.os.SystemClock.elapsedRealtime()
+                                val nowMs = SystemClock.elapsedRealtime()
                                 val prevFlush = lastFlushMs.get()
                                 if (done == total || (nowMs - prevFlush >= 450L && lastFlushMs.compareAndSet(prevFlush, nowMs))) {
                                     val deadSnapshot = synchronized(deadUrls) { deadUrls.toSet() }

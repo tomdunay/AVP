@@ -1,10 +1,13 @@
 package com.avp.tv.data.iptv
 
+import android.content.ComponentCallbacks2
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Process
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ImageBitmapConfig
 import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -18,6 +21,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Lightweight, zero-dependency IPTV channel logo loader with:
@@ -31,7 +35,7 @@ object ChannelLogoCache {
     private const val MAX_DIM_PX = 128
     private const val DISK_TTL_MS = 7L * 24L * 60L * 60L * 1000L
     private const val MAX_DISK_CACHE_BYTES = 40L * 1024L * 1024L
-    private val diskPrunedOnce = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val diskPrunedOnce = AtomicBoolean(false)
 
     private val memoryCacheBytes: Int = (Runtime.getRuntime().maxMemory() / 32L)
         .coerceIn(4L * 1024 * 1024, 12L * 1024 * 1024).toInt()
@@ -39,16 +43,17 @@ object ChannelLogoCache {
     // Sized by bytes, not count: one 256x256 ARGB logo is 256 KB, so a count of 180 could reach ~46 MB.
     private val memoryCache = object : LruCache<String, ImageBitmap>(memoryCacheBytes) {
         override fun sizeOf(key: String, value: ImageBitmap): Int =
-            (value.width * value.height * (if (value.config == androidx.compose.ui.graphics.ImageBitmapConfig.Argb8888) 4 else 2))
+            (value.width * value.height * (if (value.config == ImageBitmapConfig.Argb8888) 4 else 2))
                 .coerceAtLeast(1)
     }
 
     /** Called from Application.onTrimMemory: drop logos (they reload from the disk cache). */
+    @Suppress("DEPRECATION") // still sent by the Android versions AVP supports
     fun trimMemory(level: Int) {
-        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
             memoryCache.evictAll()
             failedUrls.clear()
-        } else if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+        } else if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
             memoryCache.trimToSize(memoryCacheBytes / 2)
         }
     }
@@ -160,7 +165,7 @@ object ChannelLogoCache {
                         val bmp = decodeDownsampled(bytes)
                         if (bmp != null) {
                             runCatching {
-                                val tmp = File(cacheDir, "${diskFile.name}.${Thread.currentThread().id}.tmp")
+                                val tmp = File(cacheDir, "${diskFile.name}.${Process.myTid()}.tmp")
                                 tmp.writeBytes(bytes)
                                 if (!tmp.renameTo(diskFile)) {
                                     diskFile.writeBytes(bytes)
@@ -241,13 +246,13 @@ object ChannelLogoCache {
             }
             val opts = BitmapFactory.Options().apply {
                 inSampleSize = sample
-                inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+                inPreferredConfig = Bitmap.Config.RGB_565
             }
             // Keep alpha channel for transparent PNG logos
             val isPngOrWebp = (bytes.size >= 8 && bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte()) ||
                 (bytes.size >= 12 && bytes[0] == 0x52.toByte() && bytes[1] == 0x49.toByte())
             if (isPngOrWebp) {
-                opts.inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
+                opts.inPreferredConfig = Bitmap.Config.ARGB_8888
             }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
         }.getOrNull()

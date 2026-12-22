@@ -8,9 +8,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
 import androidx.tv.material3.Text
 import com.avp.tv.R
 import com.avp.tv.data.prefs.AppSettings
@@ -33,7 +36,7 @@ internal fun PlaybackTools(
         }
     }
     var timer by remember { mutableStateOf(false) }
-    var remaining by remember(deadline) { mutableStateOf(0L) }
+    var remaining by remember(deadline) { mutableLongStateOf(0L) }
     LaunchedEffect(deadline) {
         while (deadline > 0L) {
             remaining = (deadline - SystemClock.elapsedRealtime() + 59999) / 60000
@@ -117,14 +120,14 @@ internal fun PlaybackTools(
 
 @Composable
 private fun CaptionOptions() {
-    val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("captions", 0)
+    val prefs = LocalContext.current.getSharedPreferences("captions", 0)
     Text("Text subtitles · applies next player session", color = AvpColors.Secondary)
     @Composable fun option(key: String, label: String, values: List<Pair<Int, String>>) {
         var current by remember { mutableIntStateOf(prefs.getInt(key, values.first().first)) }
         val index = values.indexOfFirst { it.first == current }.coerceAtLeast(0)
         AvpDialogActionRow(Icons.Rounded.Subtitles, label + "   " + values[index].second) {
             current = values[(index + 1) % values.size].first
-            prefs.edit().putInt(key, current).apply()
+            prefs.edit { putInt(key, current) }
         }
     }
     option("size", "Size", listOf(16 to "Normal", 13 to "Large", 10 to "Extra large", 20 to "Small"))

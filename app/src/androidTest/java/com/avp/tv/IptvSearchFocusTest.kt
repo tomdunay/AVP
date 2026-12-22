@@ -1,18 +1,23 @@
 package com.avp.tv
 
+import android.os.SystemClock
+import android.view.KeyEvent
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
 import com.avp.tv.data.iptv.IptvChannel
 import com.avp.tv.data.iptv.IptvCountryGroup
+import com.avp.tv.data.iptv.IptvSource
 import com.avp.tv.ui.IptvUiState
 import com.avp.tv.ui.iptv.ChannelDirectory
 import com.avp.tv.ui.iptv.IptvScreen
 import com.avp.tv.ui.theme.AvpTheme
 import kotlinx.coroutines.CompletableDeferred
+import org.junit.Assert
 import org.junit.Rule
 import org.junit.Test
 
@@ -73,12 +78,12 @@ class IptvSearchFocusTest {
     @Test fun androidBackDismissesKeyboardAndSelectsFirstMatch() {
         openSearch()
         field.performClick()
-        val instrumentation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.waitForIdleSync()
         // Let the system keyboard finish its entrance animation before sending
         // the same Android Back event a remote sends through the input dispatcher.
-        android.os.SystemClock.sleep(1200)
-        instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        SystemClock.sleep(1200)
+        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
         verifyFirst()
     }
 
@@ -101,7 +106,7 @@ class IptvSearchFocusTest {
         compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionUp) }
         val target = button.assertIsFocused()
         val searchTop = field.fetchSemanticsNode().boundsInRoot.top
-        org.junit.Assert.assertTrue(searchTop < target.fetchSemanticsNode().boundsInRoot.top)
+        Assert.assertTrue(searchTop < target.fetchSemanticsNode().boundsInRoot.top)
         target.performKeyInput { pressKey(Key.DirectionUp) }
         field.assertIsFocused()
     }
@@ -125,6 +130,6 @@ class IptvSearchFocusTest {
     }
 
     private companion object {
-        val IptvSourceName = com.avp.tv.data.iptv.IptvSource.displayName("US")
+        val IptvSourceName = IptvSource.displayName("US")
     }
 }

@@ -2,10 +2,10 @@ package com.avp.tv.data.network
 
 import com.avp.tv.data.cache.DirectoryLruCache
 import com.avp.tv.data.model.NetworkFileItem
-import java.io.IOException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import java.io.IOException
 
 // Some NAS devices finish a listing with zero entries while the disk is waking.
 // The first such listing goes to onUnconfirmed so the screen need not wait for the retries,

@@ -1,15 +1,16 @@
 package com.avp.tv.data.network
 
-import com.avp.tv.i18n.str
-import com.avp.tv.R
 import android.util.Log
-import kotlinx.coroutines.CancellationException
+import com.avp.tv.R
 import com.avp.tv.data.cache.DirectoryLruCache
 import com.avp.tv.data.model.FileFormatUtils
 import com.avp.tv.data.model.NetworkFileItem
 import com.avp.tv.data.model.NetworkProtocol
 import com.avp.tv.data.model.NetworkServer
 import com.avp.tv.data.model.SortOrder
+import com.avp.tv.i18n.str
+import kotlinx.coroutines.CancellationException
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
 private const val REPO_TAG = "AVP_NET_REPO"
@@ -111,7 +112,7 @@ class NetworkRepository(
                     if (failure != null) {
                         if (fallback.isEmpty()) {
                             if (isFolderOrAuthSmbError(failure)) throw failure
-                            throw java.io.IOException(str(R.string.err_open_location), failure)
+                            throw IOException(str(R.string.err_open_location), failure)
                         }
                         if (fallback.any { it.isDirectory || it.isVideo } && !isFolderOrAuthSmbError(failure)) {
                             smbjUnavailableHosts[hostKey] = System.currentTimeMillis()

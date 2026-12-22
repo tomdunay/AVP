@@ -1,5 +1,6 @@
 package com.avp.tv
 
+import android.net.Uri
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
@@ -12,11 +13,11 @@ import com.avp.tv.player.PlayerScreen
 import com.avp.tv.player.VlcPlayerController
 import com.avp.tv.ui.PlaybackSession
 import com.avp.tv.ui.theme.AvpTheme
-import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.*
 import org.junit.Assume
 import org.junit.Rule
 import org.junit.Test
+import java.util.concurrent.atomic.AtomicReference
 
 @OptIn(ExperimentalTestApi::class)
 class ChannelSurfPlayerTest {
@@ -29,7 +30,7 @@ class ChannelSurfPlayerTest {
         Assume.assumeTrue(context.packageName.endsWith(".lab"))
         val clips = (1..3).map {
             val file = silentClip(context.cacheDir, "channel$it.wav", 60)
-            NetworkFileItem.video(android.net.Uri.fromFile(file).toString(), "Channel $it", "", NetworkProtocol.HTTP, 0)
+            NetworkFileItem.video(Uri.fromFile(file).toString(), "Channel $it", "", NetworkProtocol.HTTP, 0)
         }
         compose.setContent {
             AvpTheme {

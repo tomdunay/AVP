@@ -1,0 +1,265 @@
+package com.avp.tv.ui.components
+
+import android.view.KeyEvent
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.ExperimentalTvMaterial3Api
+import androidx.tv.material3.Icon
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import com.avp.tv.R
+import com.avp.tv.i18n.str
+import com.avp.tv.ui.theme.AvpColors
+import com.avp.tv.ui.theme.Surface
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+fun AvpDialogContainer(
+    width: Dp = 440.dp,
+    verticalSpacing: Dp = 12.dp,
+    padding: Dp = 24.dp,
+    border: BorderStroke? = null,
+    modifier: Modifier = Modifier,
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = modifier
+                .width(width)
+                .clip(RoundedCornerShape(18.dp))
+                .background(AvpColors.SurfaceElevated)
+                .then(if (border != null) Modifier.border(border, RoundedCornerShape(18.dp)) else Modifier)
+                .padding(padding),
+            verticalArrangement = Arrangement.spacedBy(verticalSpacing),
+            content = content
+        )
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+fun AvpDialogButton(
+    label: String,
+    primary: Boolean = false,
+    danger: Boolean = false,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = when {
+                danger -> AvpColors.Danger.copy(alpha = 0.22f)
+                primary -> AvpColors.Primary
+                else -> AvpColors.Surface
+            },
+            focusedContainerColor = when {
+                danger -> AvpColors.Danger
+                primary -> AvpColors.PrimaryGlow
+                else -> AvpColors.Primary
+            },
+            contentColor = when {
+                danger -> AvpColors.Danger
+                primary -> Color.White
+                else -> AvpColors.TextPrimary
+            },
+            focusedContentColor = Color.White
+        ),
+        modifier = modifier
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(text = label, style = MaterialTheme.typography.titleMedium)
+        }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+fun AvpContextDialog(
+    title: String,
+    scrollActions: Boolean = false,
+    width: Dp = 420.dp,
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.(firstItemFocus: FocusRequester) -> Unit
+) {
+    // Guard against the trailing ACTION_UP from the user's long-press OK key
+    // accidentally triggering the first menu item the moment the dialog opens.
+    var hasSeenFreshKeyDown by remember { mutableStateOf(false) }
+    val firstItemFocus = remember { FocusRequester() }
+
+    AvpDialogContainer(
+        width = width,
+        verticalSpacing = 10.dp,
+        onDismiss = onDismiss,
+        modifier = Modifier.onPreviewKeyEvent { keyEvent ->
+            val native = keyEvent.nativeKeyEvent
+            val isSelectKey = native.keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+                native.keyCode == KeyEvent.KEYCODE_ENTER ||
+                native.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
+            if (isSelectKey) {
+                when (native.action) {
+                    KeyEvent.ACTION_DOWN -> {
+                        if (native.repeatCount == 0) {
+                            hasSeenFreshKeyDown = true
+                        } else if (!hasSeenFreshKeyDown) {
+                            return@onPreviewKeyEvent true
+                        }
+                    }
+                    KeyEvent.ACTION_UP -> {
+                        if (!hasSeenFreshKeyDown) {
+                            return@onPreviewKeyEvent true
+                        }
+                    }
+                }
+            }
+            false
+        }
+    ) {
+        LaunchedEffect(firstItemFocus) { runCatching { firstItemFocus.requestFocus() } }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            color = AvpColors.TextPrimary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(Modifier.height(4.dp))
+        if (scrollActions) Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            content(firstItemFocus)
+        } else content(firstItemFocus)
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+fun AvpDialogActionRow(
+    icon: ImageVector,
+    label: String,
+    tint: Color? = null,
+    danger: Boolean = false,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = if (danger) AvpColors.Danger.copy(alpha = 0.14f) else AvpColors.Surface,
+            focusedContainerColor = if (danger) AvpColors.Danger else AvpColors.Primary,
+            contentColor = tint ?: if (danger) AvpColors.Danger else AvpColors.TextPrimary,
+            focusedContentColor = Color.White
+        ),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(20.dp))
+            Text(text = label, style = MaterialTheme.typography.titleMedium)
+        }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+fun AvpConfirmDialog(
+    title: String,
+    message: String,
+    confirmLabel: String = str(R.string.yes_delete),
+    icon: ImageVector = Icons.Rounded.DeleteForever,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    val cancelFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        runCatching { cancelFocus.requestFocus() }
+    }
+
+    AvpDialogContainer(width = 460.dp, verticalSpacing = 14.dp, onDismiss = onDismiss) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = AvpColors.Danger,
+                modifier = Modifier.size(28.dp)
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineMedium,
+                color = AvpColors.TextPrimary
+            )
+        }
+
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyLarge,
+            color = AvpColors.TextSecondary
+        )
+
+        Spacer(Modifier.height(4.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            AvpDialogButton(
+                label = str(R.string.action_cancel),
+                modifier = Modifier.weight(1f).focusRequester(cancelFocus),
+                onClick = onDismiss
+            )
+            AvpDialogButton(
+                label = confirmLabel,
+                danger = true,
+                modifier = Modifier.weight(1f),
+                onClick = onConfirm
+            )
+        }
+    }
+}

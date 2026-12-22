@@ -1,7 +1,5 @@
 package com.avp.tv.ui.recent
 
-import com.avp.tv.i18n.str
-import com.avp.tv.R
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -47,16 +45,18 @@ import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
-import com.avp.tv.ui.theme.Surface
 import androidx.tv.material3.Text
+import com.avp.tv.R
 import com.avp.tv.data.db.WatchHistoryEntity
 import com.avp.tv.data.model.FileFormatUtils
+import com.avp.tv.i18n.str
 import com.avp.tv.ui.components.AvpConfirmDialog
 import com.avp.tv.ui.components.AvpContextDialog
 import com.avp.tv.ui.components.AvpDialogActionRow
 import com.avp.tv.ui.components.AvpEmptyStateCard
 import com.avp.tv.ui.components.AvpTextPill
 import com.avp.tv.ui.theme.AvpColors
+import com.avp.tv.ui.theme.Surface
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable

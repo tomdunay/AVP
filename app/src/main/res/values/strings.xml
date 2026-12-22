@@ -115,7 +115,6 @@
     <string name="fast_scroll_overlay_sub">Show floating A–Z letter indicator while scrolling quickly</string>
     <string name="show_hidden_files">Show Hidden Files</string>
     <string name="show_hidden_files_sub">Display dot-files (e.g. .DS_Store, .hidden) in folders</string>
-    <string name="auto">Auto</string>
     <string name="section_share">SHARE AVP</string>
     <string name="share_avp">Share AVP</string>
     <string name="share_avp_sub">Install AVP on another phone or tablet with a QR code, or push it onto an Android TV / Fire TV</string>
@@ -272,7 +271,6 @@
     <string name="network_locations_sub">Connect to SMB / NAS shares, FTP, SFTP, WebDAV, or UPnP servers</string>
     <string name="add_server">Add Server</string>
     <string name="direct_url">Direct URL</string>
-    <string name="scanning">Scanning…</string>
     <string name="stop_scan">Stop Scan</string>
     <string name="scan_lan">Scan LAN</string>
     <string name="saved_servers">SAVED SERVERS</string>
@@ -323,14 +321,11 @@
     <string name="unhide_all">Unhide All</string>
     <string name="pin_country">Pin Country</string>
     <string name="list_view">List View</string>
-    <string name="cd_search">Search</string>
     <string name="add_m3u">Add M3U</string>
-    <string name="filter_channels_in">Filter channels in %1$s…</string>
     <string name="search_countries_channels">Search all IPTV channels…</string>
     <string name="sources_unavailable">Unavailable IPTV sources: %1$d</string>
     <string name="loading_iptv_directory">Loading worldwide free-to-air IPTV directory…</string>
     <string name="could_not_load_iptv">Could not load IPTV directory</string>
-    <string name="no_channels_countries_match">No channels or countries match \"%1$s\"</string>
     <string name="matching_channels_all">%1$s matching channels</string>
     <string name="badge_offline">OFFLINE</string>
     <string name="badge_unknown">UNKNOWN</string>
@@ -483,7 +478,6 @@
     <!-- Auto Lower Bitrate -->
     <string name="auto_lower_bitrate">Auto Lower Quality on Buffering</string>
     <string name="auto_lower_bitrate_sub">Automatically step down stream bitrate when constant buffering occurs</string>
-    <string name="bitrate_lowered_to">Lowered quality to %1$s</string>
     <string name="nav_home">Home</string>
     <string name="playback_info">Playback details</string>
     <string name="sleep_timer">Sleep timer</string>

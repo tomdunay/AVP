@@ -3,9 +3,9 @@ package com.avp.tv
 import com.avp.tv.data.prefs.AppSettings
 import com.avp.tv.data.prefs.PortableSettings
 import com.avp.tv.player.*
-import kotlin.random.Random
 import org.junit.Assert.*
 import org.junit.Test
+import kotlin.random.Random
 
 class IntroMatchTest {
     @Test fun onlySkipANamedChapterWithAKnownEnd() {

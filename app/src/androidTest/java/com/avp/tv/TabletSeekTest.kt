@@ -1,5 +1,6 @@
 package com.avp.tv
 
+import android.net.Uri
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -11,9 +12,12 @@ import com.avp.tv.player.PlayerScreen
 import com.avp.tv.player.VlcPlayerController
 import com.avp.tv.ui.PlaybackSession
 import com.avp.tv.ui.theme.AvpTheme
-import java.io.File
-import java.util.concurrent.atomic.AtomicReference
 import org.junit.*
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.abs
 
 class TabletSeekTest {
     @get:Rule val compose = createComposeRule()
@@ -25,7 +29,7 @@ class TabletSeekTest {
             context.packageManager.hasSystemFeature("android.hardware.touchscreen") &&
             !context.packageManager.hasSystemFeature("android.software.leanback"))
         val file = silentClip(context.cacheDir, "seek.wav", 40)
-        val item = NetworkFileItem.video(android.net.Uri.fromFile(file).toString(), file.name, "", NetworkProtocol.HTTP, 0)
+        val item = NetworkFileItem.video(Uri.fromFile(file).toString(), file.name, "", NetworkProtocol.HTTP, 0)
         val ref = AtomicReference<VlcPlayerController>()
         compose.setContent {
             AvpTheme {
@@ -39,7 +43,7 @@ class TabletSeekTest {
         fun checkSeek(fraction: Float, delta: Long) {
             val target = player.currentPositionMs() + delta
             compose.onRoot().performTouchInput { doubleClick(Offset(width * fraction, height * 0.45f)) }
-            compose.waitUntil(3000) { kotlin.math.abs(player.currentPositionMs() - target) < 1500 }
+            compose.waitUntil(3000) { abs(player.currentPositionMs() - target) < 1500 }
         }
         checkSeek(0.75f, 10000)
         checkSeek(0.25f, -10000)
@@ -53,7 +57,7 @@ class TabletSeekTest {
 internal fun silentClip(directory: File, name: String, seconds: Int): File {
     val file = File(directory, name)
     val pcm = ByteArray(seconds * 8000 * 2)
-    val header = java.nio.ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+    val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
     header.put("RIFF".toByteArray()).putInt(36 + pcm.size).put("WAVEfmt ".toByteArray())
         .putInt(16).putShort(1).putShort(1).putInt(8000).putInt(16000)
         .putShort(2).putShort(16).put("data".toByteArray()).putInt(pcm.size)

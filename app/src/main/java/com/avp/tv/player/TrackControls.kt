@@ -1,7 +1,5 @@
 package com.avp.tv.player
 
-import com.avp.tv.i18n.str
-import com.avp.tv.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -18,7 +16,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
@@ -35,11 +32,12 @@ import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
-import com.avp.tv.ui.theme.Surface
 import androidx.tv.material3.Text
+import com.avp.tv.R
+import com.avp.tv.i18n.str
 import com.avp.tv.ui.components.AvpDialogContainer
 import com.avp.tv.ui.theme.AvpColors
-import kotlinx.coroutines.delay
+import com.avp.tv.ui.theme.Surface
 
 internal fun formatAudioDelayMs(ms: Long): String = if (ms > 0L) "+$ms ms" else "$ms ms"
 

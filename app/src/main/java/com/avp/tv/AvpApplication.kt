@@ -1,13 +1,20 @@
 package com.avp.tv
 
 import android.app.Application
+import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.os.StrictMode
 import com.avp.tv.data.db.AvpDatabase
+import com.avp.tv.data.iptv.ChannelLogoCache
 import com.avp.tv.data.iptv.IptvRepository
 import com.avp.tv.data.network.LanDiscoveryManager
 import com.avp.tv.data.network.LibVlcBrowser
 import com.avp.tv.data.network.NetworkRepository
 import com.avp.tv.data.network.SmbBrowser
 import com.avp.tv.data.prefs.SettingsRepository
+import com.avp.tv.i18n.AppLanguage
+import com.avp.tv.i18n.Strings
+import com.avp.tv.player.PlayerWarmUp
 
 class AvpApplication : Application() {
 
@@ -24,30 +31,30 @@ class AvpApplication : Application() {
     }
     val iptvRepository: IptvRepository by lazy { IptvRepository(this) }
 
-    override fun attachBaseContext(base: android.content.Context) {
-        val localized = com.avp.tv.i18n.AppLanguage.wrap(base)
+    override fun attachBaseContext(base: Context) {
+        val localized = AppLanguage.wrap(base)
         super.attachBaseContext(localized)
-        com.avp.tv.i18n.Strings.init(localized)
+        Strings.init(localized)
     }
 
     override fun onCreate() {
         super.onCreate()
         CrashLog.install(this)
-        com.avp.tv.player.PlayerWarmUp.start(this)
-        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+        PlayerWarmUp.start(this)
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
             // Debug builds only: flag disk/network work on the main thread (a common cause of stutter).
-            android.os.StrictMode.setThreadPolicy(
-                android.os.StrictMode.ThreadPolicy.Builder().detectDiskReads().detectDiskWrites().detectNetwork().penaltyLog().build()
+            StrictMode.setThreadPolicy(
+                StrictMode.ThreadPolicy.Builder().detectDiskReads().detectDiskWrites().detectNetwork().penaltyLog().build()
             )
-            android.os.StrictMode.setVmPolicy(
-                android.os.StrictMode.VmPolicy.Builder().detectLeakedClosableObjects().detectActivityLeaks().penaltyLog().build()
+            StrictMode.setVmPolicy(
+                StrictMode.VmPolicy.Builder().detectLeakedClosableObjects().detectActivityLeaks().penaltyLog().build()
             )
         }
     }
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        com.avp.tv.data.iptv.ChannelLogoCache.trimMemory(level)
+        ChannelLogoCache.trimMemory(level)
         iptvRepository.trimMemory(level)
         if (level >= TRIM_MEMORY_BACKGROUND) {
             networkRepository.directoryCache.clear()

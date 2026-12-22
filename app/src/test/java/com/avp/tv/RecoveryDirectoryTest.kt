@@ -1,8 +1,9 @@
 package com.avp.tv
 
+import com.avp.tv.data.iptv.*
+import com.avp.tv.data.model.HwDecodingMode
 import com.avp.tv.player.*
 import com.avp.tv.ui.iptv.*
-import com.avp.tv.data.iptv.*
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -10,8 +11,8 @@ import org.junit.Test
 class RecoveryDirectoryTest {
     @Test fun modernFireAutoKeepsTheHardwareSurface() {
         val profile = DevicePlaybackProfile(false, true, 30)
-        assertFalse(profile.disableDirectRendering(com.avp.tv.data.model.HwDecodingMode.AUTO))
-        assertTrue(profile.disableDirectRendering(com.avp.tv.data.model.HwDecodingMode.DECODING_ONLY))
+        assertFalse(profile.disableDirectRendering(HwDecodingMode.AUTO))
+        assertTrue(profile.disableDirectRendering(HwDecodingMode.DECODING_ONLY))
     }
 
     @Test fun liveRecoveryNeedsBothVideoAndTimeToStop() {

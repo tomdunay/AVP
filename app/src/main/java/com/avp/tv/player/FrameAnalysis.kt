@@ -1,13 +1,9 @@
 package com.avp.tv.player
 
-import com.avp.tv.R
 import android.graphics.Bitmap
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import kotlinx.coroutines.flow.map
 import kotlin.math.abs
 
 internal enum class BarVerdict {

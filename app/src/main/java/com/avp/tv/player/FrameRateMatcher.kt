@@ -37,7 +37,7 @@ object FrameRateMatcher {
 
         // Prefer exact match (1x) or clean integer multiple (2x..5x, e.g. 23.976fps -> 23.976Hz / 47.95Hz / 120Hz)
         // and refuse to switch if no mode is within 0.5Hz of an integer multiple (prevents 24fps -> 50Hz judder).
-        val bestMatch = supported.mapNotNull { mode ->
+        val best = supported.mapNotNull { mode ->
             val r = mode.refreshRate
             val (bestRawDiff, bestScore) = (1..5).map { k ->
                 val raw = abs(r - videoFps * k)
@@ -45,8 +45,6 @@ object FrameRateMatcher {
             }.minBy { it.second }
             if (bestRawDiff <= 0.5f) mode to bestScore else null
         }.minByOrNull { it.second }?.first ?: return null
-
-        val best = bestMatch
 
         if (best.modeId != currentMode.modeId) {
             Log.d(FPS_TAG, "Switching TV refresh rate: ${currentMode.refreshRate}Hz -> ${best.refreshRate}Hz for ${videoFps}fps video")

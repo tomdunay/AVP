@@ -8,8 +8,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
 import com.avp.tv.R
-import com.avp.tv.i18n.str
 import com.avp.tv.data.iptv.IptvChannel
+import com.avp.tv.i18n.str
 import com.avp.tv.ui.components.*
 import com.avp.tv.ui.theme.AvpColors
 import kotlinx.coroutines.Dispatchers

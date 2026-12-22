@@ -84,7 +84,6 @@
     <string name="fast_scroll_overlay_sub">Afișează o literă A–Z plutitoare în timpul derulării rapide</string>
     <string name="show_hidden_files">Afișează fișierele ascunse</string>
     <string name="show_hidden_files_sub">Afișează fișierele care încep cu punct (ex. .DS_Store, .hidden)</string>
-    <string name="auto">Auto</string>
     <string name="section_share">PARTAJEAZĂ AVP</string>
     <string name="share_avp">Partajează AVP</string>
     <string name="share_avp_sub">Instalați AVP pe alt telefon sau tabletă cu un cod QR sau trimiteți-l pe un Android TV / Fire TV</string>
@@ -212,7 +211,6 @@
     <string name="network_locations_sub">Conectați-vă la partajări SMB / NAS, FTP, SFTP, WebDAV sau servere UPnP</string>
     <string name="add_server">Adaugă server</string>
     <string name="direct_url">URL direct</string>
-    <string name="scanning">Se scanează…</string>
     <string name="scan_lan">Scanează rețeaua</string>
     <string name="saved_servers">SERVERE SALVATE</string>
     <string name="no_saved_servers">Încă nu există servere salvate. Apăsați „Adaugă server” sau alegeți un dispozitiv descoperit mai jos.</string>
@@ -260,14 +258,11 @@
     <string name="unhide_all">Afișează tot</string>
     <string name="pin_country">Fixează țara</string>
     <string name="list_view">Listă</string>
-    <string name="cd_search">Caută</string>
     <string name="add_m3u">Adaugă M3U</string>
-    <string name="filter_channels_in">Filtrați canalele din %1$s…</string>
     <string name="search_countries_channels">Caută în toate canalele IPTV…</string>
     <string name="sources_unavailable">Surse IPTV indisponibile: %1$d</string>
     <string name="loading_iptv_directory">Se încarcă directorul mondial IPTV gratuit…</string>
     <string name="could_not_load_iptv">Directorul IPTV nu a putut fi încărcat</string>
-    <string name="no_channels_countries_match">Niciun canal sau țară nu corespunde cu „%1$s”</string>
     <string name="matching_channels_all">%1$s canale găsite</string>
     <string name="badge_offline">OFFLINE</string>
     <string name="badge_live">LIVE</string>
@@ -393,7 +388,6 @@
     <string name="badge_folder">DOSAR</string>
     <string name="auto_lower_bitrate">Reducere automată calitate la buffering</string>
     <string name="auto_lower_bitrate_sub">Scade automat rata de biți a fluxului când apare buffering constant</string>
-    <string name="bitrate_lowered_to">Calitate redusă la %1$s</string>
     <string name="nav_home">Acas\u0103</string>
     <string name="playback_info">Detalii redare</string>
     <string name="sleep_timer">Temporizator</string>

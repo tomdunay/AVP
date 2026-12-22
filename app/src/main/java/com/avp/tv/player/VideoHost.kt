@@ -1,27 +1,25 @@
 package com.avp.tv.player
 
-import com.avp.tv.R
 import android.app.Activity
 import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.viewinterop.AndroidView
-import com.avp.tv.ui.theme.Surface
+import com.avp.tv.R
 import kotlin.math.roundToInt
 
 /**
@@ -45,7 +43,7 @@ internal fun WindowVideoHost(activity: Activity, controller: VlcPlayerController
     DisposableEffect(host) {
         val root = activity.findViewById<ViewGroup>(android.R.id.content)
         // Index 0: behind the ComposeView
-        root.addView(host, 0, android.widget.FrameLayout.LayoutParams(0, 0))
+        root.addView(host, 0, FrameLayout.LayoutParams(0, 0))
         controller.attachView(host.videoLayout)
         onDispose {
             controller.detachView(host.videoLayout)

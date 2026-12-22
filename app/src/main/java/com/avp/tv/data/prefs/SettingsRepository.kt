@@ -1,6 +1,7 @@
 package com.avp.tv.data.prefs
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
@@ -12,14 +13,13 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.avp.tv.data.model.ColorPreset
-import com.avp.tv.data.model.enumByName
-import androidx.compose.runtime.Immutable
 import com.avp.tv.data.model.DeinterlaceMode
 import com.avp.tv.data.model.HwDecodingMode
 import com.avp.tv.data.model.ResumeMode
 import com.avp.tv.data.model.SharpeningLevel
 import com.avp.tv.data.model.SortOrder
 import com.avp.tv.data.model.ViewMode
+import com.avp.tv.data.model.enumByName
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
@@ -124,41 +124,41 @@ class SettingsRepository(private val context: Context) {
             if (err is IOException) emit(emptyPreferences()) else throw err
         }
         .map { prefs ->
-        AppSettings(
-            hwDecodingMode = enumByName(prefs[Keys.HW_DECODING], HwDecodingMode.AUTO),
-            networkCacheMs = prefs[Keys.NETWORK_CACHE_MS] ?: 1500,
-            iptvBufferMs = prefs[Keys.IPTV_BUFFER_MS] ?: 2500,
-            autoLowerBitrate = prefs[Keys.AUTO_LOWER_BITRATE] ?: true,
-            audioPassthrough = prefs[Keys.AUDIO_PASSTHROUGH] ?: false,
-            skipIntervalSeconds = prefs[Keys.SKIP_INTERVAL] ?: 10,
-            resumeMode = enumByName(prefs[Keys.RESUME_MODE], ResumeMode.AUTO),
-            skipIntro = prefs[Keys.SKIP_INTRO] ?: true,
-            learnIntros = prefs[Keys.LEARN_INTROS] ?: false,
-            autoPlayNext = prefs[Keys.AUTO_PLAY_NEXT] ?: true,
-            defaultViewMode = enumByName(prefs[Keys.VIEW_MODE], ViewMode.LIST),
-            defaultSortOrder = enumByName(prefs[Keys.SORT_ORDER], SortOrder.NAME_ASC),
-            showHiddenFiles = prefs[Keys.SHOW_HIDDEN] ?: false,
-            showAlphabetOverlay = prefs[Keys.SHOW_ALPHABET_OVERLAY] ?: true,
-            sharpeningLevel = enumByName(prefs[Keys.SHARPENING], SharpeningLevel.OFF),
-            debandingEnabled = prefs[Keys.DEBANDING] ?: false,
-            colorPreset = enumByName(prefs[Keys.COLOR_PRESET], ColorPreset.STANDARD),
-            deinterlaceMode = enumByName(prefs[Keys.DEINTERLACE], DeinterlaceMode.AUTO),
-            autoFrameRateMatch = prefs[Keys.AUTO_FPS] ?: false,
-            passwordProtectEnabled = prefs[Keys.PASSWORD_ENABLED] ?: false,
-            appPassword = prefs[Keys.APP_PASSWORD] ?: "",
-            customIptvUrls = prefs[Keys.CUSTOM_IPTV_URLS] ?: emptySet(),
-            pinnedIptvCountries = prefs[Keys.PINNED_IPTV_COUNTRIES] ?: emptySet(),
-            pinnedIptvChannels = prefs[Keys.PINNED_IPTV_CHANNELS] ?: emptySet(),
-            hiddenIptvChannels = prefs[Keys.HIDDEN_IPTV_CHANNELS] ?: emptySet(),
-            iptvChannelGridView = prefs[Keys.IPTV_CHANNEL_GRID_VIEW] ?: false,
-            customStartScreenEnabled = prefs[Keys.CUSTOM_START_SCREEN_ENABLED] ?: false,
-            customStartScreen = prefs[Keys.CUSTOM_START_SCREEN] ?: "NETWORK",
-            folderLayouts = prefs[Keys.FOLDER_LAYOUTS].orEmpty(),
-            interfaceScale = (prefs[Keys.INTERFACE_SCALE] ?: 100).coerceIn(90, 120),
-            highContrast = prefs[Keys.HIGH_CONTRAST] ?: false,
-            navRailHidden = prefs[Keys.NAV_RAIL_HIDDEN] ?: false
-        )
-    }
+            AppSettings(
+                hwDecodingMode = enumByName(prefs[Keys.HW_DECODING], HwDecodingMode.AUTO),
+                networkCacheMs = prefs[Keys.NETWORK_CACHE_MS] ?: 1500,
+                iptvBufferMs = prefs[Keys.IPTV_BUFFER_MS] ?: 2500,
+                autoLowerBitrate = prefs[Keys.AUTO_LOWER_BITRATE] ?: true,
+                audioPassthrough = prefs[Keys.AUDIO_PASSTHROUGH] ?: false,
+                skipIntervalSeconds = prefs[Keys.SKIP_INTERVAL] ?: 10,
+                resumeMode = enumByName(prefs[Keys.RESUME_MODE], ResumeMode.AUTO),
+                skipIntro = prefs[Keys.SKIP_INTRO] ?: true,
+                learnIntros = prefs[Keys.LEARN_INTROS] ?: false,
+                autoPlayNext = prefs[Keys.AUTO_PLAY_NEXT] ?: true,
+                defaultViewMode = enumByName(prefs[Keys.VIEW_MODE], ViewMode.LIST),
+                defaultSortOrder = enumByName(prefs[Keys.SORT_ORDER], SortOrder.NAME_ASC),
+                showHiddenFiles = prefs[Keys.SHOW_HIDDEN] ?: false,
+                showAlphabetOverlay = prefs[Keys.SHOW_ALPHABET_OVERLAY] ?: true,
+                sharpeningLevel = enumByName(prefs[Keys.SHARPENING], SharpeningLevel.OFF),
+                debandingEnabled = prefs[Keys.DEBANDING] ?: false,
+                colorPreset = enumByName(prefs[Keys.COLOR_PRESET], ColorPreset.STANDARD),
+                deinterlaceMode = enumByName(prefs[Keys.DEINTERLACE], DeinterlaceMode.AUTO),
+                autoFrameRateMatch = prefs[Keys.AUTO_FPS] ?: false,
+                passwordProtectEnabled = prefs[Keys.PASSWORD_ENABLED] ?: false,
+                appPassword = prefs[Keys.APP_PASSWORD] ?: "",
+                customIptvUrls = prefs[Keys.CUSTOM_IPTV_URLS] ?: emptySet(),
+                pinnedIptvCountries = prefs[Keys.PINNED_IPTV_COUNTRIES] ?: emptySet(),
+                pinnedIptvChannels = prefs[Keys.PINNED_IPTV_CHANNELS] ?: emptySet(),
+                hiddenIptvChannels = prefs[Keys.HIDDEN_IPTV_CHANNELS] ?: emptySet(),
+                iptvChannelGridView = prefs[Keys.IPTV_CHANNEL_GRID_VIEW] ?: false,
+                customStartScreenEnabled = prefs[Keys.CUSTOM_START_SCREEN_ENABLED] ?: false,
+                customStartScreen = prefs[Keys.CUSTOM_START_SCREEN] ?: "NETWORK",
+                folderLayouts = prefs[Keys.FOLDER_LAYOUTS].orEmpty(),
+                interfaceScale = (prefs[Keys.INTERFACE_SCALE] ?: 100).coerceIn(90, 120),
+                highContrast = prefs[Keys.HIGH_CONTRAST] ?: false,
+                navRailHidden = prefs[Keys.NAV_RAIL_HIDDEN] ?: false
+            )
+        }
 
     suspend fun <T> set(key: Preferences.Key<T>, value: T) {
         context.avpDataStore.edit { it[key] = value }

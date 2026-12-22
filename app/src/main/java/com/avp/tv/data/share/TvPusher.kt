@@ -1,10 +1,10 @@
 package com.avp.tv.data.share
 
-import com.avp.tv.i18n.str
-import com.avp.tv.R
 import android.content.Context
 import android.net.wifi.WifiManager
 import android.os.Build
+import com.avp.tv.R
+import com.avp.tv.i18n.str
 import dadb.AdbKeyPair
 import dadb.Dadb
 import kotlinx.coroutines.CancellationException
@@ -16,8 +16,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicReference
 import okio.Buffer
 import okio.BufferedSource
 import okio.ForwardingSource
@@ -25,8 +23,13 @@ import okio.buffer
 import okio.source
 import java.io.File
 import java.io.IOException
+import java.lang.reflect.Field
+import java.lang.reflect.InvocationTargetException
+import java.lang.reflect.Method
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /** A device on the local network with ADB-over-network listening (Fire TV, Android TV, etc.). */
 data class AdbTarget(val host: String, val port: Int = ADB_PORT)
@@ -232,7 +235,7 @@ class TvPusher(context: Context) {
                 try {
                     writeWrite.invoke(writer, localId, remoteId, packet, 0, n)
                     nextMessage.invoke(stream, CMD_OKAY)
-                } catch (e: java.lang.reflect.InvocationTargetException) {
+                } catch (e: InvocationTargetException) {
                     throw (e.targetException as? IOException) ?: IOException(e.targetException.message, e.targetException)
                 }
                 remaining -= n
@@ -256,12 +259,12 @@ class TvPusher(context: Context) {
     companion object {
         private class DadbReflectionHandles(
             val streamClass: Class<*>,
-            val nextMessage: java.lang.reflect.Method,
-            val maxPayloadField: java.lang.reflect.Field,
-            val writerField: java.lang.reflect.Field,
-            val localIdField: java.lang.reflect.Field,
-            val remoteIdField: java.lang.reflect.Field,
-            val writeWrite: java.lang.reflect.Method
+            val nextMessage: Method,
+            val maxPayloadField: Field,
+            val writerField: Field,
+            val localIdField: Field,
+            val remoteIdField: Field,
+            val writeWrite: Method
         )
 
         private val cachedDadbHandles: DadbReflectionHandles? by lazy {

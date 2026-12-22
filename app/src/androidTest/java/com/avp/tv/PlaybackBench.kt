@@ -1,5 +1,6 @@
 package com.avp.tv
 
+import android.net.Uri
 import android.os.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -9,9 +10,10 @@ import com.avp.tv.data.prefs.AppSettings
 import com.avp.tv.player.*
 import com.avp.tv.ui.PlaybackSession
 import com.avp.tv.ui.theme.AvpTheme
-import java.io.File
-import java.util.concurrent.atomic.AtomicReference
 import org.junit.*
+import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 class PlaybackBench {
     @get:Rule val compose = createComposeRule()
@@ -27,10 +29,10 @@ class PlaybackBench {
         val uhd = args.getString("uhd") == "true"
         val clips = if (network != null) listOf(NetworkFileItem.video(network, "Stream", "", NetworkProtocol.HTTP))
             else (if (uhd) listOf("uhd") else listOf("24","30","60")).map { fps ->
-            val file = File(context.cacheDir, "$fps.mp4")
-            instrumentation.context.assets.open(file.name).use { src -> file.outputStream().use { src.copyTo(it) } }
-            NetworkFileItem.video(android.net.Uri.fromFile(file).toString(), file.name, "", NetworkProtocol.HTTP, 0)
-        }
+                val file = File(context.cacheDir, "$fps.mp4")
+                instrumentation.context.assets.open(file.name).use { src -> file.outputStream().use { src.copyTo(it) } }
+                NetworkFileItem.video(Uri.fromFile(file).toString(), file.name, "", NetworkProtocol.HTTP, 0)
+            }
         val active = mutableStateOf(-1)
         val ref = AtomicReference<VlcPlayerController>()
         val modes = listOf(HwDecodingMode.AUTO,HwDecodingMode.DECODING_ONLY,HwDecodingMode.FULL)
@@ -59,7 +61,7 @@ class PlaybackBench {
             val player = ref.get()
             val advanced = until(if (network != null) 30000 else 10000) { player.currentPositionMs()>100 }
             val first = now()-start
-            var pixels = java.util.concurrent.atomic.AtomicBoolean()
+            var pixels = AtomicBoolean()
             if (advanced) compose.runOnUiThread {
                 player.captureAnalysisBitmap { bmp ->
                     if (bmp!=null) { pixels.set((10..150 step 10).any { (bmp.getPixel(it,45) and 0xffffff)>0 }); bmp.recycle() }

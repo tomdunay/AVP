@@ -1,8 +1,6 @@
 package com.avp.tv.player
 
-import com.avp.tv.R
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,9 +22,9 @@ import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
-import com.avp.tv.ui.theme.Surface
 import androidx.tv.material3.Text
 import com.avp.tv.ui.theme.AvpColors
+import com.avp.tv.ui.theme.Surface
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -45,7 +42,7 @@ internal fun HudIconButton(
         colors = ClickableSurfaceDefaults.colors(
             containerColor = if (primary) AvpColors.Primary else Color.White.copy(alpha = 0.16f),
             focusedContainerColor = if (primary) AvpColors.PrimaryGlow else AvpColors.Primary,
-            contentColor = if (primary) Color(0xFF061124) else Color.White,
+            contentColor = if (primary) AvpColors.OnAccent else Color.White,
             focusedContentColor = Color.White
         ),
         modifier = modifier.size(if (primary) 52.dp else 44.dp)

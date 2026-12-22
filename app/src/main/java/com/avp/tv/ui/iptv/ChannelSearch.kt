@@ -1,8 +1,8 @@
 package com.avp.tv.ui.iptv
 
 import com.avp.tv.data.iptv.*
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.launch

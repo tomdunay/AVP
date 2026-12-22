@@ -3,8 +3,10 @@ package com.avp.tv.i18n
 import android.app.Activity
 import android.content.Context
 import android.content.res.Configuration
+import android.content.res.Resources
 import android.os.LocaleList
 import androidx.annotation.StringRes
+import androidx.core.content.edit
 import java.util.Locale
 
 /**
@@ -50,13 +52,13 @@ object AppLanguage {
     /** Saves the choice and rebuilds the UI in the new language. */
     fun set(activity: Activity, tag: String) {
         if (tag == currentTag(activity)) return
-        activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_TAG, tag).apply()
+        activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putString(KEY_TAG, tag) }
         Strings.init(wrap(activity.applicationContext))
         activity.recreate()
     }
 
     private fun systemLocale(): Locale =
-        android.content.res.Resources.getSystem().configuration.locales.get(0) ?: Locale.ENGLISH
+        Resources.getSystem().configuration.locales.get(0) ?: Locale.ENGLISH
 }
 
 /**
@@ -65,7 +67,7 @@ object AppLanguage {
  */
 object Strings {
     @Volatile
-    private var resources: android.content.res.Resources? = null
+    private var resources: Resources? = null
 
     fun init(localized: Context) {
         resources = localized.resources

@@ -1,7 +1,5 @@
 package com.avp.tv.ui.share
 
-import com.avp.tv.i18n.str
-import com.avp.tv.R
 import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -34,9 +32,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
@@ -47,10 +45,12 @@ import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.avp.tv.R
 import com.avp.tv.data.share.AdbTarget
 import com.avp.tv.data.share.ApkShareServer
 import com.avp.tv.data.share.ShareSupport
 import com.avp.tv.data.share.TvPusher
+import com.avp.tv.i18n.str
 import com.avp.tv.ui.theme.AvpColors
 import com.avp.tv.ui.theme.Surface
 import com.google.zxing.BarcodeFormat
@@ -362,7 +362,7 @@ private fun ActionButton(label: String, enabled: Boolean, primary: Boolean = tru
         colors = ClickableSurfaceDefaults.colors(
             containerColor = if (primary) AvpColors.Primary else AvpColors.Surface,
             focusedContainerColor = AvpColors.PrimaryGlow,
-            contentColor = if (primary) Color(0xFF061124) else AvpColors.TextPrimary,
+            contentColor = if (primary) AvpColors.OnAccent else AvpColors.TextPrimary,
             focusedContentColor = Color.White,
             disabledContainerColor = AvpColors.Surface,
             disabledContentColor = AvpColors.TextMuted

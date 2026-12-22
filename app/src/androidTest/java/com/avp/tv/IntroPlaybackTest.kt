@@ -1,5 +1,6 @@
 package com.avp.tv
 
+import android.net.Uri
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
@@ -11,8 +12,11 @@ import com.avp.tv.data.prefs.AppSettings
 import com.avp.tv.player.*
 import com.avp.tv.ui.PlaybackSession
 import com.avp.tv.ui.theme.AvpTheme
-import java.util.concurrent.atomic.AtomicReference
 import org.junit.*
+import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicReference
 
 @OptIn(ExperimentalTestApi::class)
 class IntroPlaybackTest {
@@ -22,7 +26,7 @@ class IntroPlaybackTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         Assume.assumeTrue(context.packageName.endsWith(".lab"))
         val file = silentClip(context.cacheDir, "Demo.S01E02.wav", 100)
-        val item = NetworkFileItem.video(android.net.Uri.fromFile(file).toString(), file.name, "", NetworkProtocol.HTTP, 0)
+        val item = NetworkFileItem.video(Uri.fromFile(file).toString(), file.name, "", NetworkProtocol.HTTP, 0)
         val saved = IntroPlayback(context, seasonKey(item.fullUri, "Demo.S01E01.mkv", ""))
         saved.pending = 0L
         saved.markEnd(40000)
@@ -58,16 +62,16 @@ class IntroPlaybackTest {
         Assume.assumeTrue(context.packageName.endsWith(".lab") &&
             InstrumentationRegistry.getArguments().getString("testAudio") == "true")
         val file = silentClip(context.cacheDir, "spectrum.wav", 25)
-        java.io.RandomAccessFile(file, "rw").use { out ->
+        RandomAccessFile(file, "rw").use { out ->
             out.seek(44)
-            val tone = java.nio.ByteBuffer.allocate(25 * 16000).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            val tone = ByteBuffer.allocate(25 * 16000).order(ByteOrder.LITTLE_ENDIAN)
             repeat(25 * 8000) { i ->
                 val freq = 320 + (i / 2400 % 10) * 185
                 tone.putShort((8000 * kotlin.math.sin(i * freq.toDouble() * Math.PI / 4000)).toInt().toShort())
             }
             out.write(tone.array())
         }
-        val item = NetworkFileItem.video(android.net.Uri.fromFile(file).toString(), file.name, "", NetworkProtocol.HTTP, 0)
+        val item = NetworkFileItem.video(Uri.fromFile(file).toString(), file.name, "", NetworkProtocol.HTTP, 0)
         val ref = AtomicReference<VlcPlayerController>()
         compose.setContent {
             AvpTheme {

@@ -1,5 +1,6 @@
 package com.avp.tv
 
+import android.net.Uri
 import androidx.test.platform.app.InstrumentationRegistry
 import com.avp.tv.data.model.NetworkProtocol
 import com.avp.tv.data.model.NetworkServer
@@ -15,7 +16,7 @@ class FolderReturnTest {
         Assume.assumeTrue(target != null)
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as AvpApplication
         Assume.assumeTrue(app.packageName.endsWith(".lab"))
-        val uri = android.net.Uri.parse(requireNotNull(target))
+        val uri = Uri.parse(requireNotNull(target))
         require(uri.scheme == "smb" && uri.userInfo == null && uri.pathSegments.size >= 3)
         val server = NetworkServer(name = "Test", protocol = NetworkProtocol.SMB, host = requireNotNull(uri.host))
         runBlocking {

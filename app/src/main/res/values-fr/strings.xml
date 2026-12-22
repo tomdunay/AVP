@@ -84,7 +84,6 @@
     <string name="fast_scroll_overlay_sub">Affiche une lettre A–Z flottante pendant le défilement rapide</string>
     <string name="show_hidden_files">Afficher les fichiers cachés</string>
     <string name="show_hidden_files_sub">Affiche les fichiers commençant par un point (ex. .DS_Store, .hidden)</string>
-    <string name="auto">Auto</string>
     <string name="section_share">PARTAGER AVP</string>
     <string name="share_avp">Partager AVP</string>
     <string name="share_avp_sub">Installez AVP sur un autre téléphone ou tablette avec un QR code, ou envoyez-le sur une Android TV / Fire TV</string>
@@ -212,7 +211,6 @@
     <string name="network_locations_sub">Connectez-vous à des partages SMB / NAS, FTP, SFTP, WebDAV ou des serveurs UPnP</string>
     <string name="add_server">Ajouter un serveur</string>
     <string name="direct_url">URL directe</string>
-    <string name="scanning">Recherche…</string>
     <string name="scan_lan">Analyser le réseau</string>
     <string name="saved_servers">SERVEURS ENREGISTRÉS</string>
     <string name="no_saved_servers">Aucun serveur enregistré. Cliquez sur « Ajouter un serveur » ou choisissez un appareil détecté ci-dessous.</string>
@@ -260,14 +258,11 @@
     <string name="unhide_all">Tout afficher</string>
     <string name="pin_country">Épingler le pays</string>
     <string name="list_view">Liste</string>
-    <string name="cd_search">Rechercher</string>
     <string name="add_m3u">Ajouter M3U</string>
-    <string name="filter_channels_in">Filtrer les chaînes de %1$s…</string>
     <string name="search_countries_channels">Rechercher dans toutes les chaînes IPTV…</string>
     <string name="sources_unavailable">Sources IPTV indisponibles : %1$d</string>
     <string name="loading_iptv_directory">Chargement de l\'annuaire IPTV gratuit mondial…</string>
     <string name="could_not_load_iptv">Impossible de charger l\'annuaire IPTV</string>
-    <string name="no_channels_countries_match">Aucune chaîne ni aucun pays ne correspond à « %1$s »</string>
     <string name="matching_channels_all">%1$s chaînes trouvées</string>
     <string name="badge_offline">HORS LIGNE</string>
     <string name="badge_live">DIRECT</string>
@@ -393,7 +388,6 @@
     <string name="badge_folder">DOSSIER</string>
     <string name="auto_lower_bitrate">Réduire la qualité si mise en mémoire tampon</string>
     <string name="auto_lower_bitrate_sub">Réduire automatiquement le débit du flux en cas de mises en mémoire tampon répétées</string>
-    <string name="bitrate_lowered_to">Qualité réduite à %1$s</string>
     <string name="nav_home">Accueil</string>
     <string name="playback_info">Détails de lecture</string>
     <string name="sleep_timer">Minuterie</string>

@@ -5,12 +5,14 @@ import android.media.audiofx.Visualizer
 import android.util.Base64
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.edit
 import com.avp.tv.data.prefs.AppSettings
 import com.avp.tv.ui.PlaybackSession
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import java.nio.ByteBuffer
+import java.util.UUID
 
 internal class IntroPlayback(private val context: Context, val key: String?) {
     private val prefs by lazy { context.getSharedPreferences("intro_marks", Context.MODE_PRIVATE) }
@@ -34,7 +36,7 @@ internal class IntroPlayback(private val context: Context, val key: String?) {
     fun markEnd(end: Long) {
         val start = pending ?: return
         if (key == null || end - start !in 2000..240000) return
-        prefs.edit().putLong("$key.start", start).putLong("$key.end", end).apply()
+        prefs.edit { putLong("$key.start", start).putLong("$key.end", end) }
         manual = Intro(start, end)
         pending = null
         dismissed = false
@@ -42,8 +44,9 @@ internal class IntroPlayback(private val context: Context, val key: String?) {
 
     fun forget() {
         if (key == null) return
-        prefs.edit().remove("$key.start").remove("$key.end").remove("$key.sample")
-            .remove("$key.episode").remove("$key.song").apply()
+        prefs.edit {
+            for (name in listOf("start", "end", "sample", "episode", "song")) remove("$key.$name")
+        }
         manual = null
         learned = null
         pending = null
@@ -70,7 +73,7 @@ internal class IntroPlayback(private val context: Context, val key: String?) {
         val sessionId = controller.introSessionId ?: return
         if (key == null || sessionId <= 0 || controller.currentPositionMs() >= 240000) return
         val theme = read("$key.song")
-        val episode = java.util.UUID.nameUUIDFromBytes(uri.toByteArray()).toString()
+        val episode = UUID.nameUUIDFromBytes(uri.toByteArray()).toString()
         if (theme == null && episode == prefs.getString("$key.episode", null)) return
         val frames = IntArray(IntroMatch.FRAMES)
         val hit = withContext(Dispatchers.Default) {
@@ -84,9 +87,9 @@ internal class IntroPlayback(private val context: Context, val key: String?) {
                 IntroMatch.learn(previous, frames)
             }
             if (match != null) {
-                prefs.edit().putString("$key.song", encode(match)).remove("$key.sample").remove("$key.episode").apply()
+                prefs.edit { putString("$key.song", encode(match)).remove("$key.sample").remove("$key.episode") }
             } else {
-                prefs.edit().putString("$key.sample", encode(frames)).putString("$key.episode", episode).apply()
+                prefs.edit { putString("$key.sample", encode(frames)).putString("$key.episode", episode) }
             }
             hasSong = true
         }

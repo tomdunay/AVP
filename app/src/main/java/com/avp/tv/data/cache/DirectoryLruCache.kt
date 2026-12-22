@@ -45,11 +45,6 @@ class DirectoryLruCache(private val maxEntries: Int = 64) {
     }
 
     @Synchronized
-    fun invalidate(key: String) {
-        map.remove(key)
-    }
-
-    @Synchronized
     fun invalidateWhere(predicate: (String) -> Boolean) {
         val it = map.keys.iterator()
         while (it.hasNext()) {

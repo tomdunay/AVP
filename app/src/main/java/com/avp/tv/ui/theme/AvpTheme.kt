@@ -1,6 +1,7 @@
 package com.avp.tv.ui.theme
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -12,7 +13,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Typography
 import androidx.tv.material3.darkColorScheme
 
-internal val LocalHighContrast = androidx.compose.runtime.staticCompositionLocalOf { false }
+internal val LocalHighContrast = staticCompositionLocalOf { false }
 
 object AvpColors {
     val Background = Color(0xFF090C12)
@@ -29,6 +30,11 @@ object AvpColors {
     val TextSecondary = Color(0xFF94A3B8)
     val TextMuted = Color(0xFF8999AF)
     val Divider = Color(0xFF1F2A3E)
+
+    /** Dark text and icons on a bright [Primary] or [Secondary] button. */
+    val OnAccent = Color(0xFF061124)
+    val PipAccent = Color(0xFF9B7BFF)
+    val Watched = Color(0xFF4ADE80)
 
     val AmbientBackdrop = Brush.linearGradient(
         colors = listOf(Color(0xFF0E1626), Color(0xFF090C12), Color(0xFF080A0F)),

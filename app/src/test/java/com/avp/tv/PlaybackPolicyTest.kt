@@ -1,13 +1,19 @@
 package com.avp.tv
 
-import com.avp.tv.data.model.ResumeMode
+import com.avp.tv.data.iptv.*
 import com.avp.tv.data.model.HwDecodingMode
+import com.avp.tv.data.model.ResumeMode
+import com.avp.tv.data.prefs.AppSettings
+import com.avp.tv.data.prefs.PortableSettings
+import com.avp.tv.player.DevicePlaybackProfile
 import com.avp.tv.player.FrameRateMatcher
 import com.avp.tv.ui.PlaybackPolicy
+import com.avp.tv.ui.browser.Episodes
 import com.avp.tv.ui.iptv.ChannelSearch
-import com.avp.tv.data.iptv.*
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.last
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -21,8 +27,8 @@ class PlaybackPolicyTest {
     }
 
     @Test fun decoderOverrides() {
-        val fire = com.avp.tv.player.DevicePlaybackProfile(false, true)
-        val old = com.avp.tv.player.DevicePlaybackProfile(true, false)
+        val fire = DevicePlaybackProfile(false, true)
+        val old = DevicePlaybackProfile(true, false)
         assertTrue(fire.disableDirectRendering(HwDecodingMode.AUTO))
         assertFalse(fire.disableDirectRendering(HwDecodingMode.FULL))
         assertTrue(fire.disableDirectRendering(HwDecodingMode.FULL, filters = true))
@@ -32,19 +38,19 @@ class PlaybackPolicyTest {
     }
 
     @Test fun settingsExportOnlyIncludesPortableOptions() {
-        val codec = com.avp.tv.data.prefs.PortableSettings
-        val settings = com.avp.tv.data.prefs.AppSettings(appPassword = "excluded", highContrast = true,
+        val codec = PortableSettings
+        val settings = AppSettings(appPassword = "excluded", highContrast = true,
             customIptvUrls = setOf("excluded"), skipIntervalSeconds = 30)
         val raw = codec.encode(settings)
         assertFalse(raw.contains("excluded"))
         val copy = codec.decode(raw)
         assertTrue(copy.highContrast)
         assertEquals(30, copy.skipIntervalSeconds)
-        assertTrue(runCatching { codec.decode(org.json.JSONObject(raw).put("scale", 500).toString()) }.isFailure)
+        assertTrue(runCatching { codec.decode(JSONObject(raw).put("scale", 500).toString()) }.isFailure)
     }
 
     @Test fun episodeFormats() {
-        val episodes = com.avp.tv.ui.browser.Episodes
+        val episodes = Episodes
         assertEquals("Show Name S01 E04-E05", episodes.parse("Show.Name.S01E04-E05.mkv", "")?.label)
         assertEquals("Show S01 E04", episodes.parse("Show - 1x04.mp4", "")?.label)
         assertEquals("Show S01 E04", episodes.parse("Episode 04.mkv", "Show/Season 01")?.label)
@@ -90,7 +96,7 @@ class PlaybackPolicyTest {
         com.avp.tv.ui.iptv.searchCatalog(IptvSource.XUMO, listOf(IptvCountryGroup("US", listOf(
             IptvChannel("now", "News now", "now", "US"))))) { source ->
             most = maxOf(most, ++running)
-            kotlinx.coroutines.delay(if (source == slow) 60_000 else 100)
+            delay(if (source == slow) 60_000 else 100)
             running--
             Result.success(listOf(IptvCountryGroup("US", listOf(
                 IptvChannel(source.name, "News ${source.name}", source.name, "US")))))

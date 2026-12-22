@@ -5,6 +5,7 @@ import com.avp.tv.data.model.FileFormatUtils
 import com.avp.tv.data.model.NetworkProtocol
 import com.avp.tv.data.model.NetworkServer
 import com.avp.tv.data.network.SmbBrowser
+import com.avp.tv.player.AdaptiveQualityTier
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -108,20 +109,20 @@ class BugFixRegressionTest {
     @Test
     fun adaptiveQualityTier_stepsDownStrictlyBelowCurrentHeight() {
         assertEquals(
-            com.avp.tv.player.AdaptiveQualityTier.CAP_720P,
-            com.avp.tv.player.AdaptiveQualityTier.AUTO.nextLowerForHeight(1080)
+            AdaptiveQualityTier.CAP_720P,
+            AdaptiveQualityTier.AUTO.nextLowerForHeight(1080)
         )
         assertEquals(
-            com.avp.tv.player.AdaptiveQualityTier.CAP_480P,
-            com.avp.tv.player.AdaptiveQualityTier.AUTO.nextLowerForHeight(720)
+            AdaptiveQualityTier.CAP_480P,
+            AdaptiveQualityTier.AUTO.nextLowerForHeight(720)
         )
         assertEquals(
-            com.avp.tv.player.AdaptiveQualityTier.CAP_360P,
-            com.avp.tv.player.AdaptiveQualityTier.CAP_480P.nextLowerForHeight(480)
+            AdaptiveQualityTier.CAP_360P,
+            AdaptiveQualityTier.CAP_480P.nextLowerForHeight(480)
         )
         assertEquals(
             null,
-            com.avp.tv.player.AdaptiveQualityTier.AUTO.nextLowerForHeight(360)
+            AdaptiveQualityTier.AUTO.nextLowerForHeight(360)
         )
     }
 }

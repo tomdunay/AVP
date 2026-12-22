@@ -1,12 +1,12 @@
 package com.avp.tv.data.network
 
-import com.avp.tv.i18n.str
-import com.avp.tv.R
 import android.util.Log
+import com.avp.tv.R
 import com.avp.tv.data.model.FileFormatUtils
 import com.avp.tv.data.model.NetworkFileItem
 import com.avp.tv.data.model.NetworkProtocol
 import com.avp.tv.data.model.NetworkServer
+import com.avp.tv.i18n.str
 import com.hierynomus.msfscc.FileAttributes
 import com.hierynomus.smbj.SMBClient
 import com.hierynomus.smbj.SmbConfig
