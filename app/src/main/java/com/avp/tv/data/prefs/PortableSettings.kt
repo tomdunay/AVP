@@ -20,6 +20,7 @@ object PortableSettings {
         put("network", s.networkCacheMs)
         put("live", s.iptvBufferMs)
         put("adaptive", s.autoLowerBitrate)
+        put("bitstream", s.showBitstreamSelector)
     }.toString(2)
 
     fun decode(text: String): AppSettings {
@@ -38,7 +39,8 @@ object PortableSettings {
             iptvChannelGridView = json.getBoolean("grid"),
             networkCacheMs = json.getInt("network").also { require(it in 500..6000) },
             iptvBufferMs = json.getInt("live").also { require(it in 500..15000) },
-            autoLowerBitrate = json.getBoolean("adaptive")
+            autoLowerBitrate = json.getBoolean("adaptive"),
+            showBitstreamSelector = json.optBoolean("bitstream", false)
         )
     }
 }

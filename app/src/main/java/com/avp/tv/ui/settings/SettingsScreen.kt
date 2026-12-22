@@ -182,6 +182,15 @@ fun SettingsScreen(
 
         item {
             SettingToggleRow(
+                title = str(R.string.show_bitstream_selector),
+                subtitle = str(R.string.show_bitstream_selector_sub),
+                checked = settings.showBitstreamSelector,
+                onClick = { prefs.setPref(Keys.SHOW_BITSTREAM_SELECTOR, !settings.showBitstreamSelector) }
+            )
+        }
+
+        item {
+            SettingToggleRow(
                 title = str(R.string.hdmi_passthrough),
                 subtitle = str(R.string.hdmi_passthrough_sub),
                 checked = settings.audioPassthrough,

@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
@@ -170,7 +171,11 @@ fun ContinueWatchingScreen(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
-                                            imageVector = if (entry.completed) Icons.Rounded.CheckCircle else Icons.Rounded.PlayArrow,
+                                            imageVector = when {
+                                                entry.completed -> Icons.Rounded.CheckCircle
+                                                entry.durationMs <= 0L -> Icons.Rounded.LiveTv
+                                                else -> Icons.Rounded.PlayArrow
+                                            },
                                             contentDescription = null,
                                             tint = if (entry.completed) AvpColors.Secondary else AvpColors.Primary,
                                             modifier = Modifier.size(24.dp)
@@ -184,10 +189,13 @@ fun ContinueWatchingScreen(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
-                                        val statusText = if (entry.completed) {
-                                            str(R.string.completed_play_again)
-                                        } else {
-                                            "${FileFormatUtils.formatDuration(entry.positionMs)} / ${FileFormatUtils.formatDuration(entry.durationMs)}"
+                                        val statusText = when {
+                                            entry.completed -> str(R.string.completed_play_again)
+                                            entry.durationMs <= 0L -> {
+                                                val group = entry.parentPath.takeIf { it.isNotBlank() && !it.contains("://") }
+                                                if (group != null) "${str(R.string.badge_live)} · $group" else str(R.string.badge_live)
+                                            }
+                                            else -> "${FileFormatUtils.formatDuration(entry.positionMs)} / ${FileFormatUtils.formatDuration(entry.durationMs)}"
                                         }
                                         Text(
                                             text = statusText,

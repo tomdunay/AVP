@@ -113,14 +113,22 @@ private fun Tile(icon: ImageVector, name: String, detail: String, accent: Color,
 @Composable
 internal fun RecentTile(entry: WatchHistoryEntity, onLongClick: (() -> Unit)? = null, open: () -> Unit) {
     val started = !entry.completed && entry.positionMs > 5000 && entry.durationMs > 0
-    val length = if (entry.durationMs > 0) FileFormatUtils.formatDuration(entry.durationMs) else ""
+    val length = when {
+        entry.durationMs > 0 -> FileFormatUtils.formatDuration(entry.durationMs)
+        entry.parentPath.isNotBlank() && !entry.parentPath.contains("://") -> "${str(R.string.badge_live)} · ${entry.parentPath}"
+        else -> str(R.string.badge_live)
+    }
     Surface(onClick = open, onLongClick = onLongClick, shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
         colors = ClickableSurfaceDefaults.colors(containerColor = AvpColors.SurfaceElevated,
             focusedContainerColor = AvpColors.SurfaceFocused)) {
         Box(Modifier.size(190.dp, 116.dp)) {
             TilePicture(entry.uri, Modifier.matchParentSize())
             Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
-                Icon(if (entry.completed) Icons.Rounded.CheckCircle else Icons.Rounded.PlayCircleFilled, null,
+                Icon(when {
+                    entry.completed -> Icons.Rounded.CheckCircle
+                    entry.durationMs <= 0L -> Icons.Rounded.LiveTv
+                    else -> Icons.Rounded.PlayCircleFilled
+                }, null,
                     tint = AvpColors.Secondary)
                 Text(entry.title, maxLines = 2, overflow = TextOverflow.Ellipsis, color = AvpColors.TextPrimary)
                 Text(if (started) FileFormatUtils.formatDuration(entry.positionMs) + " / " + length else length,

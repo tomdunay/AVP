@@ -27,6 +27,7 @@ import com.avp.tv.data.prefs.AppSettings
 import com.avp.tv.data.prefs.PasswordHasher
 import com.avp.tv.data.prefs.PrefWriter
 import com.avp.tv.i18n.str
+import com.avp.tv.player.isVideoFileUrl
 import com.avp.tv.ui.browser.Episodes
 import com.avp.tv.ui.browser.VideoFrames
 import com.avp.tv.ui.iptv.ChannelDirectory
@@ -472,7 +473,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
         }
         val index = playlist.indexOfFirst { it.fullUri == channel.streamUrl }.coerceAtLeast(0)
         val prev = _playbackSession.value?.takeIf { it.isIptv }?.currentItem
-        _playbackSession.value = PlaybackSession(
+        startSession(PlaybackSession(
             currentItem = playlist[index],
             playlist = playlist,
             currentIndex = index,
@@ -482,7 +483,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
             parentPath = channel.country,
             isIptv = true,
             previousChannelItem = prev?.takeIf { it.fullUri != channel.streamUrl }
-        )
+        ))
     }
 
     fun jumpToLastChannel(): Boolean {
@@ -1009,6 +1010,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
     private fun startSession(session: PlaybackSession) {
         lastPlaybackSession = session
         _playbackSession.value = session
+        if (session.isIptv || (session.server == null && FileFormatUtils.isStreamUri(session.currentItem.fullUri))) {
+            recordStreamHistory(session)
+        }
+    }
+
+    private fun recordStreamHistory(session: PlaybackSession) {
+        if (isVideoFileUrl(session.currentItem.fullUri)) return
+        viewModelScope.launch {
+            db.watchHistoryDao().upsert(
+                WatchHistoryEntity(
+                    uri = session.currentItem.fullUri,
+                    title = session.currentItem.name,
+                    serverId = session.currentItem.serverId,
+                    parentPath = session.parentPath,
+                    positionMs = 0L,
+                    durationMs = 0L,
+                    lastPlayedMs = System.currentTimeMillis(),
+                    completed = false
+                )
+            )
+        }
     }
 
     private suspend fun loadSavedServer(serverId: Long): NetworkServer? =
@@ -1152,9 +1174,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
 
     fun saveWatchProgress(positionMs: Long, durationMs: Long) {
         val session = _playbackSession.value ?: lastPlaybackSession ?: return
-        if (session.isIptv) return
-        if (durationMs <= 0L) return
-        val completed = PlaybackPolicy.completed(positionMs, durationMs)
+        val isLiveStream = (session.isIptv || (session.server == null && FileFormatUtils.isStreamUri(session.currentItem.fullUri))) &&
+            !isVideoFileUrl(session.currentItem.fullUri)
+        val effectiveDuration = if (isLiveStream || durationMs <= 0L) 0L else durationMs
+        val completed = if (effectiveDuration > 0L) PlaybackPolicy.completed(positionMs, effectiveDuration) else false
+        val effectivePosition = if (effectiveDuration <= 0L || completed) 0L else positionMs
         viewModelScope.launch {
             db.watchHistoryDao().upsert(
                 WatchHistoryEntity(
@@ -1162,8 +1186,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
                     title = session.currentItem.name,
                     serverId = session.currentItem.serverId,
                     parentPath = session.parentPath,
-                    positionMs = if (completed) 0L else positionMs,
-                    durationMs = durationMs,
+                    positionMs = effectivePosition,
+                    durationMs = effectiveDuration,
                     lastPlayedMs = System.currentTimeMillis(),
                     completed = completed
                 )

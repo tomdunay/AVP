@@ -1045,6 +1045,20 @@ class VlcPlayerController(
         captureSurfaceBitmap(320, 180) { bmp -> onCaptured(bmp?.asImageBitmap()) }
     }
 
+    /** Captures a screen-aspect frame (capped at 1280px wide) to bridge bitstream switches without blinking dark. */
+    fun captureTransitionFrame(onCaptured: (ImageBitmap?) -> Unit) {
+        val layout = if (released) null else attachedLayout
+        val surfaceView = layout?.let { findVideoSurfaceView(it, requireSized = true) }
+        if (surfaceView == null || surfaceView.width <= 0 || surfaceView.height <= 0) {
+            onCaptured(null)
+            return
+        }
+        val maxW = 1280
+        val w = surfaceView.width.coerceAtMost(maxW)
+        val h = ((surfaceView.height.toLong() * w) / surfaceView.width).toInt().coerceAtLeast(1)
+        captureSurfaceBitmap(w, h) { bmp -> onCaptured(bmp?.asImageBitmap()) }
+    }
+
     /** Captures a lightweight 160x90 frame for Stage 2 burned-in black bar analysis. */
     fun captureAnalysisBitmap(onCaptured: (Bitmap?) -> Unit) {
         captureSurfaceBitmap(160, 90, onCaptured)

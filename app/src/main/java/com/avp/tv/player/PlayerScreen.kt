@@ -11,9 +11,11 @@ import android.util.LruCache
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -38,6 +40,7 @@ import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Pause
@@ -45,6 +48,7 @@ import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.List
+import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.SkipNext
@@ -62,6 +66,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -79,6 +84,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -249,6 +255,55 @@ fun PlayerScreen(
     // Auto Frame-Rate Matching (HDMI Display.Mode switching): reset to default during PiP or casting
     // A retry briefly clears FPS. Keep one HDMI mode through adaptive changes on this channel.
     val mediaUri = session.currentItem.fullUri
+    var bitstreams by remember(mediaUri) { mutableStateOf<List<BitstreamOption>>(emptyList()) }
+    var selectedBitstream by remember(mediaUri) { mutableStateOf<BitstreamOption?>(null) }
+    var liveBitrateMbps by remember(mediaUri) { mutableFloatStateOf(0f) }
+    var transitionFrame by remember(mediaUri) { mutableStateOf<ImageBitmap?>(null) }
+    var showTransitionFrame by remember(mediaUri) { mutableStateOf(false) }
+    var switchingToUri by remember(mediaUri) { mutableStateOf<String?>(null) }
+    LaunchedEffect(mediaUri, settings.showBitstreamSelector, session.isIptv) {
+        bitstreams = if (settings.showBitstreamSelector && session.isIptv) {
+            fetchHlsVariants(mediaUri)
+        } else {
+            emptyList()
+        }
+    }
+    LaunchedEffect(switchingToUri, uiState.activeMediaUri, uiState.errorMessage, isPipMode) {
+        val target = switchingToUri ?: return@LaunchedEffect
+        if (uiState.errorMessage != null || isPipMode) {
+            showTransitionFrame = false
+            transitionFrame = null
+            switchingToUri = null
+            return@LaunchedEffect
+        }
+        if (uiState.activeMediaUri != target) return@LaunchedEffect
+        val deadline = SystemClock.elapsedRealtime() + 8_000L
+        while (isActive && SystemClock.elapsedRealtime() < deadline) {
+            val state = controller.uiState.value
+            if (state.errorMessage != null || state.activeMediaUri != target) break
+            if (state.isPlaying && !state.isBuffering) {
+                val displayed = suspendCancellableCoroutine<Int> { cont ->
+                    controller.samplePlayback { m -> if (cont.isActive) cont.resume(m.displayed) }
+                }
+                if (displayed > 0) {
+                    delay(80)
+                    break
+                }
+            }
+            delay(60)
+        }
+        showTransitionFrame = false
+        switchingToUri = null
+        delay(180)
+        if (!showTransitionFrame) transitionFrame = null
+    }
+    LaunchedEffect(switchingToUri) {
+        if (switchingToUri == null) return@LaunchedEffect
+        delay(10_000L)
+        showTransitionFrame = false
+        transitionFrame = null
+        switchingToUri = null
+    }
     var matchedStream by remember(activity, mediaUri) { mutableStateOf(false) }
     LaunchedEffect(activity, mediaUri, uiState.activeMediaUri, settings.autoFrameRateMatch,
         uiState.videoFps, isPipMode, uiState.activeCastDeviceName, isIptvStream) {
@@ -277,6 +332,18 @@ fun PlayerScreen(
     fun bucketFor(ms: Long): Long = (ms.coerceAtLeast(0L) / 5000L) * 5000L
 
     val hud = remember { PlaybackHud() }
+    LaunchedEffect(
+        controller, mediaUri, settings.showBitstreamSelector, session.isIptv,
+        hud.showControls, hud.showBitstreamDialog, isPipMode
+    ) {
+        if (!settings.showBitstreamSelector || !session.isIptv || isPipMode ||
+            (!hud.showControls && !hud.showBitstreamDialog)
+        ) return@LaunchedEffect
+        while (isActive) {
+            controller.samplePlayback { sample -> liveBitrateMbps = sample.bitrateMbps }
+            delay(1500)
+        }
+    }
     val surf = remember { ChannelSurf(scope) }
     var arrivedBySurfing by remember { mutableStateOf(false) }
     SideEffect {
@@ -688,7 +755,7 @@ fun PlayerScreen(
     fun saveCurrentProgress() {
         val pos = controller.currentPositionMs()
         val dur = controller.currentDurationMs()
-        if (dur > 0L) onSaveProgress(pos, dur)
+        if (dur > 0L || isIptvStream) onSaveProgress(pos, dur)
     }
 
     fun dismissTopOverlay(): Boolean = when {
@@ -862,6 +929,8 @@ fun PlayerScreen(
             hud.showAudioDialog = false
             hud.showSubtitleDialog = false
             hud.showCastDialog = false
+            hud.showChannelGuide = false
+            hud.showBitstreamDialog = false
             isScrubbing = false
         } else {
             delay(50)
@@ -875,6 +944,8 @@ fun PlayerScreen(
                 hud.showAudioDialog = false
                 hud.showSubtitleDialog = false
                 hud.showCastDialog = false
+                hud.showChannelGuide = false
+                hud.showBitstreamDialog = false
                 hud.showControls = false
             }
             dismissTopOverlay() -> Unit
@@ -960,6 +1031,17 @@ fun PlayerScreen(
         }
 
         if (hud.isPickerOpen) return false
+
+        if ((code == KeyEvent.KEYCODE_GUIDE || code == KeyEvent.KEYCODE_TV_CONTENTS_MENU) &&
+            session.isIptv && session.playlist.isNotEmpty()
+        ) {
+            if (native.action == KeyEvent.ACTION_DOWN && native.repeatCount == 0) {
+                surf.clear()
+                hud.showControls = false
+                hud.showChannelGuide = true
+            }
+            return true
+        }
 
         if (canSurf(session)) {
             val digit = when (code) {
@@ -1193,9 +1275,28 @@ fun PlayerScreen(
                 }
             }
 
-            if (isIptvStream && !isLocked && !isPipMode && uiState.activeMediaUri == mediaUri &&
+            val activeStreamUri = selectedBitstream?.url ?: mediaUri
+            androidx.compose.animation.AnimatedVisibility(
+                visible = showTransitionFrame && transitionFrame != null && !isLocked && !isPipMode,
+                enter = fadeIn(tween(0)),
+                exit = fadeOut(tween(140)),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                transitionFrame?.let { frame ->
+                    Image(
+                        bitmap = frame,
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black)
+                    )
+                }
+            }
+
+            if (isIptvStream && !isLocked && !isPipMode && uiState.activeMediaUri == activeStreamUri &&
                 uiState.activeCastDeviceName == null && uiState.errorMessage == null && !uiState.hasEnded) {
-                key(mediaUri) { StreamFrameOverlay(controller) }
+                key(activeStreamUri) { StreamFrameOverlay(controller) }
             }
 
             // Touch layer over native VLC surface (tablet/touchscreen):
@@ -1309,8 +1410,8 @@ fun PlayerScreen(
                 }
             }
 
-            // Buffering / Reconnecting indicator (hidden while scrubbing so paused frames stay crystal clear)
-            if (uiState.isBuffering && uiState.errorMessage == null && !isScrubbing) {
+            // Buffering / Reconnecting indicator (hidden while scrubbing or holding a seamless transition frame)
+            if (uiState.isBuffering && uiState.errorMessage == null && !isScrubbing && transitionFrame == null) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         CircularProgressIndicator(color = AvpColors.Primary, strokeWidth = 3.5.dp)
@@ -1516,6 +1617,41 @@ fun PlayerScreen(
                                 )
                             }
                             if (session.isIptv) {
+                                if (session.playlist.isNotEmpty()) {
+                                    HudPillButton(
+                                        icon = Icons.Rounded.LiveTv,
+                                        label = str(R.string.channel_guide),
+                                        onClick = {
+                                            surf.clear()
+                                            hud.showControls = false
+                                            hud.showChannelGuide = true
+                                        }
+                                    )
+                                }
+                                if (settings.showBitstreamSelector) {
+                                    if (bitstreams.size > 1) {
+                                        val qualityLabel = when {
+                                            selectedBitstream != null -> selectedBitstream!!.label
+                                            liveBitrateMbps > 0.01f -> "${str(R.string.bitstream_auto)} · ${formatBitrateMbps(liveBitrateMbps)}"
+                                            else -> str(R.string.bitstream_auto)
+                                        }
+                                        HudPillButton(
+                                            icon = Icons.Rounded.HighQuality,
+                                            label = qualityLabel,
+                                            highlighted = selectedBitstream != null,
+                                            onClick = {
+                                                pingControls(true)
+                                                hud.showBitstreamDialog = true
+                                            }
+                                        )
+                                    } else {
+                                        val singleRate = bitstreams.firstOrNull()?.bandwidthBps
+                                            ?.takeIf { it > 0L }
+                                            ?.let(::formatBitrate)
+                                            ?: formatBitrateMbps(liveBitrateMbps).ifEmpty { str(R.string.bitrate_measuring) }
+                                        HudBitrateBadge(label = singleRate)
+                                    }
+                                }
                                 HudPillButton(
                                     icon = Icons.Rounded.List,
                                     label = str(R.string.channel_lists),
@@ -1766,6 +1902,55 @@ fun PlayerScreen(
         )
     }
 
+    if (!isPipMode && !isLocked && hud.showChannelGuide && session.isIptv && session.playlist.isNotEmpty()) {
+        ChannelGuideDrawer(
+            playlist = session.playlist,
+            currentIndex = session.currentIndex,
+            channelListName = session.channelListName,
+            channelNumbers = channelNumbers,
+            onSelectChannel = { index ->
+                surf.clear()
+                onTuneChannel(index)
+            },
+            onSwitchChannelList = {
+                surf.clear()
+                hud.showControls = false
+                onSwitchChannelList()
+            },
+            onDismiss = { hud.showChannelGuide = false }
+        )
+    }
+
+    if (!isPipMode && !isLocked && hud.showBitstreamDialog && bitstreams.size > 1) {
+        BitstreamPickerDialog(
+            variants = bitstreams,
+            selected = selectedBitstream,
+            liveBitrateMbps = liveBitrateMbps,
+            onSelect = { option ->
+                val targetUri = option?.url ?: mediaUri
+                if (targetUri != (selectedBitstream?.url ?: mediaUri)) {
+                    selectedBitstream = option
+                    liveBitrateMbps = 0f
+                    switchingToUri = targetUri
+                    controller.captureTransitionFrame { captured ->
+                        if (switchingToUri == targetUri) {
+                            transitionFrame = captured
+                            showTransitionFrame = captured != null
+                            controller.playMedia(
+                                uriString = targetUri,
+                                sidecarSubtitles = session.sidecarSubtitles,
+                                startPositionMs = 0L
+                            )
+                        }
+                    }
+                }
+                hud.showBitstreamDialog = false
+                hud.showControls = false
+            },
+            onDismiss = { hud.showBitstreamDialog = false }
+        )
+    }
+
     if (!isPipMode && hud.showCastDialog) {
         val castDevices by controller.castDevices.collectAsState()
         val isScanningCast by controller.isScanningCast.collectAsState()
@@ -1792,9 +1977,11 @@ private class PlaybackHud {
     var showTools by mutableStateOf(false)
     var sleepDeadline by mutableLongStateOf(0L)
     var showCastDialog by mutableStateOf(false)
+    var showChannelGuide by mutableStateOf(false)
+    var showBitstreamDialog by mutableStateOf(false)
     var isProgressBarFocused by mutableStateOf(false)
 
-    val isPickerOpen: Boolean get() = showAudioDialog || showSubtitleDialog || showCastDialog
+    val isPickerOpen: Boolean get() = showAudioDialog || showSubtitleDialog || showCastDialog || showChannelGuide || showBitstreamDialog
 }
 
 /** True for every key that means OK on a remote, keyboard or game controller. */

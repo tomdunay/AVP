@@ -477,6 +477,11 @@
     <!-- Auto Lower Bitrate -->
     <string name="auto_lower_bitrate">Auto Lower Quality on Buffering</string>
     <string name="auto_lower_bitrate_sub">Automatically step down stream bitrate when constant buffering occurs</string>
+    <string name="show_bitstream_selector">Stream bitrate selector</string>
+    <string name="show_bitstream_selector_sub">Show a HUD control to pick a channel bitstream or view its bitrate</string>
+    <string name="bitstream_title">Stream quality</string>
+    <string name="bitstream_auto">Auto</string>
+    <string name="bitrate_measuring">Bitrate…</string>
     <string name="nav_home">Home</string>
     <string name="playback_info">Playback details</string>
     <string name="sleep_timer">Sleep timer</string>
@@ -506,6 +511,7 @@
     <string name="intro_jump">Next chapter or +90 seconds</string>
     <string name="no_such_channel">No such channel</string>
     <string name="channel_lists">Channel lists</string>
+    <string name="channel_guide">Channel guide</string>
     <string name="add_channel_to_list">Add channel to a channel list</string>
     <string name="add_to_list">Add to list</string>
     <string name="channel_list_new">New channel list</string>

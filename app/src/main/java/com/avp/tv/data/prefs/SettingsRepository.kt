@@ -36,6 +36,7 @@ data class AppSettings(
     val networkCacheMs: Int = 1500,
     val iptvBufferMs: Int = 2500,
     val autoLowerBitrate: Boolean = true,
+    val showBitstreamSelector: Boolean = false,
     val audioPassthrough: Boolean = false,
     val skipIntervalSeconds: Int = 10,
     val resumeMode: ResumeMode = ResumeMode.AUTO,
@@ -89,6 +90,7 @@ class SettingsRepository(private val context: Context) {
         val NETWORK_CACHE_MS = intPreferencesKey("network_cache_ms")
         val IPTV_BUFFER_MS = intPreferencesKey("iptv_buffer_ms")
         val AUTO_LOWER_BITRATE = booleanPreferencesKey("auto_lower_bitrate")
+        val SHOW_BITSTREAM_SELECTOR = booleanPreferencesKey("show_bitstream_selector")
         val AUDIO_PASSTHROUGH = booleanPreferencesKey("audio_passthrough")
         val SKIP_INTERVAL = intPreferencesKey("skip_interval")
         val RESUME_MODE = stringPreferencesKey("resume_mode")
@@ -129,6 +131,7 @@ class SettingsRepository(private val context: Context) {
                 networkCacheMs = prefs[Keys.NETWORK_CACHE_MS] ?: 1500,
                 iptvBufferMs = prefs[Keys.IPTV_BUFFER_MS] ?: 2500,
                 autoLowerBitrate = prefs[Keys.AUTO_LOWER_BITRATE] ?: true,
+                showBitstreamSelector = prefs[Keys.SHOW_BITSTREAM_SELECTOR] ?: false,
                 audioPassthrough = prefs[Keys.AUDIO_PASSTHROUGH] ?: false,
                 skipIntervalSeconds = prefs[Keys.SKIP_INTERVAL] ?: 10,
                 resumeMode = enumByName(prefs[Keys.RESUME_MODE], ResumeMode.AUTO),
@@ -224,6 +227,7 @@ class SettingsRepository(private val context: Context) {
             it[Keys.NETWORK_CACHE_MS] = s.networkCacheMs
             it[Keys.IPTV_BUFFER_MS] = s.iptvBufferMs
             it[Keys.AUTO_LOWER_BITRATE] = s.autoLowerBitrate
+            it[Keys.SHOW_BITSTREAM_SELECTOR] = s.showBitstreamSelector
         }
     }
 
