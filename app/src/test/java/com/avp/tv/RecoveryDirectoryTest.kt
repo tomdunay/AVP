@@ -56,17 +56,17 @@ class RecoveryDirectoryTest {
     }
 
     @Test fun numbersAreUniqueAndRemovable() {
-        val labels = mapOf("a" to ChannelLabel("Sports", 8))
-        assertNull(labels.assign("b", ChannelLabel("News", 8)))
-        assertNull(labels.assign("a", ChannelLabel("", 0)))
-        assertTrue(labels.assign("a", ChannelLabel("", null))!!.isEmpty())
+        val labels = mapOf("a" to 8)
+        assertNull(labels.assign("b", 8))
+        assertNull(labels.assign("a", 0))
+        assertTrue(labels.assign("a", null)!!.isEmpty())
     }
 
-    @Test fun groupsAndNumbersCrossSourcesAndRespectPrivacy() = runBlocking {
-        val labels = mapOf("a" to ChannelLabel("TV", 12), "b" to ChannelLabel("tv", 3))
+    @Test fun numbersCrossSourcesAndRespectPrivacy() = runBlocking {
+        val labels = mapOf("a" to 12, "b" to 3)
         val index = ChannelSearch(listOf(IptvCountryGroup("US", listOf(IptvChannel("a","A","a","US")))))
             .extend(listOf(IptvCountryGroup("UK", listOf(IptvChannel("b","B","b","UK")))))
-        assertEquals(listOf("b","a"), index.find("group:TV", emptySet(), emptySet(), labels).map { it.streamUrl })
+        assertEquals("b", index.find("#3", emptySet(), emptySet(), labels).single().streamUrl)
         assertEquals("a", index.find("#12", emptySet(), emptySet(), labels).single().streamUrl)
         assertTrue(index.find("#12", setOf("a"), emptySet(), labels).isEmpty())
     }

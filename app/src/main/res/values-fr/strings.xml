@@ -445,4 +445,5 @@
     <string name="intro_cancel">Annuler le marquage de l\'intro</string>
     <string name="intro_clear">Oublier l\'intro pour cette saison</string>
     <string name="intro_jump">Chapitre suivant ou +90 secondes</string>
+    <string name="no_such_channel">Chaîne introuvable</string>
 </resources>

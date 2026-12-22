@@ -445,4 +445,5 @@
     <string name="intro_cancel">取消片头标记</string>
     <string name="intro_clear">清除本季片头标记</string>
     <string name="intro_jump">下一章节或前进 90 秒</string>
+    <string name="no_such_channel">没有此频道</string>
 </resources>

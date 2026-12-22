@@ -25,6 +25,12 @@ class IptvSearchFocusTest {
     private val ready = CompletableDeferred<Unit>()
 
     private fun openSearch(delayed: Boolean = false) {
+        show(delayed)
+        if (!delayed) compose.waitUntilExactlyOneExists(hasText("News One"), 10000)
+        field.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+    }
+
+    private fun show(delayed: Boolean = false, country: String? = null) {
         val directory = ChannelDirectory(ApplicationProvider.getApplicationContext())
         val group = IptvCountryGroup("US", listOf("One", "Two").map {
             IptvChannel(it, "News $it", "https://example.invalid/$it", "US")
@@ -34,7 +40,8 @@ class IptvSearchFocusTest {
         compose.setContent {
             AvpTheme {
                 IptvScreen(
-                    state = IptvUiState(countries = if (delayed) emptyList() else groups, searchQuery = query.value),
+                    state = IptvUiState(countries = if (delayed) emptyList() else groups, searchQuery = query.value,
+                        selectedCountry = country),
                     favoriteUris = emptySet(), pinnedCountries = emptySet(), pinnedChannels = emptySet(),
                     hiddenChannels = emptySet(), channelGridView = false,
                     onToggleChannelGridView = {}, onSelectCountry = { _, _ -> },
@@ -48,8 +55,6 @@ class IptvSearchFocusTest {
                 )
             }
         }
-        if (!delayed) compose.waitUntilExactlyOneExists(hasText("News One"), 10000)
-        field.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
     }
 
     private fun verifyFirst() {
@@ -88,5 +93,38 @@ class IptvSearchFocusTest {
         field.performImeAction()
         ready.complete(Unit)
         verifyFirst()
+    }
+
+    // Search sits above the buttons, so Up must stop at the buttons before it opens the keyboard.
+    private fun upStopsAt(button: SemanticsNodeInteraction, from: String) {
+        compose.waitUntilExactlyOneExists(hasText(from) and isFocused(), 10000)
+        compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionUp) }
+        val target = button.assertIsFocused()
+        val searchTop = field.fetchSemanticsNode().boundsInRoot.top
+        org.junit.Assert.assertTrue(searchTop < target.fetchSemanticsNode().boundsInRoot.top)
+        target.performKeyInput { pressKey(Key.DirectionUp) }
+        field.assertIsFocused()
+    }
+
+    @Test fun upFromCountriesReachesButtonsBeforeSearch() {
+        query.value = ""
+        show()
+        upStopsAt(compose.onNodeWithText("Add M3U"), IptvSourceName)
+    }
+
+    @Test fun upFromChannelsReachesButtonsBeforeSearch() {
+        query.value = ""
+        show(country = "US")
+        upStopsAt(compose.onNodeWithText("Check Streams"), "News One")
+    }
+
+    @Test fun upFromResultsReachesButtonsBeforeSearch() {
+        openSearch()
+        field.performKeyInput { pressKey(Key.DirectionDown) }
+        upStopsAt(compose.onNode(hasContentDescription("Clear") and hasClickAction()), "News One")
+    }
+
+    private companion object {
+        val IptvSourceName = com.avp.tv.data.iptv.IptvSource.displayName("US")
     }
 }

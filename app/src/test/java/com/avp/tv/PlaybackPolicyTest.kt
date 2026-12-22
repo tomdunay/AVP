@@ -82,6 +82,25 @@ class PlaybackPolicyTest {
         assertEquals(1, urls.count { it == "shared" })
     }
 
+    @Test fun searchShowsProvidersWhileASlowOneLoads() = kotlinx.coroutines.test.runTest {
+        val slow = IptvSource.entries.first { it != IptvSource.XUMO }
+        var running = 0
+        var most = 0
+        val sizes = mutableListOf<Pair<Long, Int>>()
+        com.avp.tv.ui.iptv.searchCatalog(IptvSource.XUMO, listOf(IptvCountryGroup("US", listOf(
+            IptvChannel("now", "News now", "now", "US"))))) { source ->
+            most = maxOf(most, ++running)
+            kotlinx.coroutines.delay(if (source == slow) 60_000 else 100)
+            running--
+            Result.success(listOf(IptvCountryGroup("US", listOf(
+                IptvChannel(source.name, "News ${source.name}", source.name, "US")))))
+        }.collect { sizes.add(testScheduler.currentTime to it.find("news", emptySet(), emptySet()).size) }
+        assertEquals(0L to 1, sizes.first())
+        assertEquals(IptvSource.entries.size - 1, sizes.last { it.first < 10_000 }.second)
+        assertEquals(IptvSource.entries.size, sizes.last().second)
+        assertEquals(3, most)
+    }
+
     @Test fun searchRanksAndDoesNotTruncate() = runBlocking {
         val channels = (1..150).map { IptvChannel("id$it", "News $it", "url$it", "US") } +
             IptvChannel("exact", "NEWS", "exact", "US")

@@ -202,11 +202,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
             val cur = _iptvState.value
             if (cur.countries.isEmpty() && !cur.isLoading) {
                 loadIptv(forceRefresh = false)
-            } else if (cur.source == IptvSource.COUNTRIES && !cur.isLoading && !cur.isBackgroundUpdating) {
+            } else if (!cur.isLoading && !cur.isBackgroundUpdating) {
                 viewModelScope.launch {
                     val latest = _iptvState.value
-                    if (latest.source == IptvSource.COUNTRIES && !latest.isLoading && !latest.isBackgroundUpdating && iptvRepo.isCacheStale()) {
-                        // Silent background auto-update when cache is >12 hours old
+                    if (!latest.isLoading && !latest.isBackgroundUpdating && iptvRepo.isCacheStale(latest.source)) {
+                        // Silent background auto-update of old lists
                         autoRefreshIptvInBackground()
                     }
                 }
@@ -276,7 +276,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
                         errorMessage = null
                     )
                 }
-                if (source == IptvSource.COUNTRIES && !forceRefresh && iptvRepo.isCacheStale()) {
+                if (!forceRefresh && iptvRepo.isCacheStale(source)) {
                     autoRefreshIptvInBackground()
                 }
             }.onFailure { err ->
@@ -288,29 +288,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
     }
 
     private fun autoRefreshIptvInBackground() {
-        if (_iptvState.value.source != IptvSource.COUNTRIES) return
+        val source = _iptvState.value.source
         iptvBgRefreshJob?.cancel()
         iptvBgRefreshJob = viewModelScope.launch {
             _iptvState.update {
-                if (it.source == IptvSource.COUNTRIES) it.copy(isBackgroundUpdating = true) else it
+                if (it.source == source) it.copy(isBackgroundUpdating = true) else it
             }
-            val result = iptvRepo.loadCountryGroups(
+            val result = if (source == IptvSource.COUNTRIES) iptvRepo.loadCountryGroups(
                 customUrls = latestSettings.customIptvUrls,
                 refreshStale = true
-            )
+            ) else iptvRepo.loadSourceGroups(source, refreshStale = true)
             result.onSuccess { groups ->
                 _iptvState.update {
-                    if (it.source == IptvSource.COUNTRIES) it.copy(isBackgroundUpdating = false) else it
+                    if (it.source == source) it.copy(isBackgroundUpdating = false) else it
                 }
                 // New lists restart an open search, so wait until the user has finished with it.
-                _iptvState.first { it.source != IptvSource.COUNTRIES || it.searchQuery.isBlank() }
+                _iptvState.first { it.source != source || it.searchQuery.isBlank() }
                 _iptvState.update {
-                    if (it.source != IptvSource.COUNTRIES) return@update it
-                    it.copy(countries = groups, lastUpdatedMs = iptvRepo.lastUpdatedMs)
+                    if (it.source != source) return@update it
+                    it.copy(countries = groups, lastUpdatedMs = if (source == IptvSource.COUNTRIES) iptvRepo.lastUpdatedMs else it.lastUpdatedMs)
                 }
             }.onFailure {
                 _iptvState.update {
-                    if (it.source == IptvSource.COUNTRIES) it.copy(isBackgroundUpdating = false) else it
+                    if (it.source == source) it.copy(isBackgroundUpdating = false) else it
                 }
             }
         }
@@ -1080,7 +1080,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
 
     private fun stepPlaylist(delta: Int): Boolean {
         val session = _playbackSession.value ?: return false
-        val targetIdx = session.currentIndex + delta
+        return playInPlaylist(session.currentIndex + delta)
+    }
+
+    fun playInPlaylist(targetIdx: Int): Boolean {
+        val session = _playbackSession.value ?: return false
         if (targetIdx !in session.playlist.indices) return false
         val targetItem = session.playlist[targetIdx]
         if (session.server == null && _selectedSection.value == NavSection.IPTV &&
@@ -1139,9 +1143,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
         }
     }
 
+    private suspend fun forgetPicture(uri: String) = withContext(Dispatchers.IO) {
+        com.avp.tv.ui.browser.VideoFrames.delete(getApplication(), uri)
+    }
+
     fun removeFromHistory(entry: WatchHistoryEntity) {
         viewModelScope.launch {
             db.watchHistoryDao().deleteByUri(entry.uri)
+            forgetPicture(entry.uri)
             showToast(str(R.string.removed_from_continue, entry.title))
         }
     }
@@ -1155,6 +1164,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
         networkRepo.deleteItem(server, item).onSuccess {
             db.favoriteDao().deleteByUri(item.fullUri)
             db.watchHistoryDao().deleteByUri(item.fullUri)
+            forgetPicture(item.fullUri)
             onDeleted()
             if (_browserState.value.server != null) refreshCurrentDirectory()
             showToast(str(R.string.deleted_name, item.name))
@@ -1221,6 +1231,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
             } else if (existing != null && existing.durationMs <= 1L) {
                 // Synthetic "marked watched" entry: remove it entirely.
                 db.watchHistoryDao().deleteByUri(item.fullUri)
+                forgetPicture(item.fullUri)
             } else if (existing != null) {
                 // Keep real resume data, but clear the completed state.
                 db.watchHistoryDao().upsert(existing.copy(completed = false, positionMs = 0L))
@@ -1342,6 +1353,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
     fun clearWatchHistory() {
         viewModelScope.launch {
             db.watchHistoryDao().clearAll()
+            withContext(Dispatchers.IO) { com.avp.tv.ui.browser.VideoFrames.clear(getApplication()) }
             showToast(str(R.string.watch_history_cleared))
         }
     }

@@ -67,7 +67,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -134,6 +136,8 @@ fun PlayerScreen(
     onPlayNext: () -> Boolean,
     onPlayPrevious: () -> Boolean,
     onJumpToLastChannel: () -> Boolean = { false },
+    channelNumbers: Map<String, Int> = emptyMap(),
+    onTuneChannel: (index: Int) -> Boolean = { false },
     onReportDeadIptvChannel: (String) -> Unit = {},
     isLocked: Boolean = false,
     onExit: () -> Unit,
@@ -176,7 +180,10 @@ fun PlayerScreen(
     // so toggling enhancements NEVER destroys the player or detaches VLCVideoLayout!
     val controller = remember { VlcPlayerController(context, settings) }
     LaunchedEffect(controller) { onController?.invoke(controller) }
-    val uiState by controller.uiState.collectAsState()
+    // The percentage changes many times a second while buffering. Only BufferingLabel reads it,
+    // so those changes do not recompose the whole player.
+    val liveState = controller.uiState.collectAsState()
+    val uiState by remember(controller) { derivedStateOf { liveState.value.copy(bufferingPercent = 0f) } }
     var upNextDismissed by remember(session.currentItem.fullUri) { mutableStateOf(false) }
     var isUpNextVisible by remember(session.currentItem.fullUri) { mutableStateOf(false) }
     val retryFocusRequester = remember { FocusRequester() }
@@ -278,6 +285,22 @@ fun PlayerScreen(
     fun bucketFor(ms: Long): Long = (ms.coerceAtLeast(0L) / 5000L) * 5000L
 
     val hud = remember { PlaybackHud() }
+    val surf = remember { ChannelSurf(scope) }
+    var arrivedBySurfing by remember { mutableStateOf(false) }
+    androidx.compose.runtime.SideEffect {
+        surf.playlist = session.playlist
+        surf.current = session.currentIndex
+        surf.numbers = channelNumbers
+        surf.tune = onTuneChannel
+    }
+    val lastSurfRepeat = remember { longArrayOf(0L) }
+    fun surfBy(delta: Int, repeatCount: Int) {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (repeatCount > 0 && now - lastSurfRepeat[0] < ChannelSurf.REPEAT_MS) return
+        lastSurfRepeat[0] = now
+        hud.showControls = false
+        surf.step(delta)
+    }
 
     // Discover Chromecast devices lazily only while the Cast picker dialog is open
     LaunchedEffect(hud.showCastDialog) {
@@ -508,8 +531,12 @@ fun PlayerScreen(
             sidecarSubtitles = session.sidecarSubtitles,
             startPositionMs = session.startPositionMs
         )
+        // After surfing, the banner already names the channel. Keep the controls hidden and the focus
+        // on the video so the next Left/Right changes channel again.
+        val surfed = surf.consumeTuned(uri)
+        arrivedBySurfing = surfed
         if (!isPipMode) {
-            pingControls(true)
+            if (surfed) runCatching { rootFocusRequester.requestFocus() } else pingControls(true)
         }
     }
 
@@ -672,6 +699,7 @@ fun PlayerScreen(
     }
 
     fun dismissTopOverlay(): Boolean = when {
+        surf.cancel() -> true
         showIntro -> {
             intro?.dismissed = true
             true
@@ -723,6 +751,30 @@ fun PlayerScreen(
         }
     }
 
+    // Keep a picture of the video for its Home tile.
+    LaunchedEffect(mediaUri) {
+        if (isIptvStream) return@LaunchedEffect
+        delay(20_000)
+        while (true) {
+            val state = controller.uiState.value
+            var saved = false
+            if (state.isPlaying && !state.isBuffering && state.durationMs > 0 && state.activeMediaUri == mediaUri &&
+                state.activeCastDeviceName == null) {
+                val picture = kotlinx.coroutines.suspendCancellableCoroutine<android.graphics.Bitmap?> { result ->
+                    controller.captureTilePicture { if (result.isActive) result.resumeWith(Result.success(it)) }
+                }
+                if (picture != null) saved = withContext(Dispatchers.IO) {
+                    runCatching {
+                        com.avp.tv.ui.browser.VideoFrames.isUseful(picture).also { useful ->
+                            if (useful) com.avp.tv.ui.browser.VideoFrames.save(context, mediaUri, picture)
+                        }
+                    }.getOrDefault(false).also { picture.recycle() }
+                }
+            }
+            delay(if (saved) 180_000 else 8_000)
+        }
+    }
+
     // A click and VLC's end event can arrive in the same frame.
     var advancing by remember(mediaUri) { mutableStateOf(false) }
     fun playUpNext() {
@@ -753,7 +805,8 @@ fun PlayerScreen(
     }
 
     LaunchedEffect(showStallHelp, uiState.errorMessage) {
-        if (showStallHelp || uiState.errorMessage != null) {
+        // While surfing, leave the focus on the video so Left/Right can move past a dead channel.
+        if ((showStallHelp || uiState.errorMessage != null) && !arrivedBySurfing) {
             delay(60)
             runCatching { retryFocusRequester.requestFocus() }
         }
@@ -810,6 +863,7 @@ fun PlayerScreen(
 
     LaunchedEffect(isPipMode) {
         if (isPipMode) {
+            surf.clear()
             hud.showControls = false
             hud.showAudioSyncOverlay = false
             hud.showAudioDialog = false
@@ -984,6 +1038,29 @@ fun PlayerScreen(
                     return@onPreviewKeyEvent false
                 }
 
+                if (canSurf(session)) {
+                    val digit = when (code) {
+                        in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> code - KeyEvent.KEYCODE_0
+                        in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9 -> code - KeyEvent.KEYCODE_NUMPAD_0
+                        else -> null
+                    }
+                    val step = when (code) {
+                        KeyEvent.KEYCODE_CHANNEL_UP -> 1
+                        KeyEvent.KEYCODE_CHANNEL_DOWN -> -1
+                        else -> 0
+                    }
+                    if (digit != null || step != 0) {
+                        if (native.action == KeyEvent.ACTION_DOWN) {
+                            if (step != 0) surfBy(step, native.repeatCount)
+                            else if (digit != null && native.repeatCount == 0) {
+                                hud.showControls = false
+                                surf.digit(digit)
+                            }
+                        }
+                        return@onPreviewKeyEvent true
+                    }
+                }
+
                 if (native.action == KeyEvent.ACTION_UP) {
                     if (consumedCenterDown && (
                         code == KeyEvent.KEYCODE_DPAD_CENTER ||
@@ -1010,6 +1087,30 @@ fun PlayerScreen(
                 }
 
                 if (native.action != KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
+
+                val isOk = code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER ||
+                    code == KeyEvent.KEYCODE_NUMPAD_ENTER || code == KeyEvent.KEYCODE_BUTTON_A
+                val isSideways = code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT
+                if (isOk && surf.confirm()) {
+                    consumedCenterDown = true
+                    return@onPreviewKeyEvent true
+                }
+                // Let Retry, Next Channel, Back and Cancel receive the remote when they are focused.
+                val helpShown = uiState.errorMessage != null || (showStallHelp && uiState.isBuffering)
+                if (!isRootFocused && ((helpShown && (isOk || isSideways)) || (uiState.isReconnecting && isOk))) {
+                    return@onPreviewKeyEvent false
+                }
+                val isVertical = code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN
+                if (helpShown && isRootFocused && (isOk || isVertical)) {
+                    runCatching { retryFocusRequester.requestFocus() }
+                    if (isOk) consumedCenterDown = true
+                    return@onPreviewKeyEvent true
+                }
+                if (isSideways && arrowsSurf(session) && !isScrubbing && !hud.isProgressBarFocused &&
+                    (!hud.showControls || isRootFocused)) {
+                    surfBy(if (code == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1, native.repeatCount)
+                    return@onPreviewKeyEvent true
+                }
 
                 when (code) {
                     KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_SPACE -> {
@@ -1298,21 +1399,7 @@ fun PlayerScreen(
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     CircularProgressIndicator(color = AvpColors.Primary, strokeWidth = 3.5.dp)
-                    val statusText = when {
-                        uiState.isReconnecting && uiState.reconnectAttempt > 0 ->
-                            str(R.string.reconnecting_attempt, uiState.reconnectAttempt, 3)
-                        uiState.isReconnecting -> str(R.string.reconnecting_stream)
-                        uiState.bufferingPercent > 0f && uiState.bufferingPercent < 99f -> str(R.string.buffering_pct, uiState.bufferingPercent.toInt())
-                        else -> null
-                    }
-                    if (statusText != null) {
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            text = statusText,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = Color.White
-                        )
-                    }
+                    BufferingLabel(liveState)
                     if (uiState.isReconnecting) {
                         Spacer(Modifier.height(12.dp))
                         HudPillButton(
@@ -1383,6 +1470,8 @@ fun PlayerScreen(
                 }
             }
         }
+
+        if (!isPipMode && !isLocked) ChannelBanner(surf, Modifier.align(Alignment.TopEnd))
 
         // --- Compact Scrub-Only Overlay (when HUD is hidden & user presses Left/Right) ---
         androidx.compose.animation.AnimatedVisibility(
@@ -1908,4 +1997,23 @@ private class PlaybackHud {
     var sleepDeadline by mutableStateOf(0L)
     var showCastDialog by mutableStateOf(false)
     var isProgressBarFocused by mutableStateOf(false)
+}
+
+// Not inline (unlike Column), so a new percentage recomposes only this label.
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun BufferingLabel(state: State<PlayerUiState>) {
+    val current = state.value
+    val text = when {
+        current.isReconnecting && current.reconnectAttempt > 0 ->
+            str(R.string.reconnecting_attempt, current.reconnectAttempt, 3)
+        current.isReconnecting -> str(R.string.reconnecting_stream)
+        current.bufferingPercent > 0f && current.bufferingPercent < 99f ->
+            str(R.string.buffering_pct, current.bufferingPercent.toInt())
+        else -> return
+    }
+    Column {
+        Spacer(Modifier.height(10.dp))
+        Text(text = text, style = MaterialTheme.typography.labelLarge, color = Color.White)
+    }
 }

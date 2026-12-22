@@ -28,21 +28,20 @@ import org.junit.runner.RunWith
 class AvpDeviceTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun channelLabelsAndRecentChecksSurviveReopening() {
+    @Test fun channelNumbersAndRecentChecksSurviveReopening() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         org.junit.Assume.assumeTrue(context.packageName.endsWith(".lab"))
         val directory = com.avp.tv.ui.iptv.ChannelDirectory(context)
         val url = "https://example.invalid/channel"
-        val label = com.avp.tv.ui.iptv.ChannelLabel("Test", 9876)
-        assertTrue(directory.save(url, label))
+        assertTrue(directory.save(url, 9876))
         for (i in 1L..6L) {
             if (i % 2 == 0L) directory.record(setOf(url), emptySet(), i)
             else directory.record(emptySet(), setOf(url), i)
         }
         val restored = com.avp.tv.ui.iptv.ChannelDirectory(context)
-        assertEquals(label, restored.labels.value[url])
+        assertEquals(9876, restored.numbers.value[url])
         assertEquals(listOf(6L, -5L, 4L, -3L, 2L), restored.checks(url))
-        assertTrue(restored.save(url, com.avp.tv.ui.iptv.ChannelLabel("", null)))
+        assertTrue(restored.save(url, null))
     }
 
     @Test fun browserCanLookPastTheRecentWindow() = runBlocking {

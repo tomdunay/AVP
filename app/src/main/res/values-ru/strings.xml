@@ -445,4 +445,5 @@
     <string name="intro_cancel">Отменить разметку заставки</string>
     <string name="intro_clear">Забыть заставку для этого сезона</string>
     <string name="intro_jump">Следующая глава или +90 секунд</string>
+    <string name="no_such_channel">Нет такого канала</string>
 </resources>

@@ -445,4 +445,5 @@
     <string name="intro_cancel">Intró megjelölésének megszakítása</string>
     <string name="intro_clear">Intró elfelejtése ennél az évadnál</string>
     <string name="intro_jump">Következő fejezet vagy +90 másodperc</string>
+    <string name="no_such_channel">Nincs ilyen csatorna</string>
 </resources>

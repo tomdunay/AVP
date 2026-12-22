@@ -68,6 +68,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -204,6 +207,7 @@ fun IptvScreen(
     val activeGroup = state.activeCountryGroup
     val query = state.searchQuery.trim()
     val firstMatch = remember { FocusRequester() }
+    val headerActions = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val imeVisible = WindowInsets.isImeVisible
     var searchFocused by remember { mutableStateOf(false) }
@@ -232,16 +236,11 @@ fun IptvScreen(
             if (searchFocused && canMove) focusRequested = true
         }
     }
-    val labels by directory.labels.collectAsState()
+    val numbers by directory.numbers.collectAsState()
     var editing by remember { mutableStateOf<IptvChannel?>(null) }
-    var showGroups by remember { mutableStateOf(false) }
     var cachedIndex by remember(state.source, state.countries, state.isBackgroundUpdating) { mutableStateOf<ChannelSearch?>(null) }
     editing?.let { channel ->
-        ChannelEditor(directory, channel, labels[channel.streamUrl]) { editing = null }
-    }
-    if (showGroups) GroupPicker(labels, { showGroups = false }) {
-        showGroups = false
-        onUpdateSearch(it)
+        ChannelEditor(directory, channel, numbers[channel.streamUrl]) { editing = null }
     }
     var showAddM3uDialog by remember { mutableStateOf(false) }
     var contextChannel by remember { mutableStateOf<IptvChannel?>(null) }
@@ -253,6 +252,26 @@ fun IptvScreen(
             .background(Color.Transparent)
             .padding(horizontal = 28.dp, vertical = 20.dp)
     ) {
+        // Above the header, so moving up from the list reaches the buttons without opening the keyboard.
+        AvpSearchBar(
+            visible = true,
+            query = state.searchQuery,
+            placeholder = str(R.string.search_countries_channels),
+            modifier = Modifier
+                .onFocusChanged { searchFocused = it.hasFocus }
+                .onPreInterceptKeyBeforeSoftKeyboard { handleBack(it.nativeKeyEvent) }
+                .onPreviewKeyEvent { event ->
+                    val key = event.nativeKeyEvent
+                    if (canMove && key.keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN) {
+                        if (key.action == android.view.KeyEvent.ACTION_UP && !key.isCanceled) finishSearch()
+                        true
+                    } else handleBack(key)
+                },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { finishSearch() }),
+            onQueryChange = onUpdateSearch
+        )
+
         // --- Header ---
         com.avp.tv.ui.components.AdaptiveHeader(heading = {
             if (activeGroup != null) {
@@ -298,7 +317,7 @@ fun IptvScreen(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-        }) {
+        }, actionsModifier = Modifier.focusRequester(headerActions).focusGroup()) {
             if (state.isBackgroundUpdating) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(18.dp),
@@ -363,7 +382,6 @@ fun IptvScreen(
                 )
             }
 
-            AvpTextPill(icon = Icons.Rounded.LiveTv, label = "My groups", onClick = { showGroups = true })
             if (state.searchQuery.isNotEmpty()) {
                 AvpIconPill(
                     icon = Icons.Rounded.Close,
@@ -387,29 +405,17 @@ fun IptvScreen(
             )
         }
 
-        AvpSearchBar(
-            visible = true,
-            query = state.searchQuery,
-            placeholder = str(R.string.search_countries_channels),
-            modifier = Modifier
-                .onFocusChanged { searchFocused = it.hasFocus }
-                .onPreInterceptKeyBeforeSoftKeyboard { handleBack(it.nativeKeyEvent) }
-                .onPreviewKeyEvent { event ->
-                    val key = event.nativeKeyEvent
-                    if (canMove && key.keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN) {
-                        if (key.action == android.view.KeyEvent.ACTION_UP && !key.isCanceled) finishSearch()
-                        true
-                    } else handleBack(key)
-                },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { finishSearch() }),
-            onQueryChange = onUpdateSearch
-        )
-
         Spacer(Modifier.height(14.dp))
 
         // --- Body ---
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+        // The buttons sit to the right, so plain Up from the left side would skip them, land in
+        // the search field and open the keyboard. Always stop at the buttons first.
+        @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+        @Suppress("DEPRECATION")
+        val upToButtons = Modifier.focusProperties {
+            exit = { if (it == FocusDirection.Up) headerActions else FocusRequester.Default }
+        }.focusGroup()
+        Box(modifier = Modifier.weight(1f).fillMaxWidth().then(upToButtons)) {
             when {
                 query.isNotEmpty() && !state.isLoading -> androidx.compose.runtime.key(state.source, state.countries) {
                     var index by remember { mutableStateOf(cachedIndex) }
@@ -424,14 +430,14 @@ fun IptvScreen(
                         loading = false
                     }
                     val excluded = if (state.showHiddenChannels) emptySet() else hiddenChannels
-                    var matches by remember(query, excluded, favoriteUris, labels) {
+                    var matches by remember(query, excluded, favoriteUris, numbers) {
                         mutableStateOf<Pair<ChannelSearch, List<IptvChannel>>?>(null)
                     }
-                    LaunchedEffect(query, excluded, favoriteUris, labels) {
+                    LaunchedEffect(query, excluded, favoriteUris, numbers) {
                         delay(120)
                         androidx.compose.runtime.snapshotFlow { index }.collect { search ->
                             if (search != null) matches = search to kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                                search.find(query, excluded, favoriteUris, labels)
+                                search.find(query, excluded, favoriteUris, numbers)
                             }
                         }
                     }
@@ -523,7 +529,7 @@ fun IptvScreen(
                                             Spacer(Modifier.width(12.dp))
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
-                                                    text = channelLabel(channel, labels),
+                                                    text = channelLabel(channel, numbers),
                                                     style = MaterialTheme.typography.titleMedium,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
@@ -585,7 +591,7 @@ fun IptvScreen(
                 activeGroup != null -> {
                     CountryChannelList(
                         group = activeGroup,
-                        labels = labels,
+                        numbers = numbers,
                         isGridView = channelGridView,
                         selectedCategory = state.activeSelectedCategory,
                         onSelectCategory = onSelectCategory,
@@ -702,7 +708,7 @@ fun IptvScreen(
         val isPinnedTop = channel.streamUrl in pinnedChannels
         val isHidden = channel.streamUrl in hiddenChannels
         ChannelContextDialog(
-            title = channelLabel(channel, labels),
+            title = channelLabel(channel, numbers),
             onEdit = { contextChannel = null; editing = channel },
             pinLabel = if (isPinnedTop) str(R.string.unpin_channel_top) else str(R.string.pin_channel_top),
             isPinnedTop = isPinnedTop,
@@ -829,7 +835,7 @@ private fun CountryCard(
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun CountryChannelList(
-    labels: Map<String, ChannelLabel>,
+    numbers: Map<String, Int>,
     group: IptvCountryGroup,
     isGridView: Boolean,
     selectedCategory: String?,
@@ -1044,7 +1050,7 @@ private fun CountryChannelList(
 
                             Column {
                                 Text(
-                                    text = channelLabel(channel, labels),
+                                    text = channelLabel(channel, numbers),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
@@ -1105,7 +1111,7 @@ private fun CountryChannelList(
                         Spacer(Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = channelLabel(channel, labels),
+                                text = channelLabel(channel, numbers),
                                 style = MaterialTheme.typography.titleMedium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -1309,7 +1315,7 @@ private fun ChannelContextDialog(
             tint = if (isFavorite) AvpColors.FavoriteGold else AvpColors.TextPrimary,
             onClick = onToggleFavorite
         )
-        if (onEdit != null) AvpDialogActionRow(Icons.Rounded.LiveTv, "Group, number & health", onClick = onEdit)
+        if (onEdit != null) AvpDialogActionRow(Icons.Rounded.LiveTv, "Number & health", onClick = onEdit)
         if (hideLabel != null && onToggleHide != null) {
             AvpDialogActionRow(
                 icon = if (isHidden) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,

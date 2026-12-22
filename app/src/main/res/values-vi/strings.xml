@@ -445,4 +445,5 @@
     <string name="intro_cancel">Hủy đánh dấu đoạn mở đầu</string>
     <string name="intro_clear">Quên đoạn mở đầu của mùa này</string>
     <string name="intro_jump">Chương tiếp theo hoặc +90 giây</string>
+    <string name="no_such_channel">Không có kênh này</string>
 </resources>

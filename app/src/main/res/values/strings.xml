@@ -511,4 +511,5 @@
     <string name="intro_cancel">Cancel intro marking</string>
     <string name="intro_clear">Forget intro for this season</string>
     <string name="intro_jump">Next chapter or +90 seconds</string>
+    <string name="no_such_channel">No such channel</string>
 </resources>

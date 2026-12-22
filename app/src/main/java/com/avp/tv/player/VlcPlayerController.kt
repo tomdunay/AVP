@@ -1180,6 +1180,9 @@ class VlcPlayerController(
         captureSurfaceBitmap(160, 90, onCaptured)
     }
 
+    /** Captures a frame large enough for a Home tile. */
+    fun captureTilePicture(onCaptured: (Bitmap?) -> Unit) = captureSurfaceBitmap(480, 270, onCaptured)
+
     fun seekBy(deltaMs: Long) = seekTo(_positionMs.value + deltaMs)
 
     fun seekTo(positionMs: Long) {

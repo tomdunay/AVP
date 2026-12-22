@@ -651,6 +651,8 @@ private fun AvpRootApp(viewModel: MainViewModel) {
                     onPlayNext = viewModel::playNextInPlaylist,
                     onPlayPrevious = viewModel::playPreviousInPlaylist,
                     onJumpToLastChannel = viewModel::jumpToLastChannel,
+                    channelNumbers = viewModel.channelDirectory.numbers.collectAsStateWithLifecycle().value,
+                    onTuneChannel = viewModel::playInPlaylist,
                     onReportDeadIptvChannel = viewModel::reportDeadIptvChannel,
                     isLocked = isLocked,
                     onExit = viewModel::closePlayer,

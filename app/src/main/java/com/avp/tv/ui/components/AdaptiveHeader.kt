@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun AdaptiveHeader(
     heading: @Composable RowScope.() -> Unit,
+    actionsModifier: Modifier = Modifier,
     actions: @Composable RowScope.() -> Unit
 ) {
     val gap = Arrangement.spacedBy(10.dp)
@@ -20,13 +21,13 @@ fun AdaptiveHeader(
         if (maxWidth < 620.dp) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(Modifier.fillMaxWidth(), gap, Alignment.CenterVertically, content = heading)
-                Row(Modifier.fillMaxWidth().horizontalScroll(scroll).padding(4.dp),
+                Row(Modifier.fillMaxWidth().then(actionsModifier).horizontalScroll(scroll).padding(4.dp),
                     gap, Alignment.CenterVertically, content = actions)
             }
         } else {
             Row(Modifier.fillMaxWidth(), gap, Alignment.CenterVertically) {
                 heading()
-                Row(Modifier.widthIn(max = this@BoxWithConstraints.maxWidth * 0.72f).horizontalScroll(scroll).padding(4.dp),
+                Row(Modifier.widthIn(max = this@BoxWithConstraints.maxWidth * 0.72f).then(actionsModifier).horizontalScroll(scroll).padding(4.dp),
                     gap, Alignment.CenterVertically, content = actions)
             }
         }

@@ -26,6 +26,47 @@ import kotlinx.coroutines.sync.withPermit
 import java.io.File
 import java.util.UUID
 
+/** Pictures taken from videos while they play, for tiles with no chosen cover. */
+internal object VideoFrames {
+    private const val MAX_FILES = 60
+    private fun folder(context: Context) = File(context.filesDir, "frames")
+    private fun file(context: Context, source: String) =
+        AtomicFile(File(folder(context), UUID.nameUUIDFromBytes(source.toByteArray()).toString() + ".jpg"))
+
+    /** Mostly black frames (fades, credits) make useless pictures. */
+    fun isUseful(bitmap: Bitmap): Boolean {
+        var total = 0
+        for (x in 1..15) for (y in 1..8) {
+            val c = bitmap.getPixel(bitmap.width * x / 16, bitmap.height * y / 9)
+            total += maxOf(c shr 16 and 255, c shr 8 and 255, c and 255)
+        }
+        return total / 120 >= 28
+    }
+
+    fun save(context: Context, source: String, bitmap: Bitmap) {
+        val target = file(context, source)
+        folder(context).mkdirs()
+        val stream = target.startWrite()
+        try {
+            check(bitmap.compress(Bitmap.CompressFormat.JPEG, 85, stream))
+            target.finishWrite(stream)
+        } catch (error: Throwable) {
+            target.failWrite(stream)
+            throw error
+        }
+        folder(context).listFiles()?.sortedByDescending { it.lastModified() }?.drop(MAX_FILES)?.forEach { it.delete() }
+    }
+
+    fun load(context: Context, source: String): Bitmap? {
+        val saved = file(context, source)
+        if (!saved.baseFile.isFile) return null
+        return runCatching { saved.openRead().use { BitmapFactory.decodeStream(it) } }.getOrNull()
+    }
+
+    fun delete(context: Context, source: String) = file(context, source).delete()
+    fun clear(context: Context) { folder(context).deleteRecursively() }
+}
+
 private object Artwork {
     val cache = object : LruCache<String, Bitmap>(4 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
@@ -82,6 +123,19 @@ internal fun CoverArt(source: String, modifier: Modifier) {
         bitmap = withContext(Dispatchers.IO) { Artwork.slots.withPermit { Artwork.load(context, source) } }
     }
     bitmap?.let { Image(it.asImageBitmap(), null, modifier, contentScale = ContentScale.Crop) }
+}
+
+/** The chosen cover for [source], or else a frame saved while it played. */
+@Composable
+internal fun rememberVideoPicture(source: String): Bitmap? {
+    val context = LocalContext.current
+    var bitmap by remember(source) { mutableStateOf(Artwork.cache.get(source)) }
+    LaunchedEffect(source, Artwork.revision) {
+        bitmap = withContext(Dispatchers.IO) {
+            Artwork.slots.withPermit { Artwork.load(context, source) ?: VideoFrames.load(context, source) }
+        }
+    }
+    return bitmap
 }
 
 @Composable

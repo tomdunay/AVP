@@ -33,6 +33,7 @@ class AvpApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         CrashLog.install(this)
+        com.avp.tv.player.PlayerWarmUp.start(this)
         if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
             // Debug builds only: flag disk/network work on the main thread (a common cause of stutter).
             android.os.StrictMode.setThreadPolicy(

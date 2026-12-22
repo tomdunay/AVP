@@ -133,8 +133,13 @@ class IptvRepository(private val context: Context) {
     private fun sources(urls: Set<String>) = defaultPlaylists + urls.map { it.trim() }
         .filter { it.isNotEmpty() }.distinct().map { ("custom_" + stableUrlHash(it)) to it }
 
-    suspend fun isCacheStale(): Boolean = withContext(Dispatchers.IO) {
+    private fun serviceCacheName(source: IptvSource, index: Int) = "${source.name.lowercase()}_$index"
+
+    suspend fun isCacheStale(source: IptvSource = IptvSource.COUNTRIES): Boolean = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
+        if (source != IptvSource.COUNTRIES) return@withContext source.playlists.indices.any { index ->
+            now - File(servicesCacheDir, serviceCacheName(source, index) + ".m3u").lastModified() !in 0 until ONE_DAY_MS
+        }
         sources(cachedCustomUrls.orEmpty()).any { (name, _) ->
             now - File(cacheDir, "$name.m3u").lastModified() !in 0 until COUNTRY_TTL_MS
         }
@@ -203,12 +208,14 @@ class IptvRepository(private val context: Context) {
      * Loads one FAST service ([IptvSource] other than COUNTRIES): its playlists are fetched in parallel
      * (disk-cached like the country lists) and grouped by region or genre. Group keys carry the
      * service label (see [IptvSource.groupKey]); each channel's `country` is its group key.
+     * As in [loadCountryGroups], saved lists are used however old unless [refreshStale] is set.
      */
     suspend fun loadSourceGroups(
         source: IptvSource,
-        forceRefresh: Boolean = false
+        forceRefresh: Boolean = false,
+        refreshStale: Boolean = false
     ): Result<List<IptvCountryGroup>> = withContext(Dispatchers.IO) {
-        if (!forceRefresh) {
+        if (!forceRefresh && !refreshStale) {
             sourceCache[source]?.let { return@withContext Result.success(it) }
         }
         try {
@@ -218,7 +225,8 @@ class IptvRepository(private val context: Context) {
                 source.playlists.mapIndexed { idx, playlist ->
                     async {
                         semaphore.withPermit {
-                            playlist to fetchOrReadCache("${source.name.lowercase()}_$idx", playlist.url, forceRefresh, servicesCacheDir)
+                            playlist to fetchOrReadCache(serviceCacheName(source, idx), playlist.url, forceRefresh,
+                                servicesCacheDir, allowStale = !refreshStale)
                         }
                     }
                 }.awaitAll()

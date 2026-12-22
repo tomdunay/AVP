@@ -22,13 +22,14 @@ The debug APK is under `app/build/outputs/apk/debug`. Reports are under `app/bui
 - Search from any IPTV screen to find channels across countries, custom M3U playlists and every provider. Results appear as sources load. Clear the field to return to the current list.
 - In a network folder, use the movie icon for season progress, the next unwatched episode and files ordered by modification date. Hold OK on a file or folder to import or remove local cover art. The browser remembers layout and sort overrides for up to 256 folders.
 - In the player, open Playback details for resolution, frame rate, the configured decoding mode, audio track and timing, subtitle delay and a sleep timer. The timer exits playback. It does not turn the TV off. Track IDs and timing preferences are remembered locally for up to 512 media items. Providers can change track IDs.
+- While watching live TV, press Left or Right, or Channel Up or Down, to change channels. Type a number to jump to that channel: a number you assigned comes first, then the position in the current list. Press Up or Down to reach the player buttons. Movies in an M3U playlist still use Left and Right to seek.
 - Use the arrows next to favorites to change their order.
 - Settings export covers layout, resume behavior, play-next, seeking and buffering. Import asks before replacing those preferences. Server credentials, lock settings, source URLs, watch history and device-specific decoder choices are excluded.
 - On phones with narrow screens the navigation rail opens from the menu button. Settings file selection requires a system document picker.
 
 ## Channel organization
 
-Hold OK on a channel, then choose **Group, number & health**. Enter a group name, a unique number from 1 to 9999, or both. Use the same group name on channels from different providers. Clear a field and save to remove that assignment. Open **My groups** to browse or type **#12** in IPTV search to find channel 12. Search results respect hidden-channel settings. Assignments follow the stream URL, so a provider URL change requires reassignment.
+Hold OK on a channel, then choose **Number & health**. Enter a unique number from 1 to 9999. Clear the field and save to remove it. Type **#12** in IPTV search to find channel 12. Search results respect hidden-channel settings. Assignments follow the stream URL, so a provider URL change requires reassignment.
 
 The channel editor lists the last five checks or playback failures. Run the existing stream check in a provider group to refresh that history. An unavailable source may leave a group incomplete. Clearing search and searching again retries missing providers.
 

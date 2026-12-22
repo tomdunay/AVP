@@ -7,15 +7,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 
-data class ChannelLabel(val group: String, val number: Int?)
+fun channelLabel(channel: IptvChannel, numbers: Map<String, Int>): String =
+    numbers[channel.streamUrl]?.let { "$it · " + channel.name } ?: channel.name
 
-fun channelLabel(channel: IptvChannel, labels: Map<String, ChannelLabel>): String =
-    labels[channel.streamUrl]?.number?.let { "$it · " + channel.name } ?: channel.name
-
-internal fun Map<String, ChannelLabel>.assign(url: String, value: ChannelLabel): Map<String, ChannelLabel>? {
-    if (value.number != null && (value.number !in 1..9999 ||
-        any { (key, old) -> key != url && old.number == value.number })) return null
-    return if (value.group.isBlank() && value.number == null) this - url else this + (url to value)
+/** Null when the number is out of range or already used by another channel. */
+internal fun Map<String, Int>.assign(url: String, number: Int?): Map<String, Int>? {
+    if (number == null) return this - url
+    if (number !in 1..9999 || any { (key, used) -> key != url && used == number }) return null
+    return this + (url to number)
 }
 
 class ChannelDirectory(context: Context) {
@@ -23,16 +22,16 @@ class ChannelDirectory(context: Context) {
     private val history = context.getSharedPreferences("channel_health", 0)
     private val entries = MutableStateFlow(prefs.all.mapNotNull { (url, raw) ->
         runCatching {
-            val data = JSONArray(raw.toString())
-            url to ChannelLabel(data.getString(0), data.optInt(1).takeIf { it > 0 })
+            // Stored as [group, number]; groups were removed, so the first value is ignored.
+            JSONArray(raw.toString()).optInt(1).takeIf { it > 0 }?.let { url to it }
         }.getOrNull()
     }.toMap())
-    val labels = entries.asStateFlow()
+    val numbers = entries.asStateFlow()
 
-    fun save(url: String, label: ChannelLabel): Boolean {
-        val updated = entries.value.assign(url, label) ?: return false
+    fun save(url: String, number: Int?): Boolean {
+        val updated = entries.value.assign(url, number) ?: return false
         val edit = prefs.edit()
-        if (url in updated) edit.putString(url, JSONArray().put(label.group).put(label.number ?: 0).toString())
+        if (number != null) edit.putString(url, JSONArray().put("").put(number).toString())
         else edit.remove(url)
         edit.apply()
         entries.value = updated

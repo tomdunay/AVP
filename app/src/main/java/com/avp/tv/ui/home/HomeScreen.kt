@@ -21,8 +21,11 @@ import com.avp.tv.R
 import com.avp.tv.data.model.FileFormatUtils
 import com.avp.tv.i18n.str
 import com.avp.tv.ui.MainViewModel
-import com.avp.tv.ui.browser.CoverArt
-import androidx.compose.ui.graphics.graphicsLayer
+import com.avp.tv.ui.browser.rememberVideoPicture
+import androidx.compose.foundation.Image
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import com.avp.tv.ui.NavSection
 import com.avp.tv.ui.recent.HistoryActions
 import com.avp.tv.data.db.WatchHistoryEntity
@@ -37,21 +40,18 @@ fun HomeScreen(model: MainViewModel) {
     var contextEntry by remember { mutableStateOf<WatchHistoryEntity?>(null) }
     HistoryActions(contextEntry, { contextEntry = null }, model::openFolderFromHistory,
         model::removeFromHistory, model::deleteFromHistory)
-    val featured = recent.firstOrNull { !it.completed && it.positionMs > 5000 }
+    val featured = featuredEntry(recent)
+    val others = remember(recent, featured) { recent.filter { it.uri != featured?.uri } }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(22.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
-            Text(str(R.string.nav_home), style = MaterialTheme.typography.displaySmall)
+            Text(str(R.string.nav_home), style = MaterialTheme.typography.displaySmall, color = AvpColors.TextPrimary)
         }
         if (featured != null) item { ResumeCard(featured, onLongClick = { contextEntry = featured }) { model.playFromHistory(featured) } }
-        if (recent.isNotEmpty()) item {
+        if (others.isNotEmpty()) item {
             Shelf(NavSection.RECENT.label) {
-                items(recent, key = { it.uri }) { entry ->
-                    Tile(if (entry.completed) Icons.Rounded.CheckCircle else Icons.Rounded.PlayCircleFilled,
-                        entry.title, FileFormatUtils.formatDuration(entry.durationMs), AvpColors.Secondary,
-                        onLongClick = { contextEntry = entry }) {
-                        model.playFromHistory(entry)
-                    }
+                items(others, key = { it.uri }) { entry ->
+                    RecentTile(entry, onLongClick = { contextEntry = entry }) { model.playFromHistory(entry) }
                 }
             }
         }
@@ -74,9 +74,23 @@ fun HomeScreen(model: MainViewModel) {
     }
 }
 
+/** The video's picture, darkened towards the bottom so text stays readable over it. */
+@Composable
+private fun TilePicture(source: String, modifier: Modifier) {
+    val picture = rememberVideoPicture(source) ?: return
+    Image(remember(picture) { picture.asImageBitmap() }, null, modifier.drawWithContent {
+        drawContent()
+        drawRect(Brush.verticalGradient(listOf(Color(0x80000000), Color(0xD9000000))))
+    }, contentScale = ContentScale.Crop)
+}
+
+/** The video on the large card: the latest one stopped partway. */
+internal fun featuredEntry(recent: List<WatchHistoryEntity>) =
+    recent.firstOrNull { !it.completed && it.positionMs > 5000 }
+
 @Composable
 private fun Shelf(title: String, content: LazyListScope.() -> Unit) {
-    Text(title, style = MaterialTheme.typography.titleLarge)
+    Text(title, style = MaterialTheme.typography.titleLarge, color = AvpColors.TextPrimary)
     LazyRow(contentPadding = PaddingValues(8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), content = content)
 }
 
@@ -96,13 +110,39 @@ private fun Tile(icon: ImageVector, name: String, detail: String, accent: Color,
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
+internal fun RecentTile(entry: WatchHistoryEntity, onLongClick: (() -> Unit)? = null, open: () -> Unit) {
+    val started = !entry.completed && entry.positionMs > 5000 && entry.durationMs > 0
+    val length = if (entry.durationMs > 0) FileFormatUtils.formatDuration(entry.durationMs) else ""
+    Surface(onClick = open, onLongClick = onLongClick, shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
+        colors = ClickableSurfaceDefaults.colors(containerColor = AvpColors.SurfaceElevated,
+            focusedContainerColor = AvpColors.SurfaceFocused)) {
+        Box(Modifier.size(190.dp, 116.dp)) {
+            TilePicture(entry.uri, Modifier.matchParentSize())
+            Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                Icon(if (entry.completed) Icons.Rounded.CheckCircle else Icons.Rounded.PlayCircleFilled, null,
+                    tint = AvpColors.Secondary)
+                Text(entry.title, maxLines = 2, overflow = TextOverflow.Ellipsis, color = AvpColors.TextPrimary)
+                Text(if (started) FileFormatUtils.formatDuration(entry.positionMs) + " / " + length else length,
+                    style = MaterialTheme.typography.labelMedium, color = AvpColors.Secondary, maxLines = 1)
+            }
+            if (started) androidx.compose.material3.LinearProgressIndicator(
+                progress = { entry.progressFraction },
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp),
+                color = AvpColors.Secondary, trackColor = AvpColors.SurfaceFocused,
+                gapSize = 0.dp, drawStopIndicator = {})
+        }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
 internal fun ResumeCard(featured: WatchHistoryEntity, onLongClick: (() -> Unit)? = null, onResume: () -> Unit) {
     Surface(onClick = onResume, onLongClick = onLongClick,
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(20.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f)) {
         Box(Modifier.fillMaxWidth().background(Brush.linearGradient(
             listOf(Color(0xFF203D69), Color(0xFF103D44))))) {
-            CoverArt(featured.uri, Modifier.matchParentSize().graphicsLayer { alpha = 0.32f })
+            TilePicture(featured.uri, Modifier.matchParentSize())
             Row(Modifier.fillMaxWidth().padding(24.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.PlayCircleFilled, str(R.string.continue_watching),

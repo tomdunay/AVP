@@ -445,4 +445,5 @@
     <string name="intro_cancel">Anulează marcarea introului</string>
     <string name="intro_clear">Uită introul pentru acest sezon</string>
     <string name="intro_jump">Capitolul următor sau +90 de secunde</string>
+    <string name="no_such_channel">Canalul nu există</string>
 </resources>
