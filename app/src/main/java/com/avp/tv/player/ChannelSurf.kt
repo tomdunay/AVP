@@ -25,6 +25,7 @@ import com.avp.tv.R
 import com.avp.tv.data.model.NetworkFileItem
 import com.avp.tv.i18n.str
 import com.avp.tv.ui.PlaybackSession
+import com.avp.tv.ui.channelStep
 import com.avp.tv.ui.theme.AvpColors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -37,7 +38,7 @@ private val VIDEO_FILE = Regex("""\.(mp4|mkv|avi|mov|m4v|webm|wmv|flv)$""", Rege
 internal fun isVideoFileUrl(uri: String): Boolean =
     VIDEO_FILE.containsMatchIn(uri.substringBefore('?').substringBefore('#'))
 
-internal fun canSurf(session: PlaybackSession): Boolean = session.isIptv && session.playlist.size > 1
+internal fun canSurf(session: PlaybackSession): Boolean = session.isIptv && (session.playlist.size > 1 || session.channelListName != null || session.currentIndex < 0)
 
 internal fun arrowsSurf(session: PlaybackSession): Boolean = canSurf(session) &&
     !isVideoFileUrl(session.currentItem.fullUri)
@@ -74,7 +75,7 @@ internal class ChannelSurf(private val scope: CoroutineScope) {
     /** Moves by [delta], wrapping at either end of the list. */
     fun step(delta: Int) {
         if (playlist.isEmpty()) return
-        val index = Math.floorMod((pending ?: current) + delta, playlist.size)
+        val index = channelStep(pending ?: current, delta, playlist.size)
         pending = index
         banner = Banner.Channel(index)
         after(SETTLE_MS) { open(index) }

@@ -31,6 +31,8 @@ import com.avp.tv.ui.browser.Episodes
 import com.avp.tv.ui.browser.VideoFrames
 import com.avp.tv.ui.iptv.ChannelDirectory
 import com.avp.tv.ui.iptv.ChannelHealth
+import com.avp.tv.ui.iptv.ChannelLists
+import com.avp.tv.ui.iptv.ChannelListStore
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -39,6 +41,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -114,7 +117,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
     val iptvState: StateFlow<IptvUiState> = _iptvState.asStateFlow()
 
     private val _playbackSession = MutableStateFlow<PlaybackSession?>(null)
-    val playbackSession: StateFlow<PlaybackSession?> = _playbackSession.asStateFlow()
+    private val listStore = ChannelListStore(app)
+    internal val channelLists = listStore.data.catch { error ->
+        if (error !is java.io.IOException && error !is org.json.JSONException) throw error
+        showToast(str(R.string.channel_list_load_error))
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, ChannelLists())
+    val playbackSession = combine(_playbackSession, channelLists) { session, lists ->
+        session?.let(lists::forPlayback)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    internal fun updateChannelLists(change: (ChannelLists) -> ChannelLists) {
+        val adding = listPicker.value != null
+        viewModelScope.launch {
+            try {
+                listStore.update(change)
+                if (adding) showToast(str(R.string.channel_list_success))
+            } catch (error: Exception) {
+                if (error !is java.io.IOException && error !is org.json.JSONException) throw error
+                showToast(str(R.string.channel_list_save_error))
+            }
+        }
+    }
+
+    internal val listPicker = MutableStateFlow<NetworkFileItem?>(null)
+
+    fun chooseChannelList(channel: IptvChannel) {
+        listPicker.value = NetworkFileItem.video(channel.streamUrl, channel.name, channel.country, NetworkProtocol.HTTP)
+    }
+
+    fun choosePlayingChannelList() {
+        playingChannel()?.let(::chooseChannelList)
+    }
 
     private val _isPipMode = MutableStateFlow(false)
     val isPipMode: StateFlow<Boolean> = _isPipMode.asStateFlow()
@@ -454,6 +487,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
 
     fun jumpToLastChannel(): Boolean {
         val session = _playbackSession.value ?: return false
+        if (session.isIptv && channelLists.value.active != null) {
+            val scoped = channelLists.value.forPlayback(session)
+            val last = scoped.previousChannelItem ?: return false
+            return playInPlaylist(scoped.playlist.indexOfFirst { it.fullUri == last.fullUri })
+        }
         val prev = session.previousChannelItem ?: return false
         val prevIdx = session.playlist.indexOfFirst { it.fullUri == prev.fullUri }
         val targetIdx = if (prevIdx >= 0) prevIdx else session.currentIndex
@@ -1077,24 +1115,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
 
     private fun stepPlaylist(delta: Int): Boolean {
         val session = _playbackSession.value ?: return false
-        return playInPlaylist(session.currentIndex + delta)
+        val scoped = channelLists.value.forPlayback(session)
+        val index = if (scoped.channelListName != null || (session.isIptv && session.currentIndex < 0)) {
+            channelStep(scoped.currentIndex, delta, scoped.playlist.size)
+        } else session.currentIndex + delta
+        return playInPlaylist(index)
     }
 
     fun playInPlaylist(targetIdx: Int): Boolean {
         val session = _playbackSession.value ?: return false
-        if (targetIdx !in session.playlist.indices) return false
-        val targetItem = session.playlist[targetIdx]
-        if (session.server == null && _selectedSection.value == NavSection.IPTV &&
+        val scoped = channelLists.value.forPlayback(session)
+        val targetItem = scoped.playlist.getOrNull(targetIdx) ?: return false
+        if (scoped.channelListName != null && targetItem.fullUri == session.currentItem.fullUri) return false
+        val sourceIndex = if (scoped === session) targetIdx else session.playlist.indexOfFirst { it.fullUri == targetItem.fullUri }
+        if (sourceIndex >= 0 && session.server == null && _selectedSection.value == NavSection.IPTV &&
             session.parentPath.isNotBlank() && _iptvState.value.selectedCountry == session.parentPath
         ) {
-            rememberIptvChannelIndex(session.parentPath, targetIdx, targetItem.fullUri)
+            rememberIptvChannelIndex(session.parentPath, sourceIndex, targetItem.fullUri)
         }
         val subtitles = session.server?.let {
             networkRepo.findSidecarSubtitles(it, session.parentPath, targetItem.name, session.parentDirectUri)
         } ?: emptyList()
         startSession(session.copy(
             currentItem = targetItem,
-            currentIndex = targetIdx,
+            currentIndex = sourceIndex,
             sidecarSubtitles = subtitles,
             startPositionMs = 0L,
             previousChannelItem = session.currentItem

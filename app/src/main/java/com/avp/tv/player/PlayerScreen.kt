@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.SkipNext
@@ -126,6 +127,7 @@ fun PlayerScreen(
     isFavoriteChannel: Boolean = false,
     isPinnedChannel: Boolean = false,
     onToggleFavoriteChannel: () -> Unit = {},
+    onAddChannelToList: () -> Unit = {},
     onTogglePinChannel: () -> Unit = {},
     isLocked: Boolean = false,
     onExit: () -> Unit,
@@ -276,6 +278,7 @@ fun PlayerScreen(
     val surf = remember { ChannelSurf(scope) }
     var arrivedBySurfing by remember { mutableStateOf(false) }
     SideEffect {
+        if (surf.playlist !== session.playlist) surf.clear()
         surf.playlist = session.playlist
         surf.current = session.currentIndex
         surf.numbers = channelNumbers
@@ -1348,7 +1351,7 @@ fun PlayerScreen(
                         modifier = Modifier.focusRequester(retryFocusRequester),
                         onClick = { controller.retryPlayback() }
                     )
-                    if (isIptvStream && session.playlist.size > 1) {
+                    if (isIptvStream && (session.playlist.size > 1 || session.currentIndex < 0)) {
                         HudPillButton(
                             icon = Icons.Rounded.SkipNext,
                             label = str(R.string.next_channel),
@@ -1444,7 +1447,7 @@ fun PlayerScreen(
                             )
                         },
                         transport = {
-                            if (session.playlist.size > 1) {
+                            if (session.playlist.size > 1 || session.currentIndex < 0) {
                                 HudIconButton(
                                     icon = Icons.Rounded.SkipPrevious,
                                     contentDescription = str(R.string.cd_previous),
@@ -1488,7 +1491,7 @@ fun PlayerScreen(
                                     controller.seekBy(baseSkipMs)
                                 }
                             )
-                            if (session.playlist.size > 1) {
+                            if (session.playlist.size > 1 || session.currentIndex < 0) {
                                 HudIconButton(
                                     icon = Icons.Rounded.SkipNext,
                                     contentDescription = str(R.string.cd_next),
@@ -1527,6 +1530,14 @@ fun PlayerScreen(
                                     onClick = {
                                         pingControls(true)
                                         onTogglePinChannel()
+                                    }
+                                )
+                                HudPillButton(
+                                    icon = Icons.Rounded.Add,
+                                    label = str(R.string.add_to_list),
+                                    onClick = {
+                                        pingControls(true)
+                                        onAddChannelToList()
                                     }
                                 )
                             }

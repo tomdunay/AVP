@@ -157,7 +157,8 @@ fun IptvScreen(
     loadSearchSource: suspend (IptvSource) -> Result<List<IptvCountryGroup>>,
     onUpdateSearch: (String) -> Unit,
     onRefresh: () -> Unit,
-    onAddCustomM3uUrl: (String) -> Unit
+    onAddCustomM3uUrl: (String) -> Unit,
+    onAddToList: (IptvChannel) -> Unit = {}
 ) {
     val activeGroup = state.activeCountryGroup
     val query = state.searchQuery.trim()
@@ -665,6 +666,7 @@ fun IptvScreen(
         val isHidden = channel.streamUrl in hiddenChannels
         ChannelContextDialog(
             title = channelLabel(channel, numbers),
+            onAddToList = { contextChannel = null; onAddToList(channel) },
             onEdit = { contextChannel = null; editing = channel },
             pinLabel = if (isPinnedTop) str(R.string.unpin_channel_top) else str(R.string.pin_channel_top),
             isPinnedTop = isPinnedTop,

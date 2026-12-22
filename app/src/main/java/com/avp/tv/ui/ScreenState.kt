@@ -115,5 +115,13 @@ data class PlaybackSession(
     val parentPath: String,
     val parentDirectUri: String? = null,
     val isIptv: Boolean = false,
-    val previousChannelItem: NetworkFileItem? = null
+    val previousChannelItem: NetworkFileItem? = null,
+    val channelListName: String? = null
 )
+
+/** A directly opened channel can be outside the active list (index -1). */
+internal fun channelStep(current: Int, delta: Int, size: Int): Int = when {
+    size == 0 -> -1
+    current < 0 -> if (delta > 0) 0 else size - 1
+    else -> Math.floorMod(current + delta, size)
+}

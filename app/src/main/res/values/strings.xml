@@ -505,4 +505,24 @@
     <string name="intro_clear">Forget intro for this season</string>
     <string name="intro_jump">Next chapter or +90 seconds</string>
     <string name="no_such_channel">No such channel</string>
+    <string name="channel_lists">Channel lists</string>
+    <string name="add_channel_to_list">Add channel to a channel list</string>
+    <string name="add_to_list">Add to list</string>
+    <string name="channel_list_new">New channel list</string>
+    <string name="channel_list_name">List name</string>
+    <string name="channel_list_create">Create list</string>
+    <string name="channel_list_duplicate">That name is already in use.</string>
+    <string name="channel_list_active">Active</string>
+    <string name="channel_list_enable">Activate</string>
+    <string name="channel_list_disable">Deactivate</string>
+    <string name="channel_list_delete">Delete list</string>
+    <string name="channel_list_delete_prompt">Remove “%1$s”? The channels will still be available in IPTV.</string>
+    <string name="channel_list_hint">Open a list to edit it. Activate one list to limit channel switching to its channels.</string>
+    <string name="channel_list_empty">Long-press a channel in IPTV or use Add to list during playback to add channels.</string>
+    <string name="channel_list_left">Move left</string>
+    <string name="channel_list_right">Move right</string>
+    <string name="channel_list_added">Already added</string>
+    <string name="channel_list_save_error">Could not save channel lists.</string>
+    <string name="channel_list_load_error">Could not load channel lists.</string>
+    <string name="channel_list_success">Channel added to list</string>
 </resources>

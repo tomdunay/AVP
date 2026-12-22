@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
@@ -72,10 +73,11 @@ internal fun ChannelContextDialog(
     onDismiss: () -> Unit,
     onTogglePinTop: () -> Unit,
     onToggleFavorite: () -> Unit,
+    onAddToList: (() -> Unit)? = null,
     onEdit: (() -> Unit)? = null,
     onToggleHide: (() -> Unit)? = null
 ) {
-    AvpContextDialog(title = title, width = 440.dp, onDismiss = onDismiss) { firstFocus ->
+    AvpContextDialog(title = title, scrollActions = true, width = 440.dp, onDismiss = onDismiss) { firstFocus ->
         AvpDialogActionRow(
             icon = Icons.Rounded.PushPin,
             label = pinLabel,
@@ -88,6 +90,9 @@ internal fun ChannelContextDialog(
             label = favoriteLabel,
             tint = if (isFavorite) AvpColors.FavoriteGold else AvpColors.TextPrimary,
             onClick = onToggleFavorite
+        )
+        if (onAddToList != null) AvpDialogActionRow(
+            Icons.Rounded.Add, str(R.string.add_channel_to_list), onClick = onAddToList
         )
         if (onEdit != null) AvpDialogActionRow(Icons.Rounded.LiveTv, "Number & health", onClick = onEdit)
         if (hideLabel != null && onToggleHide != null) {

@@ -77,6 +77,7 @@ import com.avp.tv.ui.components.AvpDialogActionRow
 import com.avp.tv.ui.favorites.FavoritesScreen
 import com.avp.tv.ui.home.HomeScreen
 import com.avp.tv.ui.iptv.IptvScreen
+import com.avp.tv.ui.iptv.ChannelListDialog
 import com.avp.tv.ui.network.NetworkScreen
 import com.avp.tv.ui.recent.ContinueWatchingScreen
 import com.avp.tv.ui.settings.SettingsScreen
@@ -111,6 +112,8 @@ internal fun AvpRootApp(viewModel: MainViewModel) {
 
     val compact = LocalConfiguration.current.screenWidthDp < 600
     val isNavRailHidden = settings.navRailHidden || compact
+    var managingLists by remember { mutableStateOf(false) }
+    val pickerItem by viewModel.listPicker.collectAsStateWithLifecycle()
     var isNavRailPeeking by remember { mutableStateOf(false) }
     var lastPeekDismissMs by remember { mutableLongStateOf(0L) }
     var bounceFocusToken by remember { mutableIntStateOf(0) }
@@ -263,6 +266,7 @@ internal fun AvpRootApp(viewModel: MainViewModel) {
                                 onExpandPip = viewModel::exitPipMode,
                                 onClosePip = viewModel::closePlayer,
                                 iptvSource = iptvSource,
+                                onChannelLists = { managingLists = true },
                                 onSelectIptvSource = { src ->
                                     viewModel.selectIptvSource(src)
                                     viewModel.selectSection(NavSection.IPTV)
@@ -380,6 +384,7 @@ internal fun AvpRootApp(viewModel: MainViewModel) {
                                 },
                                 onClosePip = viewModel::closePlayer,
                                 iptvSource = iptvSource,
+                                onChannelLists = { managingLists = true },
                                 onSelectIptvSource = { src ->
                                     dismissPeekRail()
                                     viewModel.selectIptvSource(src)
@@ -494,6 +499,7 @@ internal fun AvpRootApp(viewModel: MainViewModel) {
                     isFavoriteChannel = activeSession.currentItem.fullUri in playerFavorites,
                     isPinnedChannel = activeSession.currentItem.fullUri in settings.pinnedIptvChannels,
                     onToggleFavoriteChannel = viewModel::toggleFavoritePlayingChannel,
+                    onAddChannelToList = viewModel::choosePlayingChannelList,
                     onTogglePinChannel = viewModel::togglePinPlayingChannel,
                     isLocked = isLocked,
                     onExit = viewModel::closePlayer,
@@ -511,6 +517,14 @@ internal fun AvpRootApp(viewModel: MainViewModel) {
                         Modifier.fillMaxSize()
                     }
                 )
+            }
+
+            if (!isLocked && (managingLists || pickerItem != null)) {
+                val lists by viewModel.channelLists.collectAsStateWithLifecycle()
+                ChannelListDialog(lists, pickerItem, viewModel::updateChannelLists, onDismiss = {
+                    managingLists = false
+                    viewModel.listPicker.value = null
+                })
             }
 
             if (isLocked) {
@@ -629,6 +643,7 @@ private fun ContentPane(
                         onToggleChannelGridView = { viewModel.setPref(Keys.IPTV_CHANNEL_GRID_VIEW, !settings.iptvChannelGridView) },
                         onSelectCountry = viewModel::selectIptvCountry,
                         onPlayChannel = viewModel::playIptvChannel,
+                        onAddToList = viewModel::chooseChannelList,
                         onToggleFavoriteChannel = viewModel::toggleFavoriteIptvChannel,
                         onToggleFavoriteCountry = viewModel::toggleFavoriteIptvCountry,
                         onTogglePinCountryToTop = viewModel::togglePinIptvCountryToTop,

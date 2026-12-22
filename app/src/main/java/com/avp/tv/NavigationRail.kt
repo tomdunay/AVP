@@ -75,6 +75,7 @@ internal fun AvpNavRail(
     onExpandPip: () -> Unit,
     onClosePip: () -> Unit,
     iptvSource: IptvSource = IptvSource.COUNTRIES,
+    onChannelLists: () -> Unit,
     onSelectIptvSource: (IptvSource) -> Unit = {},
     onSelect: (NavSection) -> Unit
 ) {
@@ -161,6 +162,12 @@ internal fun AvpNavRail(
                     .padding(start = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
+                NavRailSubItem(
+                    label = str(R.string.channel_lists),
+                    selected = false,
+                    accent = AvpColors.PipAccent,
+                    onClick = onChannelLists
+                )
                 IptvSource.entries.forEach { source ->
                     NavRailSubItem(
                         label = if (source == IptvSource.COUNTRIES) str(R.string.iptv_source_countries) else source.label,

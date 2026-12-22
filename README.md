@@ -29,6 +29,10 @@ The debug APK is under `app/build/outputs/apk/debug`. Reports are under `app/bui
 
 ## Channel organization
 
+Open **IPTV → Channel lists → New channel list** to create a list. Hold OK or long-press a channel and choose **Add channel to a channel list**, or use **Add to list** in the player. Choose a destination. The same channel can belong to several lists.
+
+Open a list to move channels left or right, remove them, or delete the list. **Activate** limits channel switching to one list in your chosen order. You can still open any channel directly. From outside the active list, Next starts at the first entry and Previous at the last. **Deactivate** restores the original lineup. Removing the last entry also deactivates the list. Lists are saved on each device.
+
 Hold OK on a channel, then choose **Number & health**. Enter a unique number from 1 to 9999. Clear the field and save to remove it. Type **#12** in IPTV search to find channel 12. Search results respect hidden-channel settings. Assignments follow the stream URL, so a provider URL change requires reassignment.
 
 The channel editor lists the last five checks or playback failures. Run the existing stream check in a provider group to refresh that history. An unavailable source may leave a group incomplete. Clearing search and searching again retries missing providers.

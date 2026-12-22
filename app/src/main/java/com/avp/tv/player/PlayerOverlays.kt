@@ -183,7 +183,10 @@ internal fun PlayerTopBar(
     val back = rememberUpdatedState(onBack)
     val playlist = session.playlist.size
     val caption = when {
-        playlist > 1 -> str(if (session.isIptv) R.string.channel_x_of_y else R.string.video_x_of_y,
+        session.channelListName != null && session.currentIndex >= 0 ->
+            "${session.channelListName}  ·  ${session.currentIndex + 1} / $playlist"
+        session.channelListName != null -> str(R.string.badge_live)
+        playlist > 1 && session.currentIndex >= 0 -> str(if (session.isIptv) R.string.channel_x_of_y else R.string.video_x_of_y,
             session.currentIndex + 1, playlist)
         session.isIptv -> str(R.string.badge_live)
         else -> str(R.string.now_playing)
