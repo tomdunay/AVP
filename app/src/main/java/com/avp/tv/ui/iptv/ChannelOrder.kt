@@ -36,6 +36,7 @@ import com.avp.tv.R
 import com.avp.tv.data.model.NetworkFileItem
 import com.avp.tv.i18n.str
 import com.avp.tv.player.HudAccent
+import com.avp.tv.ui.theme.AvpColors
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -192,8 +193,8 @@ private fun ChannelCard(
     invisible: Boolean = false, control: Modifier, remove: (() -> Unit)? = null
 ) {
     val color by animateColorAsState(when {
-        lifted -> Color(0xFF18554E)
-        focused -> Color(0xFF223D4D)
+        lifted -> Color(0xFF1D3B6E)
+        focused -> AvpColors.SurfaceFocused
         else -> ListPanel
     }, tween(125), label = "Channel highlight")
     Row(Modifier.fillMaxWidth().height(cardHeight).graphicsLayer { alpha = if (invisible) 0f else 1f }
@@ -214,7 +215,7 @@ private fun ChannelCard(
         }
         if (remove != null) ListTile(onClick = remove) {
             Icon(Icons.Rounded.RemoveCircleOutline, str(R.string.action_remove), Modifier.size(21.dp),
-                tint = Color(0xFFFFADAD))
+                tint = AvpColors.Danger)
         }
     }
 }

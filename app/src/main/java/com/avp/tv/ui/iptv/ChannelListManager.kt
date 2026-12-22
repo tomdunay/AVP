@@ -15,7 +15,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.selected
@@ -32,6 +31,7 @@ import com.avp.tv.R
 import com.avp.tv.i18n.str
 import com.avp.tv.player.HudAccent
 import com.avp.tv.ui.components.AvpConfirmDialog
+import com.avp.tv.ui.theme.AvpColors
 
 @Composable
 internal fun ChannelListManager(
@@ -50,8 +50,7 @@ internal fun ChannelListManager(
     val tv = LocalContext.current.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
     Dialog(onDismissRequest = { if (moving) moving = false else dismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        BoxWithConstraints(Modifier.fillMaxSize().background(Brush.linearGradient(
-            listOf(Color(0xFF102C33), Color(0xFF0B1522), Color(0xFF080F1A)))).safeDrawingPadding()) {
+        BoxWithConstraints(Modifier.fillMaxSize().background(AvpColors.AmbientBackdrop).safeDrawingPadding()) {
             val small = maxWidth < 440.dp
             val compact = maxWidth < 650.dp
             val tight = maxHeight < 420.dp
@@ -125,7 +124,7 @@ internal fun ChannelListManager(
                                     Icon(Icons.Rounded.Edit, str(R.string.channel_list_rename), tint = HudAccent)
                                 }
                                 ListTile(onClick = { deleting = true }) {
-                                    Icon(Icons.Rounded.DeleteOutline, str(R.string.channel_list_delete), tint = Color(0xFFFFA9A9))
+                                    Icon(Icons.Rounded.DeleteOutline, str(R.string.channel_list_delete), tint = AvpColors.Danger)
                                 }
                             }
                             if (channels.isEmpty()) {

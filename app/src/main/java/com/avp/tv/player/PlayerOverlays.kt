@@ -62,7 +62,7 @@ internal fun PipTitleBar(title: String, onExpand: () -> Unit) {
         onClick = onExpand,
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = Color(0xFF131A2C),
+            containerColor = AvpColors.Surface,
             focusedContainerColor = AvpColors.Primary,
             contentColor = Color.White,
             focusedContentColor = Color.White
@@ -323,11 +323,7 @@ private fun VolumeMeter(
                     .fillMaxWidth()
                     .fillMaxHeight(volFrac)
                     .clip(CircleShape)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(HudAccent, Color(0xFF32C8C6))
-                        )
-                    )
+                    .background(Brush.verticalGradient(listOf(AvpColors.PrimaryGlow, AvpColors.Primary)))
             )
         }
         Text(

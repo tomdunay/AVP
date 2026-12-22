@@ -46,9 +46,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-internal val ListMuted = Color(0xFFABB9C8)
-internal val ListPanel = Color(0xFF151F2D)
-internal val ListLine = Color.White.copy(alpha = .10f)
+internal val ListMuted = AvpColors.TextSecondary
+internal val ListPanel = AvpColors.Surface
+internal val ListLine = AvpColors.Divider
 internal val ListShape = RoundedCornerShape(14.dp)
 
 internal fun channelCount(size: Int) = if (size == 1) str(R.string.channel_list_single)
@@ -98,8 +98,8 @@ internal fun ListTile(
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     val fill by animateColorAsState(when {
-        focused -> Color(0xFF234949)
-        marked -> Color(0xFF163539)
+        focused -> AvpColors.SurfaceFocused
+        marked -> AvpColors.SurfaceElevated
         else -> Color.White.copy(alpha = .045f)
     }, tween(130), label = "List focus")
     Row(modifier.clip(ListShape).background(fill)
@@ -129,7 +129,7 @@ internal fun ChannelMark(item: NetworkFileItem, fallback: String? = null) {
     }
     val shade = markColors[Math.floorMod(item.name.hashCode(), markColors.size)]
     Box(Modifier.size(48.dp).clip(RoundedCornerShape(11.dp))
-        .background(Brush.linearGradient(listOf(if (logo == null) shade else ListPanel, Color(0xFF111D2A))))
+        .background(Brush.linearGradient(listOf(if (logo == null) shade else ListPanel, AvpColors.Background)))
         .border(1.dp, ListLine, RoundedCornerShape(11.dp)), contentAlignment = Alignment.Center) {
         val bitmap = logo
         if (bitmap == null) Text(item.name.trim().take(2).uppercase(), color = Color.White,
@@ -150,7 +150,7 @@ private fun ListPicker(
             .padding(16.dp), contentAlignment = Alignment.CenterEnd) {
             Box(Modifier.matchParentSize().pointerInput(dismiss) { detectTapGestures { dismiss() } })
             Column(Modifier.widthIn(max = 398.dp).fillMaxWidth().heightIn(max = 620.dp)
-                .clip(RoundedCornerShape(24.dp)).background(Color(0xF0111D2B))
+                .clip(RoundedCornerShape(24.dp)).background(Color(0xF0121824))
                 .border(1.dp, ListLine, RoundedCornerShape(24.dp))
                 .pointerInput(Unit) { detectTapGestures { } }.padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {

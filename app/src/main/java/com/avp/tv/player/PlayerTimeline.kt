@@ -70,7 +70,7 @@ import kotlin.math.roundToInt
 // Keep opacity transitions in sync across the controls, volume and scrub-only overlays.
 internal val HudEnter = fadeIn(tween(180, easing = LinearOutSlowInEasing))
 internal val HudExit = fadeOut(tween(210, easing = FastOutLinearInEasing))
-internal val ScrubFillBrush = Brush.horizontalGradient(listOf(Color(0xFF32C8C6), HudAccent))
+internal val ScrubFillBrush = Brush.horizontalGradient(listOf(Color(0xFF3B6FD8), AvpColors.Primary))
 internal val ScrubOverlayScrimBrush = Brush.verticalGradient(
     0f to Color.Transparent, 0.65f to Color(0xBC060B13), 1f to Color(0xF5060B13)
 )

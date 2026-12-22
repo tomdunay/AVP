@@ -31,8 +31,8 @@ import androidx.tv.material3.Text
 import com.avp.tv.ui.theme.AvpColors
 import com.avp.tv.ui.theme.Surface
 
-internal val HudAccent = Color(0xFF62EDD0)
-internal val HudInk = Color(0xFF061B1C)
+internal val HudAccent = AvpColors.Primary
+internal val HudInk = AvpColors.OnAccent
 internal val HudHairline = Color.White.copy(alpha = 0.16f)
 private val CompactTransport = staticCompositionLocalOf { false }
 
@@ -102,7 +102,7 @@ internal fun HudIconButton(
         colors = ClickableSurfaceDefaults.colors(
             containerColor = if (primary) HudAccent else Color.Transparent,
             focusedContainerColor = Color.White,
-            contentColor = if (primary) HudInk else Color.White,
+            contentColor = Color.White,
             focusedContentColor = HudInk
         ),
         border = ClickableSurfaceDefaults.border(
