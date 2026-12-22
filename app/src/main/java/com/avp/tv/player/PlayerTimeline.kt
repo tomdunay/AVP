@@ -2,6 +2,9 @@ package com.avp.tv.player
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -34,6 +37,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,15 +67,18 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-internal val ScrubFillBrush = Brush.horizontalGradient(listOf(AvpColors.Primary, AvpColors.Secondary))
+// Keep opacity transitions in sync across the controls, volume and scrub-only overlays.
+internal val HudEnter = fadeIn(tween(180, easing = LinearOutSlowInEasing))
+internal val HudExit = fadeOut(tween(210, easing = FastOutLinearInEasing))
+internal val ScrubFillBrush = Brush.horizontalGradient(listOf(Color(0xFF32C8C6), HudAccent))
 internal val ScrubOverlayScrimBrush = Brush.verticalGradient(
-    listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))
+    0f to Color.Transparent, 0.65f to Color(0xBC060B13), 1f to Color(0xF5060B13)
 )
 internal val HudTopScrimBrush = Brush.verticalGradient(
-    listOf(Color.Black.copy(alpha = 0.86f), Color.Black.copy(alpha = 0.42f), Color.Transparent)
+    0f to Color(0xEB040911), 0.47f to Color(0xB3040911), 1f to Color.Transparent
 )
 internal val HudBottomScrimBrush = Brush.verticalGradient(
-    listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f), Color.Black.copy(alpha = 0.92f))
+    0f to Color.Transparent, 0.25f to Color(0x99030911), 0.66f to Color(0xDF030911), 1f to Color(0xF7030911)
 )
 
 @OptIn(ExperimentalTvMaterial3Api::class)
@@ -104,14 +113,18 @@ internal fun InteractiveScrubBar(
         label = "scrubProgress"
     )
     val barHeight by animateDpAsState(
-        targetValue = if (isFocused || isScrubbing) 10.dp else 6.dp,
+        targetValue = if (isFocused || isScrubbing) 7.dp else 4.dp,
         label = "barHeight"
     )
     val thumbSize by animateDpAsState(
-        targetValue = if (isFocused || isScrubbing) 20.dp else 0.dp,
+        targetValue = if (isFocused || isScrubbing) 18.dp else 11.dp,
         label = "thumbSize"
     )
     val density = LocalDensity.current
+    // The timestamps flank the track and change width at hour boundaries.
+    val startWidth = remember { mutableIntStateOf(0) }
+    val endWidth = remember { mutableIntStateOf(0) }
+    val clockGap = 14.dp
 
     Column(
         modifier = modifier
@@ -121,8 +134,8 @@ internal fun InteractiveScrubBar(
         // Floating Preview Window (Live Decoded Frame + Timestamp + Delta + Play Prompt)
         AnimatedVisibility(
             visible = isScrubbing || isFocused,
-            enter = fadeIn(),
-            exit = fadeOut()
+            enter = HudEnter,
+            exit = HudExit
         ) {
             BoxWithConstraints(
                 modifier = Modifier
@@ -137,14 +150,17 @@ internal fun InteractiveScrubBar(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
                         .offset {
-                            val rawX = (animatedProgressState.value * trackWidthPx) - (cardWidthPx / 2f)
+                            val left = startWidth.intValue + clockGap.roundToPx()
+                            val right = endWidth.intValue + clockGap.roundToPx()
+                            val lineWidth = (trackWidthPx - left - right).coerceAtLeast(0f)
+                            val rawX = left + animatedProgressState.value * lineWidth - cardWidthPx / 2f
                             val clampedX = rawX.coerceIn(0f, (trackWidthPx - cardWidthPx).coerceAtLeast(0f))
                             IntOffset(clampedX.roundToInt(), 0)
                         }
                         .width(cardWidthDp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(AvpColors.SurfaceElevated.copy(alpha = 0.96f))
-                        .border(1.5.dp, AvpColors.Primary.copy(alpha = 0.9f), RoundedCornerShape(12.dp))
+                        .background(Color(0xF50A141E))
+                        .border(1.dp, HudAccent.copy(alpha = 0.8f), RoundedCornerShape(12.dp))
                         .padding(6.dp)
                 ) {
                     if (isScrubbing) {
@@ -190,7 +206,7 @@ internal fun InteractiveScrubBar(
                             Text(
                                 text = "$sign${FileFormatUtils.formatDuration(abs(deltaMs))}",
                                 style = MaterialTheme.typography.labelLarge,
-                                color = AvpColors.Secondary
+                                color = HudAccent
                             )
                         }
                     }
@@ -213,7 +229,7 @@ internal fun InteractiveScrubBar(
                             Text(
                                 text = str(R.string.paused_press_ok),
                                 style = MaterialTheme.typography.labelMedium,
-                                color = AvpColors.Secondary,
+                                color = HudAccent,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
@@ -229,103 +245,103 @@ internal fun InteractiveScrubBar(
             }
         }
 
-        // Timestamp header row
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(clockGap)
         ) {
             Text(
                 text = FileFormatUtils.formatDuration(displayedPosMs),
-                style = MaterialTheme.typography.labelLarge,
-                color = if (isScrubbing) AvpColors.Secondary else Color.White
+                modifier = Modifier.onSizeChanged { startWidth.intValue = it.width },
+                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                fontWeight = FontWeight.SemiBold,
+                color = if (isScrubbing) HudAccent else Color.White
             )
+            // Smooth scrub track with origin marker + glowing thumb (tap or drag to seek on tablets)
+            val currentOnSeek by rememberUpdatedState(onSeekToFraction)
+            BoxWithConstraints(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(38.dp)
+                    .then(
+                        if (onSeekToFraction != null && durationMs > 0L) {
+                            Modifier
+                                .pointerInput(durationMs) {
+                                    detectTapGestures { offset ->
+                                        if (size.width > 0) {
+                                            currentOnSeek?.invoke((offset.x / size.width.toFloat()).coerceIn(0f, 1f))
+                                        }
+                                    }
+                                }
+                                .pointerInput(durationMs) {
+                                    detectHorizontalDragGestures { change, _ ->
+                                        change.consume()
+                                        if (size.width > 0) {
+                                            currentOnSeek?.invoke((change.position.x / size.width.toFloat()).coerceIn(0f, 1f))
+                                        }
+                                    }
+                                }
+                        } else {
+                            Modifier
+                        }
+                    ),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                val trackWidthPx = constraints.maxWidth.toFloat()
+
+                val trackColor = Color.White.copy(alpha = if (isFocused || isScrubbing) 0.46f else 0.32f)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(barHeight)
+                        .clip(CircleShape)
+                        .drawBehind {
+                            drawRect(color = trackColor)
+                            val fillWidth = size.width * animatedProgressState.value.coerceIn(0f, 1f)
+                            if (fillWidth > 0f) {
+                                drawRoundRect(
+                                    brush = ScrubFillBrush,
+                                    size = Size(fillWidth, size.height),
+                                    cornerRadius = CornerRadius(size.height / 2f)
+                                )
+                            }
+                        }
+                )
+
+                if (isScrubbing && durationMs > 0L) {
+                    Box(
+                        modifier = Modifier
+                            .offset { IntOffset((originProgress * trackWidthPx).roundToInt(), 0) }
+                            .width(3.dp)
+                            .height(14.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.7f))
+                    )
+                }
+
+                if (thumbSize > 0.dp) {
+                    val thumbPx = with(density) { thumbSize.toPx() }
+                    Box(
+                        modifier = Modifier
+                            .offset {
+                                val thumbOffsetX = ((animatedProgressState.value * trackWidthPx) - (thumbPx / 2f))
+                                    .coerceIn(0f, (trackWidthPx - thumbPx).coerceAtLeast(0f))
+                                IntOffset(thumbOffsetX.roundToInt(), 0)
+                            }
+                            .size(thumbSize)
+                            .clip(CircleShape)
+                            .background(Color.White)
+                            .border(if (isFocused || isScrubbing) 3.dp else 1.dp, HudAccent, CircleShape)
+                    )
+                }
+            }
             Text(
                 text = FileFormatUtils.formatDuration(durationMs),
-                style = MaterialTheme.typography.labelLarge,
-                color = AvpColors.TextSecondary
+                modifier = Modifier.onSizeChanged { endWidth.intValue = it.width },
+                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                fontWeight = FontWeight.Medium,
+                color = Color(0xFFE0E7EE)
             )
-        }
-
-        Spacer(Modifier.height(8.dp))
-
-        // Smooth scrub track with origin marker + glowing thumb (tap or drag to seek on tablets)
-        val currentOnSeek by rememberUpdatedState(onSeekToFraction)
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(28.dp)
-                .then(
-                    if (onSeekToFraction != null && durationMs > 0L) {
-                        Modifier
-                            .pointerInput(durationMs) {
-                                detectTapGestures { offset ->
-                                    if (size.width > 0) {
-                                        currentOnSeek?.invoke((offset.x / size.width.toFloat()).coerceIn(0f, 1f))
-                                    }
-                                }
-                            }
-                            .pointerInput(durationMs) {
-                                detectHorizontalDragGestures { change, _ ->
-                                    change.consume()
-                                    if (size.width > 0) {
-                                        currentOnSeek?.invoke((change.position.x / size.width.toFloat()).coerceIn(0f, 1f))
-                                    }
-                                }
-                            }
-                    } else {
-                        Modifier
-                    }
-                ),
-            contentAlignment = Alignment.CenterStart
-        ) {
-            val trackWidthPx = constraints.maxWidth.toFloat()
-
-            val trackColor = Color.White.copy(alpha = if (isFocused || isScrubbing) 0.30f else 0.22f)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(barHeight)
-                    .clip(CircleShape)
-                    .drawBehind {
-                        drawRect(color = trackColor)
-                        val fillWidth = size.width * animatedProgressState.value.coerceIn(0f, 1f)
-                        if (fillWidth > 0f) {
-                            drawRoundRect(
-                                brush = ScrubFillBrush,
-                                size = Size(fillWidth, size.height),
-                                cornerRadius = CornerRadius(size.height / 2f)
-                            )
-                        }
-                    }
-            )
-
-            if (isScrubbing && durationMs > 0L) {
-                Box(
-                    modifier = Modifier
-                        .offset { IntOffset((originProgress * trackWidthPx).roundToInt(), 0) }
-                        .width(3.dp)
-                        .height(14.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.7f))
-                )
-            }
-
-            if (thumbSize > 0.dp) {
-                val thumbPx = with(density) { thumbSize.toPx() }
-                Box(
-                    modifier = Modifier
-                        .offset {
-                            val thumbOffsetX = ((animatedProgressState.value * trackWidthPx) - (thumbPx / 2f))
-                                .coerceIn(0f, (trackWidthPx - thumbPx).coerceAtLeast(0f))
-                            IntOffset(thumbOffsetX.roundToInt(), 0)
-                        }
-                        .size(thumbSize)
-                        .clip(CircleShape)
-                        .background(Color.White)
-                        .border(3.dp, AvpColors.Primary, CircleShape)
-                )
-            }
         }
     }
 }

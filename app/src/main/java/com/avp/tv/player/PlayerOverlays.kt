@@ -5,6 +5,12 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -174,63 +180,74 @@ internal fun PlayerTopBar(
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(HudTopScrimBrush)
-            .padding(horizontal = 36.dp, vertical = 24.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        // Touch-friendly Back button (non-focusable so TV D-pad navigation stays unchanged)
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.14f))
-                .pointerInput(Unit) {
-                    detectTapGestures { onBack() }
-                },
-            contentAlignment = Alignment.Center
+    val back = rememberUpdatedState(onBack)
+    val playlist = session.playlist.size
+    val caption = when {
+        playlist > 1 -> str(if (session.isIptv) R.string.channel_x_of_y else R.string.video_x_of_y,
+            session.currentIndex + 1, playlist)
+        session.isIptv -> str(R.string.badge_live)
+        else -> str(R.string.now_playing)
+    }
+    val rate = remember(uiState.playbackRate) {
+        String.format(Locale.US, "%.2gx", uiState.playbackRate)
+    }
+    val picture = listOfNotNull(uiState.scaleMode.label, uiState.activeBitrateCapLabel).joinToString(" · ")
+    BoxWithConstraints(modifier.fillMaxWidth().background(HudTopScrimBrush)) {
+        val narrow = maxWidth < 600.dp
+        val short = maxHeight < 390.dp
+        val inset = if (narrow) 16.dp else 36.dp
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = inset)
+                .padding(top = if (short) 10.dp else 22.dp, bottom = if (short) 18.dp else 46.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (narrow) 10.dp else 18.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                contentDescription = str(R.string.cd_back),
-                tint = Color.White,
-                modifier = Modifier.size(22.dp)
-            )
-        }
-
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = session.currentItem.name,
-                style = MaterialTheme.typography.headlineMedium,
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (session.playlist.size > 1) {
-                Text(
-                    text = if (session.isIptv) str(R.string.channel_x_of_y, session.currentIndex + 1, session.playlist.size) else str(R.string.video_x_of_y, session.currentIndex + 1, session.playlist.size),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = AvpColors.TextSecondary
-                )
+            // The touch Back target must not enter the TV's directional focus order.
+            Box(
+                Modifier.size(46.dp).clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.10f))
+                    .border(1.dp, HudHairline, CircleShape)
+                    .pointerInput(Unit) { detectTapGestures { back.value() } },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, str(R.string.cd_back), Modifier.size(23.dp), Color.White)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        for (h in listOf(6, 12, 9, 5)) {
+                            Box(Modifier.size(3.dp, h.dp).background(HudAccent, CircleShape))
+                        }
+                    }
+                    Text(caption.uppercase(), color = HudAccent, fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp, letterSpacing = 1.35.sp, lineHeight = 14.sp, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
+                }
+                Text(session.currentItem.name, style = MaterialTheme.typography.headlineMedium,
+                    fontSize = if (narrow || short) 18.sp else 25.sp, lineHeight = if (narrow || short) 22.sp else 30.sp,
+                    letterSpacing = (-0.45).sp, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (narrow) {
+                    Text("$picture  ·  $rate", style = MaterialTheme.typography.labelMedium,
+                        color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            if (!narrow) {
+                Row(
+                    Modifier.widthIn(max = this@BoxWithConstraints.maxWidth * 0.42f)
+                        .background(Color(0x73091522), CircleShape).border(1.dp, HudHairline, CircleShape)
+                        .padding(horizontal = 15.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Icon(Icons.Rounded.AspectRatio, null, Modifier.size(17.dp), HudAccent)
+                    Text(picture, modifier = Modifier.weight(1f, fill = false), color = Color.White,
+                        style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Box(Modifier.padding(horizontal = 4.dp).size(1.dp, 15.dp).background(HudHairline))
+                    Icon(Icons.Rounded.Speed, null, Modifier.size(17.dp), HudAccent)
+                    Text(rate, color = Color.White, style = MaterialTheme.typography.labelLarge)
+                }
             }
         }
-
-        val rateText = remember(uiState.playbackRate) {
-            String.format(Locale.US, "%.2gx", uiState.playbackRate)
-        }
-        val statusText = buildString {
-            append(uiState.scaleMode.label)
-            uiState.activeBitrateCapLabel?.let { append("  •  ").append(it) }
-            append("  •  ").append(rateText)
-        }
-        Text(
-            text = statusText,
-            style = MaterialTheme.typography.labelLarge,
-            color = AvpColors.Secondary
-        )
     }
 }
 
@@ -238,20 +255,37 @@ internal fun PlayerTopBar(
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 internal fun TabletVolumeBar(percent: Int, isMuted: Boolean, onToggleMute: () -> Unit) {
+    BoxWithConstraints {
+        // Leave the duration and the full width of the seek target unobstructed.
+        val compact = maxHeight < 390.dp
+        val trackHeight = (maxHeight - if (compact) 315.dp else 395.dp).coerceIn(0.dp, 126.dp)
+        val bottomInset = if (compact) 62.dp else 88.dp
+        VolumeMeter(percent, isMuted, onToggleMute, trackHeight,
+            Modifier.padding(end = if (maxWidth < 480.dp) 12.dp else 30.dp, bottom = bottomInset))
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun VolumeMeter(
+    percent: Int, isMuted: Boolean, onToggleMute: () -> Unit,
+    trackHeight: androidx.compose.ui.unit.Dp, modifier: Modifier
+) {
+    val toggle = rememberUpdatedState(onToggleMute)
     val volPct = if (isMuted) 0 else percent.coerceIn(0, 100)
     val volFrac = volPct / 100f
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier
-            .clip(RoundedCornerShape(18.dp))
-            .background(AvpColors.SurfaceElevated.copy(alpha = 0.92f))
+        verticalArrangement = Arrangement.spacedBy(7.dp),
+        modifier = modifier
+            .clip(RoundedCornerShape(27.dp))
+            .background(Color(0xDA07111B))
             .border(
                 1.dp,
-                if (isMuted) AvpColors.Danger.copy(alpha = 0.7f) else AvpColors.Divider,
-                RoundedCornerShape(18.dp)
+                if (isMuted) AvpColors.Danger.copy(alpha = 0.7f) else HudHairline,
+                RoundedCornerShape(27.dp)
             )
-            .padding(horizontal = 12.dp, vertical = 14.dp)
+            .padding(horizontal = 8.dp, vertical = 10.dp)
     ) {
         Box(
             modifier = Modifier
@@ -262,21 +296,21 @@ internal fun TabletVolumeBar(percent: Int, isMuted: Boolean, onToggleMute: () ->
                     else Color.White.copy(alpha = 0.12f)
                 )
                 .pointerInput(Unit) {
-                    detectTapGestures { onToggleMute() }
+                    detectTapGestures { toggle.value() }
                 },
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = if (isMuted || volPct == 0) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
                 contentDescription = if (isMuted) str(R.string.cd_unmute) else str(R.string.cd_mute),
-                tint = if (isMuted) AvpColors.Danger else AvpColors.Primary,
+                tint = if (isMuted) AvpColors.Danger else Color.White,
                 modifier = Modifier.size(22.dp)
             )
         }
-        Box(
+        if (trackHeight >= 28.dp) Box(
             modifier = Modifier
-                .width(8.dp)
-                .height(130.dp)
+                .width(6.dp)
+                .height(trackHeight)
                 .clip(CircleShape)
                 .background(Color.White.copy(alpha = 0.18f)),
             contentAlignment = Alignment.BottomCenter
@@ -288,7 +322,7 @@ internal fun TabletVolumeBar(percent: Int, isMuted: Boolean, onToggleMute: () ->
                     .clip(CircleShape)
                     .background(
                         Brush.verticalGradient(
-                            listOf(AvpColors.Secondary, AvpColors.Primary)
+                            listOf(HudAccent, Color(0xFF32C8C6))
                         )
                     )
             )

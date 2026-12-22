@@ -20,7 +20,6 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,7 +31,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AspectRatio
@@ -40,11 +38,10 @@ import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.FastForward
-import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
@@ -1163,7 +1160,7 @@ fun PlayerScreen(
                         Modifier
                     }
                 )
-        ) {
+        ) video@{
             // Native Hardware-Accelerated LibVLC Video Surface (VLCVideoLayout).
             // A fresh surface per player: the controller swaps players on every channel change, and the
             // previous player's decoder holds the old surface until it has finished closing its stream.
@@ -1362,13 +1359,16 @@ fun PlayerScreen(
                 }
             }
 
-            if (!isPipMode && !isLocked) ChannelBanner(surf, Modifier.align(Alignment.TopEnd))
+            // Drop full-screen controls immediately on PiP entry. Otherwise the exit
+            // fade keeps measuring and drawing the entire deck at the mini-player size.
+            // Keep the surface, touch handling, buffering and recovery actions above.
+            if (isPipMode) return@video
+
+            if (!isLocked) ChannelBanner(surf, Modifier.align(Alignment.TopEnd))
 
             // --- Compact Scrub-Only Overlay (when HUD is hidden & user presses Left/Right) ---
-            androidx.compose.animation.AnimatedVisibility(
-                visible = !isPipMode && !hud.showControls && isScrubbing,
-                enter = fadeIn(),
-                exit = fadeOut(),
+            HudFade(
+                visible = !hud.showControls && isScrubbing,
                 modifier = Modifier.align(Alignment.BottomCenter)
             ) {
                 Column(
@@ -1394,10 +1394,8 @@ fun PlayerScreen(
             }
 
             // --- Full TV On-Screen Display (HUD) ---
-            androidx.compose.animation.AnimatedVisibility(
-                visible = !isPipMode && !isLocked && hud.showControls && uiState.errorMessage == null,
-                enter = fadeIn(),
-                exit = fadeOut(),
+            HudFade(
+                visible = !isLocked && hud.showControls && uiState.errorMessage == null,
                 modifier = Modifier.fillMaxSize()
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
@@ -1412,245 +1410,218 @@ fun PlayerScreen(
                         modifier = Modifier.align(Alignment.TopCenter)
                     )
 
-                    // Bottom multi-stop cinema scrim, interactive scrub bar & TV remote control bar
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .align(Alignment.BottomCenter)
-                            .background(HudBottomScrimBrush)
-                            .padding(horizontal = 36.dp, vertical = 24.dp)
-                    ) {
-                        InteractiveScrubBar(
-                            positionFlow = controller.positionMs,
-                            scrubTargetMs = scrubTargetMs,
-                            originProgress = originProgress,
-                            durationMs = uiState.durationMs,
-                            deltaMs = if (isScrubbing) scrubTargetMs - scrubOriginMs else 0L,
-                            isScrubbing = isScrubbing,
-                            isHolding = activeScrubDir != 0,
-                            isFocused = hud.isProgressBarFocused,
-                            speedTier = scrubSpeedTier,
-                            thumbnail = previewThumb,
-                            focusable = true,
-                            onSeekToFraction = { fraction ->
-                                if (uiState.durationMs > 0L) {
-                                    val targetMs = (fraction.coerceIn(0f, 1f) * uiState.durationMs).toLong()
-                                    if (isScrubbing) {
-                                        holdScrubJob?.cancel()
-                                        activeScrubDir = 0
-                                        isScrubbing = false
-                                        previewThumb = null
-                                    }
-                                    controller.seekTo(targetMs)
-                                    hud.lastInteractionMs = System.currentTimeMillis()
-                                }
-                            },
-                            modifier = Modifier
-                                .focusRequester(progressBarFocusRequester)
-                                .onFocusChanged { hud.isProgressBarFocused = it.isFocused }
-                        )
-
-                        Spacer(Modifier.height(16.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                if (session.playlist.size > 1) {
-                                    HudIconButton(
-                                        icon = Icons.Rounded.SkipPrevious,
-                                        contentDescription = str(R.string.cd_previous),
-                                        onClick = {
-                                            pingControls(true)
-                                            onPlayPrevious()
-                                        }
-                                    )
-                                }
-                                HudIconButton(
-                                    icon = Icons.Rounded.FastRewind,
-                                    contentDescription = str(R.string.cd_rewind),
-                                    onClick = {
-                                        pingControls(true)
-                                        if (isScrubbing) cancelScrub()
-                                        controller.seekBy(-baseSkipMs)
-                                    }
-                                )
-                                HudIconButton(
-                                    icon = if (uiState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDescription = str(R.string.cd_play_pause),
-                                    primary = true,
-                                    modifier = Modifier.focusRequester(playPauseFocusRequester),
-                                    onClick = {
+                    PlaybackDeck(
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                        timeline = {
+                            InteractiveScrubBar(
+                                positionFlow = controller.positionMs,
+                                scrubTargetMs = scrubTargetMs,
+                                originProgress = originProgress,
+                                durationMs = uiState.durationMs,
+                                deltaMs = if (isScrubbing) scrubTargetMs - scrubOriginMs else 0L,
+                                isScrubbing = isScrubbing,
+                                isHolding = activeScrubDir != 0,
+                                isFocused = hud.isProgressBarFocused,
+                                speedTier = scrubSpeedTier,
+                                thumbnail = previewThumb,
+                                focusable = true,
+                                onSeekToFraction = { fraction ->
+                                    if (uiState.durationMs > 0L) {
+                                        val targetMs = (fraction.coerceIn(0f, 1f) * uiState.durationMs).toLong()
                                         if (isScrubbing) {
-                                            confirmScrubAndPlay()
-                                        } else {
-                                            pingControls(true)
-                                            controller.togglePlayPause()
+                                            holdScrubJob?.cancel()
+                                            activeScrubDir = 0
+                                            isScrubbing = false
+                                            previewThumb = null
                                         }
+                                        controller.seekTo(targetMs)
+                                        hud.lastInteractionMs = System.currentTimeMillis()
                                     }
-                                )
-                                HudIconButton(
-                                    icon = Icons.Rounded.FastForward,
-                                    contentDescription = str(R.string.cd_fast_forward),
-                                    onClick = {
-                                        pingControls(true)
-                                        if (isScrubbing) cancelScrub()
-                                        controller.seekBy(baseSkipMs)
-                                    }
-                                )
-                                if (session.playlist.size > 1) {
-                                    HudIconButton(
-                                        icon = Icons.Rounded.SkipNext,
-                                        contentDescription = str(R.string.cd_next),
-                                        onClick = {
-                                            pingControls(true)
-                                            onPlayNext()
-                                        }
-                                    )
-                                }
-                            }
-
-                            Spacer(Modifier.width(12.dp))
-
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                                verticalAlignment = Alignment.CenterVertically,
+                                },
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .horizontalScroll(rememberScrollState())
-                            ) {
-                                if (session.isIptv && session.previousChannelItem != null) {
-                                    HudPillButton(
-                                        icon = Icons.Rounded.History,
-                                        label = str(R.string.last_channel),
-                                        onClick = {
-                                            pingControls(true)
-                                            onJumpToLastChannel()
-                                        }
-                                    )
-                                }
-                                if (session.isIptv) {
-                                    HudPillButton(
-                                        icon = if (isFavoriteChannel) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                                        label = str(R.string.cd_favorite),
-                                        highlighted = isFavoriteChannel,
-                                        onClick = {
-                                            pingControls(true)
-                                            onToggleFavoriteChannel()
-                                        }
-                                    )
-                                    HudPillButton(
-                                        icon = Icons.Rounded.PushPin,
-                                        label = str(if (isPinnedChannel) R.string.pinned else R.string.action_pin),
-                                        highlighted = isPinnedChannel,
-                                        onClick = {
-                                            pingControls(true)
-                                            onTogglePinChannel()
-                                        }
-                                    )
-                                }
-                                if (isTabletOrPhone) {
-                                    HudPillButton(
-                                        icon = if (uiState.activeCastDeviceName != null) Icons.Rounded.CastConnected else Icons.Rounded.Cast,
-                                        label = uiState.activeCastDeviceName?.let { str(R.string.cast_to_name, it) } ?: str(R.string.cast),
-                                        highlighted = uiState.activeCastDeviceName != null,
-                                        onClick = {
-                                            pingControls(true)
-                                            hud.showCastDialog = true
-                                        }
-                                    )
-                                }
-                                HudPillButton(
-                                    icon = Icons.Rounded.PictureInPictureAlt,
-                                    label = "PiP",
-                                    onClick = {
-                                        hud.showControls = false
-                                        onEnterPip()
-                                    }
-                                )
-                                if (!isIptvStream) {
-                                    val audioLabel = if (uiState.audioDelayMs != 0L) {
-                                        val sign = if (uiState.audioDelayMs > 0L) "+" else ""
-                                        str(R.string.audio_with_delay, sign, uiState.audioDelayMs)
-                                    } else {
-                                        str(R.string.audio)
-                                    }
-                                    HudPillButton(
-                                        icon = Icons.Rounded.Audiotrack,
-                                        label = audioLabel,
-                                        highlighted = uiState.audioDelayMs != 0L,
-                                        onClick = {
-                                            pingControls(true)
-                                            hud.showAudioDialog = true
-                                        }
-                                    )
-                                    HudPillButton(
-                                        icon = Icons.Rounded.Subtitles,
-                                        label = str(R.string.subtitles),
-                                        onClick = {
-                                            pingControls(true)
-                                            hud.showSubtitleDialog = true
-                                        }
-                                    )
-                                    HudPillButton(
-                                        icon = Icons.Rounded.Speed,
-                                        label = String.format(Locale.US, "%.2gx", uiState.playbackRate),
-                                        onClick = {
-                                            pingControls(true)
-                                            controller.cyclePlaybackRate()
-                                        }
-                                    )
-                                }
-                                HudPillButton(
-                                    icon = Icons.Rounded.Info,
-                                    label = str(R.string.playback_info),
-                                    highlighted = hud.sleepDeadline > 0,
-                                    onClick = { hud.showTools = true }
-                                )
-                                val aspectLabel = if (uiState.scaleMode == AspectScaleMode.AUTO && uiState.autoDetectedScaleLabel != null) {
-                                    str(R.string.scale_auto_detected, uiState.autoDetectedScaleLabel.orEmpty())
-                                } else {
-                                    uiState.scaleMode.label
-                                }
-                                HudPillButton(
-                                    icon = Icons.Rounded.AspectRatio,
-                                    label = aspectLabel,
+                                    .focusRequester(progressBarFocusRequester)
+                                    .onFocusChanged { hud.isProgressBarFocused = it.isFocused }
+                            )
+                        },
+                        transport = {
+                            if (session.playlist.size > 1) {
+                                HudIconButton(
+                                    icon = Icons.Rounded.SkipPrevious,
+                                    contentDescription = str(R.string.cd_previous),
                                     onClick = {
                                         pingControls(true)
-                                        val next = controller.cycleScaleMode()
-                                        val uri = session.currentItem.fullUri
-                                        if (next == AspectScaleMode.AUTO) {
-                                            autoDetectCompletedUri = null
-                                            autoDetectRetryToken++
-                                            if (isIptvStream) {
-                                                scope.launch(Dispatchers.IO) { IptvAspectCache.remove(context, uri) }
-                                            }
-                                        } else if (isIptvStream) {
-                                            autoDetectCompletedUri = uri
-                                            scope.launch(Dispatchers.IO) { IptvAspectCache.put(context, uri, next) }
-                                        }
+                                        onPlayPrevious()
                                     }
                                 )
                             }
-                        }
-                    }
+                            HudIconButton(
+                                icon = Icons.Rounded.Replay,
+                                seekSeconds = -settings.skipIntervalSeconds,
+                                contentDescription = str(R.string.cd_rewind),
+                                onClick = {
+                                    pingControls(true)
+                                    if (isScrubbing) cancelScrub()
+                                    controller.seekBy(-baseSkipMs)
+                                }
+                            )
+                            HudIconButton(
+                                icon = if (uiState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = str(R.string.cd_play_pause),
+                                primary = true,
+                                modifier = Modifier.focusRequester(playPauseFocusRequester),
+                                onClick = {
+                                    if (isScrubbing) {
+                                        confirmScrubAndPlay()
+                                    } else {
+                                        pingControls(true)
+                                        controller.togglePlayPause()
+                                    }
+                                }
+                            )
+                            HudIconButton(
+                                icon = Icons.Rounded.Replay,
+                                seekSeconds = settings.skipIntervalSeconds,
+                                contentDescription = str(R.string.cd_fast_forward),
+                                onClick = {
+                                    pingControls(true)
+                                    if (isScrubbing) cancelScrub()
+                                    controller.seekBy(baseSkipMs)
+                                }
+                            )
+                            if (session.playlist.size > 1) {
+                                HudIconButton(
+                                    icon = Icons.Rounded.SkipNext,
+                                    contentDescription = str(R.string.cd_next),
+                                    onClick = {
+                                        pingControls(true)
+                                        onPlayNext()
+                                    }
+                                )
+                            }
+                        },
+                        tools = {
+                            if (session.isIptv && session.previousChannelItem != null) {
+                                HudPillButton(
+                                    icon = Icons.Rounded.History,
+                                    label = str(R.string.last_channel),
+                                    onClick = {
+                                        pingControls(true)
+                                        onJumpToLastChannel()
+                                    }
+                                )
+                            }
+                            if (session.isIptv) {
+                                HudPillButton(
+                                    icon = if (isFavoriteChannel) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                    label = str(R.string.cd_favorite),
+                                    highlighted = isFavoriteChannel,
+                                    onClick = {
+                                        pingControls(true)
+                                        onToggleFavoriteChannel()
+                                    }
+                                )
+                                HudPillButton(
+                                    icon = Icons.Rounded.PushPin,
+                                    label = str(if (isPinnedChannel) R.string.pinned else R.string.action_pin),
+                                    highlighted = isPinnedChannel,
+                                    onClick = {
+                                        pingControls(true)
+                                        onTogglePinChannel()
+                                    }
+                                )
+                            }
+                            if (isTabletOrPhone) {
+                                HudPillButton(
+                                    icon = if (uiState.activeCastDeviceName != null) Icons.Rounded.CastConnected else Icons.Rounded.Cast,
+                                    label = uiState.activeCastDeviceName?.let { str(R.string.cast_to_name, it) } ?: str(R.string.cast),
+                                    highlighted = uiState.activeCastDeviceName != null,
+                                    onClick = {
+                                        pingControls(true)
+                                        hud.showCastDialog = true
+                                    }
+                                )
+                            }
+                            HudPillButton(
+                                icon = Icons.Rounded.PictureInPictureAlt,
+                                label = "PiP",
+                                onClick = {
+                                    hud.showControls = false
+                                    onEnterPip()
+                                }
+                            )
+                            if (!isIptvStream) {
+                                val audioLabel = if (uiState.audioDelayMs != 0L) {
+                                    val sign = if (uiState.audioDelayMs > 0L) "+" else ""
+                                    str(R.string.audio_with_delay, sign, uiState.audioDelayMs)
+                                } else {
+                                    str(R.string.audio)
+                                }
+                                HudPillButton(
+                                    icon = Icons.Rounded.Audiotrack,
+                                    label = audioLabel,
+                                    highlighted = uiState.audioDelayMs != 0L,
+                                    onClick = {
+                                        pingControls(true)
+                                        hud.showAudioDialog = true
+                                    }
+                                )
+                                HudPillButton(
+                                    icon = Icons.Rounded.Subtitles,
+                                    label = str(R.string.subtitles),
+                                    onClick = {
+                                        pingControls(true)
+                                        hud.showSubtitleDialog = true
+                                    }
+                                )
+                                HudPillButton(
+                                    icon = Icons.Rounded.Speed,
+                                    label = String.format(Locale.US, "%.2gx", uiState.playbackRate),
+                                    onClick = {
+                                        pingControls(true)
+                                        controller.cyclePlaybackRate()
+                                    }
+                                )
+                            }
+                            HudPillButton(
+                                icon = Icons.Rounded.Info,
+                                label = str(R.string.playback_info),
+                                highlighted = hud.sleepDeadline > 0,
+                                onClick = { hud.showTools = true }
+                            )
+                            val aspectLabel = if (uiState.scaleMode == AspectScaleMode.AUTO && uiState.autoDetectedScaleLabel != null) {
+                                str(R.string.scale_auto_detected, uiState.autoDetectedScaleLabel.orEmpty())
+                            } else {
+                                uiState.scaleMode.label
+                            }
+                            HudPillButton(
+                                icon = Icons.Rounded.AspectRatio,
+                                label = aspectLabel,
+                                onClick = {
+                                    pingControls(true)
+                                    val next = controller.cycleScaleMode()
+                                    val uri = session.currentItem.fullUri
+                                    if (next == AspectScaleMode.AUTO) {
+                                        autoDetectCompletedUri = null
+                                        autoDetectRetryToken++
+                                        if (isIptvStream) {
+                                            scope.launch(Dispatchers.IO) { IptvAspectCache.remove(context, uri) }
+                                        }
+                                    } else if (isIptvStream) {
+                                        autoDetectCompletedUri = uri
+                                        scope.launch(Dispatchers.IO) { IptvAspectCache.put(context, uri, next) }
+                                    }
+                                }
+                            )
+                        },
+                    )
                 }
             }
             // Tablet right-side vertical volume control:
             // Shows with the HUD, during volume swipe, and stays on screen while muted until unmuted.
             // Tapping the speaker icon toggles Mute / Unmute (restoring exact pre-mute volume).
-            androidx.compose.animation.AnimatedVisibility(
-                visible = hasTouchscreen && !isPipMode && (hud.showControls || volumeSwipeVisible || isVolumeMuted),
-                enter = fadeIn(),
-                exit = fadeOut(),
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(end = 28.dp)
+            HudFade(
+                visible = hasTouchscreen && (hud.showControls || volumeSwipeVisible || isVolumeMuted),
+                modifier = Modifier.align(Alignment.CenterEnd)
             ) {
                 TabletVolumeBar(
                     percent = volumePercent,
@@ -1674,7 +1645,7 @@ fun PlayerScreen(
 
             // Live Translucent Audio Sync Overlay (Left = negative ms, Right = positive ms, Back to close)
             androidx.compose.animation.AnimatedVisibility(
-                visible = !isPipMode && hud.showAudioSyncOverlay,
+                visible = hud.showAudioSyncOverlay,
                 enter = fadeIn(),
                 exit = fadeOut(),
                 modifier = Modifier
@@ -1708,7 +1679,7 @@ fun PlayerScreen(
             val nextVideo = if (!session.isIptv && session.currentIndex + 1 < session.playlist.size) {
                 session.playlist[session.currentIndex + 1]
             } else null
-            if (!isPipMode && !isLocked && !advancing && nextVideo != null && uiState.activeMediaUri == mediaUri &&
+            if (!isLocked && !advancing && nextVideo != null && uiState.activeMediaUri == mediaUri &&
                 uiState.durationMs > 60_000L && !upNextDismissed && !hud.showControls && !isScrubbing && !hud.showAudioSyncOverlay) {
                 UpNextOverlaySlot(
                     positionFlow = controller.positionMs,
