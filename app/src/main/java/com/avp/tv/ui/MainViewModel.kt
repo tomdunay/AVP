@@ -127,11 +127,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     internal fun updateChannelLists(change: (ChannelLists) -> ChannelLists) {
-        val adding = listPicker.value != null
         viewModelScope.launch {
             try {
                 listStore.update(change)
-                if (adding) showToast(str(R.string.channel_list_success))
             } catch (error: Exception) {
                 if (error !is java.io.IOException && error !is org.json.JSONException) throw error
                 showToast(str(R.string.channel_list_save_error))
@@ -142,7 +140,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
     internal val listPicker = MutableStateFlow<NetworkFileItem?>(null)
 
     fun chooseChannelList(channel: IptvChannel) {
-        listPicker.value = NetworkFileItem.video(channel.streamUrl, channel.name, channel.country, NetworkProtocol.HTTP)
+        listPicker.value = NetworkFileItem.video(channel.streamUrl, channel.name, channel.country, NetworkProtocol.HTTP,
+            channelLogoUrl = channel.logoUrl)
     }
 
     fun choosePlayingChannelList() {
@@ -468,7 +467,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
             rememberIptvChannelIndex(channel.country, clickedIndex, channel.streamUrl)
         }
         val playlist = siblingChannels.ifEmpty { listOf(channel) }.map { ch ->
-            NetworkFileItem.video(ch.streamUrl, ch.name, ch.country, NetworkProtocol.HTTP)
+            NetworkFileItem.video(ch.streamUrl, ch.name, ch.country, NetworkProtocol.HTTP,
+                channelLogoUrl = ch.logoUrl)
         }
         val index = playlist.indexOfFirst { it.fullUri == channel.streamUrl }.coerceAtLeast(0)
         val prev = _playbackSession.value?.takeIf { it.isIptv }?.currentItem
@@ -544,7 +544,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
     )
 
     private fun playingChannel(): IptvChannel? = _playbackSession.value?.takeIf { it.isIptv }?.currentItem?.let {
-        IptvChannel(id = it.fullUri, name = it.name, streamUrl = it.fullUri, country = it.path)
+        IptvChannel(id = it.fullUri, name = it.name, streamUrl = it.fullUri, country = it.path, logoUrl = it.channelLogoUrl)
     }
 
     fun toggleFavoritePlayingChannel() { playingChannel()?.let(::toggleFavoriteIptvChannel) }

@@ -23,6 +23,16 @@ internal data class ChannelLists(
         return copy(lists = lists + (key to emptyList()))
     }
 
+    fun rename(name: String, newName: String): ChannelLists {
+        val key = newName.trim()
+        if (name !in lists || key.isEmpty() || key == name ||
+            lists.keys.any { it != name && it.equals(key, ignoreCase = true) }) return this
+        return copy(
+            lists = lists.mapKeys { (old, _) -> if (old == name) key else old },
+            active = if (active == name) key else active
+        )
+    }
+
     fun delete(name: String) = copy(lists = lists - name, active = active?.takeUnless { it == name })
 
     fun toggle(name: String) = when {
@@ -36,6 +46,10 @@ internal data class ChannelLists(
         if (items.any { it.fullUri == item.fullUri }) return this
         return copy(lists = lists + (name to items + item))
     }
+
+    fun toggleMembership(name: String, channel: NetworkFileItem): ChannelLists =
+        if (lists[name]?.any { it.fullUri == channel.fullUri } == true) remove(name, channel.fullUri)
+        else add(name, channel)
 
     fun remove(name: String, uri: String): ChannelLists {
         val items = lists[name]?.filterNot { it.fullUri == uri } ?: return this
@@ -67,7 +81,7 @@ internal data class ChannelLists(
         put("lists", JSONArray().apply {
             lists.forEach { (name, items) ->
                 put(JSONObject().put("name", name).put("channels", JSONArray().apply {
-                    items.forEach { put(JSONArray().put(it.fullUri).put(it.name).put(it.path)) }
+                    items.forEach { put(JSONArray().put(it.fullUri).put(it.name).put(it.path).put(it.channelLogoUrl)) }
                 }))
             }
         })
@@ -84,7 +98,8 @@ internal data class ChannelLists(
                     val items = group.getJSONArray("channels")
                     put(group.getString("name"), List(items.length()) { j ->
                         val item = items.getJSONArray(j)
-                        NetworkFileItem.video(item.getString(0), item.getString(1), item.getString(2), NetworkProtocol.HTTP)
+                        NetworkFileItem.video(item.getString(0), item.getString(1), item.getString(2), NetworkProtocol.HTTP,
+                            channelLogoUrl = item.optString(3, ""))
                     })
                 }
             }

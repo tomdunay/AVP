@@ -129,7 +129,8 @@ data class NetworkFileItem(
     val sizeBytes: Long = 0L,
     val lastModifiedMs: Long = 0L,
     val protocol: NetworkProtocol = NetworkProtocol.SMB,
-    val serverId: Long = 0L
+    val serverId: Long = 0L,
+    val channelLogoUrl: String = ""
 ) {
     val firstLetter: Char
         get() {
@@ -147,8 +148,10 @@ data class NetworkFileItem(
 
     companion object {
         /** A playable video or stream that was not listed from a folder (history, favorites, IPTV, URLs). */
-        fun video(uri: String, name: String, path: String, protocol: NetworkProtocol, serverId: Long = 0L) =
-            NetworkFileItem(uri, name, path, uri, isDirectory = false, isVideo = true, protocol = protocol, serverId = serverId)
+        fun video(uri: String, name: String, path: String, protocol: NetworkProtocol, serverId: Long = 0L,
+                  channelLogoUrl: String = "") =
+            NetworkFileItem(uri, name, path, uri, isDirectory = false, isVideo = true, protocol = protocol,
+                serverId = serverId, channelLogoUrl = channelLogoUrl)
     }
 }
 

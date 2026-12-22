@@ -185,7 +185,7 @@ internal fun PlayerTopBar(
     val caption = when {
         session.channelListName != null && session.currentIndex >= 0 ->
             "${session.channelListName}  ·  ${session.currentIndex + 1} / $playlist"
-        session.channelListName != null -> str(R.string.badge_live)
+        session.channelListName != null -> "${session.channelListName}  ·  ${str(R.string.channel_list_outside)}"
         playlist > 1 && session.currentIndex >= 0 -> str(if (session.isIptv) R.string.channel_x_of_y else R.string.video_x_of_y,
             session.currentIndex + 1, playlist)
         session.isIptv -> str(R.string.badge_live)

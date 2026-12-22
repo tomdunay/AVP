@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.List
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.SkipNext
@@ -127,6 +128,7 @@ fun PlayerScreen(
     isFavoriteChannel: Boolean = false,
     isPinnedChannel: Boolean = false,
     onToggleFavoriteChannel: () -> Unit = {},
+    onSwitchChannelList: () -> Unit = {},
     onAddChannelToList: () -> Unit = {},
     onTogglePinChannel: () -> Unit = {},
     isLocked: Boolean = false,
@@ -1515,6 +1517,16 @@ fun PlayerScreen(
                             }
                             if (session.isIptv) {
                                 HudPillButton(
+                                    icon = Icons.Rounded.List,
+                                    label = str(R.string.channel_lists),
+                                    highlighted = session.channelListName != null,
+                                    onClick = {
+                                        surf.clear()
+                                        hud.showControls = false
+                                        onSwitchChannelList()
+                                    }
+                                )
+                                HudPillButton(
                                     icon = if (isFavoriteChannel) Icons.Rounded.Star else Icons.Rounded.StarBorder,
                                     label = str(R.string.cd_favorite),
                                     highlighted = isFavoriteChannel,
@@ -1536,7 +1548,8 @@ fun PlayerScreen(
                                     icon = Icons.Rounded.Add,
                                     label = str(R.string.add_to_list),
                                     onClick = {
-                                        pingControls(true)
+                                        surf.clear()
+                                        hud.showControls = false
                                         onAddChannelToList()
                                     }
                                 )

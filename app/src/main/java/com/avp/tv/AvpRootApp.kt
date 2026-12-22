@@ -112,6 +112,7 @@ internal fun AvpRootApp(viewModel: MainViewModel) {
 
     val compact = LocalConfiguration.current.screenWidthDp < 600
     val isNavRailHidden = settings.navRailHidden || compact
+    var switchingLists by remember { mutableStateOf(false) }
     var managingLists by remember { mutableStateOf(false) }
     val pickerItem by viewModel.listPicker.collectAsStateWithLifecycle()
     var isNavRailPeeking by remember { mutableStateOf(false) }
@@ -499,6 +500,7 @@ internal fun AvpRootApp(viewModel: MainViewModel) {
                     isFavoriteChannel = activeSession.currentItem.fullUri in playerFavorites,
                     isPinnedChannel = activeSession.currentItem.fullUri in settings.pinnedIptvChannels,
                     onToggleFavoriteChannel = viewModel::toggleFavoritePlayingChannel,
+                    onSwitchChannelList = { switchingLists = true },
                     onAddChannelToList = viewModel::choosePlayingChannelList,
                     onTogglePinChannel = viewModel::togglePinPlayingChannel,
                     isLocked = isLocked,
@@ -519,12 +521,15 @@ internal fun AvpRootApp(viewModel: MainViewModel) {
                 )
             }
 
-            if (!isLocked && (managingLists || pickerItem != null)) {
+            if (!isLocked && (managingLists || switchingLists || pickerItem != null)) {
                 val lists by viewModel.channelLists.collectAsStateWithLifecycle()
-                ChannelListDialog(lists, pickerItem, viewModel::updateChannelLists, onDismiss = {
-                    managingLists = false
-                    viewModel.listPicker.value = null
-                })
+                val groups by viewModel.iptvState.collectAsStateWithLifecycle()
+                ChannelListDialog(lists, pickerItem, viewModel::updateChannelLists,
+                    switching = switchingLists, groups = groups.countries, onDismiss = {
+                        switchingLists = false
+                        managingLists = false
+                        viewModel.listPicker.value = null
+                    })
             }
 
             if (isLocked) {

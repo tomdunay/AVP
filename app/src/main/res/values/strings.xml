@@ -519,10 +519,23 @@
     <string name="channel_list_delete_prompt">Remove “%1$s”? The channels will still be available in IPTV.</string>
     <string name="channel_list_hint">Open a list to edit it. Activate one list to limit channel switching to its channels.</string>
     <string name="channel_list_empty">Long-press a channel in IPTV or use Add to list during playback to add channels.</string>
-    <string name="channel_list_left">Move left</string>
-    <string name="channel_list_right">Move right</string>
-    <string name="channel_list_added">Already added</string>
     <string name="channel_list_save_error">Could not save channel lists.</string>
     <string name="channel_list_load_error">Could not load channel lists.</string>
-    <string name="channel_list_success">Channel added to list</string>
+    <string name="channel_list_outside">Outside list</string>
+    <string name="channel_list_done">Done</string>
+    <string name="channel_list_all">Original lineup</string>
+    <string name="channel_list_switch">Switch channel list</string>
+    <string name="channel_list_membership">Save to lists</string>
+    <string name="channel_list_add_hint">Choose as many lists as you like. Changes save automatically.</string>
+    <string name="channel_list_first">Create your first channel list</string>
+    <string name="channel_list_drag">Drag the handle to reorder</string>
+    <string name="channel_list_remote">Hold OK to reorder</string>
+    <string name="channel_list_drop">Use arrows to move   ·   OK to drop   ·   Back to cancel</string>
+    <string name="channel_list_move">Move %1$s</string>
+    <string name="channel_list_count">%1$d channels</string>
+    <string name="channel_list_single">1 channel</string>
+    <string name="channel_list_select">Your lists</string>
+    <string name="channel_list_empty_label">Empty</string>
+    <string name="channel_list_choose_hint">Choose a list for channel switching. Playback continues.</string>
+    <string name="channel_list_rename">Rename channel list</string>
 </resources>

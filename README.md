@@ -29,9 +29,11 @@ The debug APK is under `app/build/outputs/apk/debug`. Reports are under `app/bui
 
 ## Channel organization
 
-Open **IPTV → Channel lists → New channel list** to create a list. Hold OK or long-press a channel and choose **Add channel to a channel list**, or use **Add to list** in the player. Choose a destination. The same channel can belong to several lists.
+Open **IPTV → Channel lists → New channel list** to create a list. Hold OK or long-press a channel and choose **Add channel to a channel list**, or use **Add to list** in the player. Check or uncheck as many lists as you like, then choose **Done**. Changes save automatically on that device.
 
-Open a list to move channels left or right, remove them, or delete the list. **Activate** limits channel switching to one list in your chosen order. You can still open any channel directly. From outside the active list, Next starts at the first entry and Previous at the last. **Deactivate** restores the original lineup. Removing the last entry also deactivates the list. Lists are saved on each device.
+Select a list in the manager to edit it. Use the pencil button to rename it without changing its channels, order or active status. On TV, focus a channel, hold OK, move it with the arrows, then press OK to drop it or Back to cancel. On a tablet, drag the handle at the left edge of a channel. The minus button removes one channel. The trash button deletes the list after confirmation.
+
+**Activate** limits channel switching to one list in your chosen order. In the player, use **Channel lists** to switch lists or restore the **Original lineup** without interrupting playback. The HUD shows the active list and position. From outside the list, Next starts at the first entry and Previous at the last. Removing the last entry deactivates the list.
 
 Hold OK on a channel, then choose **Number & health**. Enter a unique number from 1 to 9999. Clear the field and save to remove it. Type **#12** in IPTV search to find channel 12. Search results respect hidden-channel settings. Assignments follow the stream URL, so a provider URL change requires reassignment.
 
