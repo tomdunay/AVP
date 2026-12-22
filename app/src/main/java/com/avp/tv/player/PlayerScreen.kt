@@ -191,8 +191,7 @@ fun PlayerScreen(
 
     val isIptvStream = session.isIptv || (session.server == null && FileFormatUtils.isStreamUri(session.currentItem.fullUri))
 
-    var autoDetectCompletedUri by remember { mutableStateOf<String?>(null) }
-    var autoDetectRetryToken by remember { mutableIntStateOf(0) }
+
 
     fun readEffectiveVolumePercent(): Int {
         val am = audioManager ?: return volumePercent
@@ -563,34 +562,11 @@ fun PlayerScreen(
         frameCache.evictAll()
 
         val uri = session.currentItem.fullUri
-        autoDetectCompletedUri = null
-        if (isIptvStream) {
-            val (savedMode, detectedMode, detectedZoom) = withContext(Dispatchers.IO) {
-                Triple(
-                    IptvAspectCache.get(context, uri),
-                    IptvAspectCache.getDetected(context, uri),
-                    IptvAspectCache.getDetectedZoom(context, uri)
-                )
-            }
-            if (savedMode != null) {
-                // The user picked this mode by hand for this channel
-                controller.setScaleMode(savedMode)
-                autoDetectCompletedUri = uri
-            } else {
-                controller.setScaleMode(AspectScaleMode.AUTO)
-                if (detectedMode != null) {
-                    // Stay in Auto, reuse last detection — skip Stage 2 completely!
-                    val label = if (detectedZoom > 1.01f || detectedMode == AspectScaleMode.FIT_SCREEN) {
-                        str(R.string.scale_fit)
-                    } else null
-                    controller.applyAutoDetectedScale(detectedMode, label, detectedZoom)
-                    autoDetectCompletedUri = uri
-                }
-            }
-        } else {
-            // Non-IPTV videos always start fresh in Auto mode (never persisted per file)
-            controller.setScaleMode(AspectScaleMode.AUTO)
-        }
+        // Only explicit choices are stable across programs and ad breaks.
+        val manual = if (isIptvStream) withContext(Dispatchers.IO) {
+            IptvAspectCache.get(context, uri)
+        } else null
+        controller.setScaleMode(manual ?: AspectScaleMode.AUTO)
 
         controller.currentIsIptv = isIptvStream
         controller.playMedia(
@@ -607,126 +583,53 @@ fun PlayerScreen(
         }
     }
 
-    // Two-stage Auto Aspect Ratio detection:
-    // Stage 1: Check stream metadata Display Aspect Ratio (instant, 0 CPU).
-    // Stage 2: If metadata says ~16:9, sample 3 tiny 160x90 frames via PixelCopy to detect
-    //          burned-in black bars (letterbox / pillarbox / windowbox) and crop cleanly.
-    // For IPTV streams only, persists the detected result per channel URL so returning skips Stage 2.
-    LaunchedEffect(
-        session.currentItem.fullUri,
-        uiState.activeMediaUri,
-        uiState.isPlaying,
-        uiState.isBuffering,
-        uiState.scaleMode,
-        uiState.videoAspectRatio,
-        isPipMode,
-        uiState.activeCastDeviceName,
-        autoDetectRetryToken
-    ) {
-        val uri = session.currentItem.fullUri
-        val activeUri = selectedBitstream?.url ?: uri
-        if (uiState.activeMediaUri != activeUri) return@LaunchedEffect
-        if (uiState.scaleMode != AspectScaleMode.AUTO) return@LaunchedEffect
-        if (autoDetectCompletedUri == uri) return@LaunchedEffect
-        if (!uiState.isPlaying || uiState.isBuffering || isPipMode || uiState.activeCastDeviceName != null) {
-            return@LaunchedEffect
-        }
+    // Auto always samples the untransformed surface. Recheck live programs because
+    // Pluto and other FAST channels can change framing without changing URLs.
+    val scaleUri = selectedBitstream?.url ?: mediaUri
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    LaunchedEffect(scaleUri, uiState.activeMediaUri, uiState.isPlaying,
+        configuration.screenWidthDp, configuration.screenHeightDp,
+        uiState.scaleMode, uiState.videoAspectRatio, isPipMode, uiState.activeCastDeviceName, isLocked) {
+        if (uiState.activeMediaUri != scaleUri || uiState.scaleMode != AspectScaleMode.AUTO ||
+            !uiState.isPlaying || isPipMode || isLocked ||
+            uiState.activeCastDeviceName != null) return@LaunchedEffect
 
-        // Stage 1: Stream metadata Display Aspect Ratio (keep running Stage 2 for 4:3 streams too
-        // because 4:3 channels with burned-in top/bottom letterbox bars otherwise render as a small
-        // windowboxed square in the middle of a 16:9 TV).
-        val dar = uiState.videoAspectRatio
-        val isNarrowDar = dar > 0f && dar < 1.55f
-        val isUltraWideDar = dar > 1.90f
-
-        // Stage 2: PixelCopy burned-in black bar detection (runs once ~1.8s after play starts)
-        delay(1800L)
-        if (!isActive || uiState.scaleMode != AspectScaleMode.AUTO || autoDetectCompletedUri == uri) return@LaunchedEffect
-
-        val reusablePixels = IntArray(160 * 90)
-        data class SampleResult(
-            val windowboxVotes: Int,
-            val minWindowboxZoom: Float,
-            val cropVotes: Int,
-            val validSamples: Int
-        )
-        suspend fun runSamplePass(): SampleResult {
-            var windowboxVotes = 0
-            var minZoom = Float.MAX_VALUE
-            var cropVotes = 0
-            var validSamples = 0
-            repeat(3) { idx ->
-                if (idx > 0) delay(500L)
-                if (!isActive || uiState.scaleMode != AspectScaleMode.AUTO) {
-                    return SampleResult(windowboxVotes, minZoom, cropVotes, validSamples)
+        val pixels = IntArray(160 * 90)
+        delay(1100L)
+        var passes = 0
+        var confirmed = false
+        while (isActive) {
+            val current = controller.uiState.value.autoZoomFactor
+            val first = controller.measureAutoZoom(pixels)
+            // Steady state costs one 160x90 sample per interval. Confirm a change
+            // on another frame before applying it, especially during dark scenes.
+            if (!confirmed || (first != null && abs(first - current) > .035f)) {
+                delay(450L)
+                val second = controller.measureAutoZoom(pixels)
+                val zoom = matchingZoom(first, second) ?: run {
+                    delay(450L)
+                    val third = controller.measureAutoZoom(pixels)
+                    matchingZoom(first, third) ?: matchingZoom(second, third)
                 }
-                val bmp = suspendCancellableCoroutine<Bitmap?> { cont ->
-                    controller.captureAnalysisBitmap { captured ->
-                        if (cont.isActive) cont.resume(captured) else captured?.recycle()
+                if (zoom != null && controller.uiState.value.activeMediaUri == scaleUri) {
+                    val dar = uiState.videoAspectRatio
+                    val label = when {
+                        zoom > 1.01f -> str(R.string.scale_fit)
+                        dar > 0f && dar < 1.55f -> "4:3"
+                        dar > 1.90f -> str(R.string.scale_wide)
+                        else -> null
                     }
-                } ?: return@repeat
-                val analysis = try {
-                    withContext(Dispatchers.Default) { analyzeFrameBlackBars(bmp, reusablePixels) }
-                } finally {
-                    bmp.recycle()
-                }
-                when (analysis.verdict) {
-                    BarVerdict.WINDOWBOX_ZOOM -> {
-                        validSamples++
-                        windowboxVotes++
-                        minZoom = minOf(minZoom, analysis.zoomFactor)
-                    }
-                    BarVerdict.CROP_TO_FIT -> {
-                        validSamples++
-                        cropVotes++
-                    }
-                    BarVerdict.FULL_FRAME -> {
-                        validSamples++
-                    }
-                    BarVerdict.TOO_DARK -> {
-                        // Ignore solid-black fade-in frames
-                    }
+                    controller.applyAutoDetectedScale(label, zoom)
+                    confirmed = true
                 }
             }
-            return SampleResult(windowboxVotes, minZoom, cropVotes, validSamples)
-        }
-
-        var result = runSamplePass()
-        // If all 3 initial samples were solid-black intro fade, try one more pass 2.5s later
-        if (result.validSamples == 0 && isActive && uiState.scaleMode == AspectScaleMode.AUTO) {
-            delay(2500L)
-            if (isActive && uiState.scaleMode == AspectScaleMode.AUTO) {
-                result = runSamplePass()
-            }
-        }
-
-        if (!isActive || uiState.scaleMode != AspectScaleMode.AUTO) return@LaunchedEffect
-        val (detectedMode, detectedZoom) = when {
-            result.validSamples > 0 && result.windowboxVotes >= 2 -> {
-                val zoom = result.minWindowboxZoom.coerceIn(1.10f, 2.20f)
-                controller.applyAutoDetectedScale(AspectScaleMode.BEST_FIT, str(R.string.scale_fit), zoom)
-                AspectScaleMode.BEST_FIT to zoom
-            }
-            result.validSamples > 0 && (result.cropVotes + result.windowboxVotes) >= 2 -> {
-                controller.applyAutoDetectedScale(AspectScaleMode.FIT_SCREEN, str(R.string.scale_fit), 1f)
-                AspectScaleMode.FIT_SCREEN to 1f
-            }
-            isNarrowDar -> {
-                controller.applyAutoDetectedScale(AspectScaleMode.BEST_FIT, "4:3", 1f)
-                AspectScaleMode.BEST_FIT to 1f
-            }
-            isUltraWideDar -> {
-                controller.applyAutoDetectedScale(AspectScaleMode.BEST_FIT, str(R.string.scale_wide), 1f)
-                AspectScaleMode.BEST_FIT to 1f
-            }
-            else -> {
-                controller.applyAutoDetectedScale(AspectScaleMode.BEST_FIT, null, 1f)
-                AspectScaleMode.BEST_FIT to 1f
-            }
-        }
-        autoDetectCompletedUri = uri
-        if (isIptvStream && result.validSamples > 0) {
-            withContext(Dispatchers.IO) { IptvAspectCache.putDetected(context, uri, detectedMode, detectedZoom) }
+            passes++
+            if (!isIptvStream && (confirmed || passes >= 2)) break
+            delay(when {
+                passes < 4 -> 1600L
+                controller.uiState.value.autoZoomFactor > 1.01f -> 4000L
+                else -> 9000L
+            })
         }
     }
 
@@ -954,7 +857,6 @@ fun PlayerScreen(
     }
 
     LaunchedEffect(isPipMode) {
-        controller.setPipZoomSuspended(isPipMode)
         if (isPipMode) {
             surf.clear()
             hud.showControls = false
@@ -1286,10 +1188,11 @@ fun PlayerScreen(
             // previous player's decoder holds the old surface until it has finished closing its stream.
             val playerGeneration by controller.playerGeneration.collectAsState()
             if (!isLocked) {
+                val zoom = if (isPipMode) 1f else uiState.autoZoomFactor
                 key(playerGeneration) {
                     if (VideoLayoutBoundary.needed && activity != null) {
                         // Android 8.1 and older: LibVLC's view lives in the window, outside Compose
-                        WindowVideoHost(activity, controller, isPipMode)
+                        WindowVideoHost(activity, controller, isPipMode, zoom)
                     } else {
                         AndroidView(
                             factory = { ctx ->
@@ -1299,6 +1202,7 @@ fun PlayerScreen(
                                 }
                             },
                             update = { layout ->
+                                layout.applyVideoZoom(zoom)
                                 applySurfaceOverlayMode(layout, isPipMode)
                             },
                             onRelease = { layout -> controller.detachView(layout) },
@@ -1793,14 +1697,7 @@ fun PlayerScreen(
                                     pingControls(true)
                                     val next = controller.cycleScaleMode()
                                     val uri = session.currentItem.fullUri
-                                    if (next == AspectScaleMode.AUTO) {
-                                        autoDetectCompletedUri = null
-                                        autoDetectRetryToken++
-                                        if (isIptvStream) {
-                                            scope.launch(Dispatchers.IO) { IptvAspectCache.remove(context, uri) }
-                                        }
-                                    } else if (isIptvStream) {
-                                        autoDetectCompletedUri = uri
+                                    if (isIptvStream) {
                                         scope.launch(Dispatchers.IO) { IptvAspectCache.put(context, uri, next) }
                                     }
                                 }

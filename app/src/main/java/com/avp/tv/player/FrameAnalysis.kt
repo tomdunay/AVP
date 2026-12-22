@@ -12,8 +12,19 @@ internal enum class BarVerdict {
 
 internal data class FrameBarAnalysis(
     val verdict: BarVerdict,
-    val zoomFactor: Float = 1f
-)
+    val widthFraction: Float = 1f,
+    val heightFraction: Float = 1f
+) {
+    val zoomFactor: Float get() = zoomFor(1f, 1f)
+
+    // PixelCopy sees only the video surface. VLC may already be adding a second
+    // pair of bars outside it, e.g. widescreen content in a 4:3 broadcast.
+    fun zoomFor(surfaceWidth: Float, surfaceHeight: Float): Float {
+        if (verdict == BarVerdict.FULL_FRAME || verdict == BarVerdict.TOO_DARK) return 1f
+        val extent = maxOf(widthFraction * surfaceWidth, heightFraction * surfaceHeight)
+        return if (extent in 0.01f..0.97f) (1f / extent).coerceAtMost(2.2f) else 1f
+    }
+}
 
 /**
  * Pure pixel-buffer black bar detector so both on-device PixelCopy and JVM unit tests share
@@ -47,65 +58,43 @@ internal fun analyzePixelsBlackBars(pixels: IntArray, w: Int, h: Int): FrameBarA
         return FrameBarAnalysis(BarVerdict.TOO_DARK)
     }
 
-    // Slightly above limited-range black (16) to tolerate compression noise in burned-in bars.
-    val blackThreshold = 22
-    fun isBlackRow(y: Int): Boolean {
-        val rowOff = y * w
-        var nonBlack = 0
-        val maxAllowed = (w * 0.06f).toInt().coerceAtLeast(1)
-        for (x in 0 until w) {
-            if (luma(pixels[rowOff + x]) > blackThreshold) {
-                nonBlack++
-                if (nonBlack > maxAllowed) return false
+    // Inspect the central band of each edge. A corner station logo or a few
+    // noisy pixels should not make an entire border disappear.
+    fun border(depth: Int, span: Int, start: Int, inward: Int, along: Int): Int {
+        var consecutive = 0
+        for (d in 0 until depth / 3) {
+            var lit = 0
+            val base = start + d * inward
+            for (i in span / 5 until span - span / 5) {
+                if (luma(pixels[base + i * along]) > 24 && ++lit > span / 14) break
             }
+            if (lit > span / 14) {
+                if (++consecutive == 2) return d - 1
+            } else consecutive = 0
         }
-        return true
+        // No clear boundary. Do not zoom into a spotlight or a fade.
+        return -1
     }
+    val top = border(h, w, 0, w, 1)
+    val bottom = border(h, w, (h - 1) * w, -w, 1)
+    val left = border(w, h, 0, 1, w)
+    val right = border(w, h, w - 1, -1, w)
+    if (minOf(top, bottom, left, right) < 0) return FrameBarAnalysis(BarVerdict.TOO_DARK)
 
-    fun isBlackCol(x: Int): Boolean {
-        var nonBlack = 0
-        val maxAllowed = (h * 0.06f).toInt().coerceAtLeast(1)
-        for (y in 0 until h) {
-            if (luma(pixels[y * w + x]) > blackThreshold) {
-                nonBlack++
-                if (nonBlack > maxAllowed) return false
-            }
-        }
-        return true
+    fun active(a: Int, b: Int, size: Int): Float {
+        val margin = minOf(a, b)
+        if (margin < size * .035f || abs(a - b) > size * .05f) return 1f
+        // A centered transform must respect the smaller margin to avoid cutting into the picture.
+        return 1f - 2f * margin / size
     }
-
-    var top = 0
-    while (top < h / 3 && isBlackRow(top)) top++
-    var bottom = 0
-    while (bottom < h / 3 && isBlackRow(h - 1 - bottom)) bottom++
-
-    var left = 0
-    while (left < w / 3 && isBlackCol(left)) left++
-    var right = 0
-    while (right < w / 3 && isBlackCol(w - 1 - right)) right++
-
-    val topFrac = top.toFloat() / h.toFloat()
-    val bottomFrac = bottom.toFloat() / h.toFloat()
-    val leftFrac = left.toFloat() / w.toFloat()
-    val rightFrac = right.toFloat() / w.toFloat()
-
-    val windowBoxed = topFrac >= 0.06f && bottomFrac >= 0.06f && leftFrac >= 0.06f && rightFrac >= 0.06f
-    if (windowBoxed) {
-        val vertActive = (1f - topFrac - bottomFrac).coerceAtLeast(0.40f)
-        val horizActive = (1f - leftFrac - rightFrac).coerceAtLeast(0.40f)
-        // Uniform zoom removes black margins on all 4 sides without clipping active content.
-        val zoom = (minOf(1f / vertActive, 1f / horizActive) * 0.98f).coerceIn(1.10f, 2.20f)
-        return FrameBarAnalysis(BarVerdict.WINDOWBOX_ZOOM, zoomFactor = zoom)
+    val width = active(left, right, w)
+    val height = active(top, bottom, h)
+    val verdict = when {
+        width < 1f && height < 1f -> BarVerdict.WINDOWBOX_ZOOM
+        width < 1f || height < 1f -> BarVerdict.CROP_TO_FIT
+        else -> BarVerdict.FULL_FRAME
     }
-
-    val symmetricVert = topFrac >= 0.08f && bottomFrac >= 0.08f && abs(topFrac - bottomFrac) <= 0.05f
-    val symmetricHoriz = leftFrac >= 0.10f && rightFrac >= 0.10f && abs(leftFrac - rightFrac) <= 0.05f
-
-    return if (symmetricVert || symmetricHoriz) {
-        FrameBarAnalysis(BarVerdict.CROP_TO_FIT)
-    } else {
-        FrameBarAnalysis(BarVerdict.FULL_FRAME)
-    }
+    return FrameBarAnalysis(verdict, width, height)
 }
 
 /**
@@ -122,3 +111,6 @@ internal fun analyzeFrameBlackBars(bitmap: Bitmap, reusableBuffer: IntArray? = n
     bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
     return analyzePixelsBlackBars(pixels, w, h)
 }
+
+internal fun matchingZoom(a: Float?, b: Float?): Float? =
+    if (a != null && b != null && abs(a - b) <= .045f) minOf(a, b) else null

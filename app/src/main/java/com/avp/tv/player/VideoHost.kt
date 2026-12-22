@@ -32,7 +32,7 @@ import kotlin.math.roundToInt
  * the placeholder clears its pixels so the video shows through, as a SurfaceView inside Compose does.
  */
 @Composable
-internal fun WindowVideoHost(activity: Activity, controller: VlcPlayerController, isPipMode: Boolean) {
+internal fun WindowVideoHost(activity: Activity, controller: VlcPlayerController, isPipMode: Boolean, zoom: Float) {
     val host = remember {
         VideoLayoutBoundary(activity).apply {
             keepScreenOn = true
@@ -50,6 +50,7 @@ internal fun WindowVideoHost(activity: Activity, controller: VlcPlayerController
             root.removeView(host)
         }
     }
+    androidx.compose.runtime.SideEffect { host.videoLayout.applyVideoZoom(zoom) }
     LaunchedEffect(host, isPipMode) { applySurfaceOverlayMode(host, isPipMode) }
     Box(
         modifier = Modifier
@@ -79,4 +80,11 @@ internal fun applySurfaceOverlayMode(view: View, mediaOverlay: Boolean) {
         videoSurface.setZOrderMediaOverlay(mediaOverlay)
         videoSurface.setZOrderOnTop(false)
     }
+}
+
+// Android 7+ synchronizes SurfaceView geometry with its view hierarchy. Scale only
+// the video host around its center, leaving the HUD and its touch targets in place.
+internal fun View.applyVideoZoom(zoom: Float) {
+    scaleX = zoom
+    scaleY = zoom
 }
