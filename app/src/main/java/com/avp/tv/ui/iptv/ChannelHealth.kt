@@ -79,7 +79,7 @@ internal class ChannelHealth(
             try {
                 coroutineScope {
                     // Bound allocations as well as connections for large channel lists.
-                    repeat(minOf(10, total)) {
+                    repeat(minOf(30, total)) {
                         launch(Dispatchers.IO) {
                             while (isActive) {
                                 val channel = targets.getOrNull(next.getAndIncrement()) ?: break
