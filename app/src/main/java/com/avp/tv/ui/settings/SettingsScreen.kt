@@ -115,6 +115,17 @@ fun SettingsScreen(
 
         item { SettingsTransfer(settings) }
 
+        item { SectionHeader(str(R.string.sidebar_buttons)) }
+        NavSection.entries.filterNot { it == NavSection.SETTINGS }.forEach { section ->
+            item(key = "sidebar_${section.name}") {
+                val hidden = settings.hiddenSections
+                val visible = section.visibleInRail(hidden)
+                SettingToggleRow(section.label, "", visible) {
+                    prefs.setPref(Keys.HIDDEN_SECTIONS, if (visible) hidden + section.name else hidden - section.name)
+                }
+            }
+        }
+
         // --- Startup Screen ---
         item { SectionHeader(str(R.string.section_startup)) }
 
@@ -129,14 +140,14 @@ fun SettingsScreen(
 
         if (settings.customStartScreenEnabled) {
             item {
-                val activeStart = NavSection.entries.firstOrNull { it.name == settings.customStartScreen }
-                    ?: NavSection.NETWORK
+                val choices = NavSection.entries.filter { it.visibleInRail(settings.hiddenSections) }
+                val activeStart = choices.firstOrNull { it.name == settings.customStartScreen } ?: choices.first()
                 SettingCycleRow(
                     title = str(R.string.start_screen),
                     subtitle = str(R.string.start_screen_sub),
                     value = activeStart.label,
                     accent = AvpColors.Secondary,
-                    onClick = { prefs.setPref(Keys.CUSTOM_START_SCREEN, activeStart.nextEntry().name) }
+                    onClick = { prefs.setPref(Keys.CUSTOM_START_SCREEN, choices.nextAfter(activeStart).name) }
                 )
             }
         }

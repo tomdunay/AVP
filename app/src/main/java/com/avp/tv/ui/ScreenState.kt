@@ -22,6 +22,11 @@ enum class NavSection(@param:StringRes val labelRes: Int) {
     SETTINGS(R.string.nav_settings);
 
     val label: String get() = str(labelRes)
+
+    fun visibleInRail(hidden: Set<String>) = this == SETTINGS || name !in hidden
+
+    fun visibleOrFallback(hidden: Set<String>): NavSection =
+        if (visibleInRail(hidden)) this else entries.first { it.visibleInRail(hidden) }
 }
 
 @Immutable

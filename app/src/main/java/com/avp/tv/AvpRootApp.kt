@@ -266,6 +266,7 @@ internal fun AvpRootApp(viewModel: MainViewModel) {
                                 },
                                 onExpandPip = viewModel::exitPipMode,
                                 onClosePip = viewModel::closePlayer,
+                                hiddenSections = settings.hiddenSections,
                                 iptvSource = iptvSource,
                                 onChannelLists = { managingLists = true },
                                 onSelectIptvSource = { src ->
@@ -384,6 +385,7 @@ internal fun AvpRootApp(viewModel: MainViewModel) {
                                     viewModel.exitPipMode()
                                 },
                                 onClosePip = viewModel::closePlayer,
+                                hiddenSections = settings.hiddenSections,
                                 iptvSource = iptvSource,
                                 onChannelLists = { managingLists = true },
                                 onSelectIptvSource = { src ->

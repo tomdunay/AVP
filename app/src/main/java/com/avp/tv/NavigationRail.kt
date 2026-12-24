@@ -68,6 +68,7 @@ import com.avp.tv.ui.theme.Surface
 @Composable
 internal fun AvpNavRail(
     selected: NavSection,
+    hiddenSections: Set<String>,
     isHidden: Boolean,
     pipTitle: String?,
     initialFocusRequester: FocusRequester? = null,
@@ -121,8 +122,9 @@ internal fun AvpNavRail(
 
         Spacer(Modifier.height(14.dp))
 
+        val focusTarget = selected.visibleOrFallback(hiddenSections)
         val focusMod: (NavSection) -> Modifier = { section ->
-            if (selected == section && initialFocusRequester != null) Modifier.focusRequester(initialFocusRequester) else Modifier
+            if (focusTarget == section && initialFocusRequester != null) Modifier.focusRequester(initialFocusRequester) else Modifier
         }
         listOf(
             Triple(NavSection.HOME, Icons.Rounded.Home, AvpColors.PrimaryGlow),
@@ -130,6 +132,7 @@ internal fun AvpNavRail(
             Triple(NavSection.NETWORK, Icons.Rounded.Lan, AvpColors.Primary),
             Triple(NavSection.RECENT, Icons.Rounded.History, AvpColors.Secondary)
         ).forEach { (section, icon, accent) ->
+            if (!section.visibleInRail(hiddenSections)) return@forEach
             NavRailItem(
                 icon = icon,
                 label = section.label,
@@ -139,42 +142,44 @@ internal fun AvpNavRail(
                 onClick = { onSelect(section) }
             )
         }
-        NavRailItem(
-            icon = Icons.Rounded.LiveTv,
-            label = NavSection.IPTV.label,
-            selected = selected == NavSection.IPTV,
-            accent = AvpColors.PipAccent,
-            modifier = focusMod(NavSection.IPTV),
-            trailingIcon = if (iptvExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-            onClick = {
-                if (selected != NavSection.IPTV) {
-                    iptvExpanded = true
-                    onSelect(NavSection.IPTV)
-                } else {
-                    iptvExpanded = !iptvExpanded
+        if (NavSection.IPTV.visibleInRail(hiddenSections)) {
+            NavRailItem(
+                icon = Icons.Rounded.LiveTv,
+                label = NavSection.IPTV.label,
+                selected = selected == NavSection.IPTV,
+                accent = AvpColors.PipAccent,
+                modifier = focusMod(NavSection.IPTV),
+                trailingIcon = if (iptvExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                onClick = {
+                    if (selected != NavSection.IPTV) {
+                        iptvExpanded = true
+                        onSelect(NavSection.IPTV)
+                    } else {
+                        iptvExpanded = !iptvExpanded
+                    }
                 }
-            }
-        )
+            )
 
-        if (iptvExpanded) {
-            Column(
-                modifier = Modifier
-                    .padding(start = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                NavRailSubItem(
-                    label = str(R.string.channel_lists),
-                    selected = false,
-                    accent = AvpColors.PipAccent,
-                    onClick = onChannelLists
-                )
-                IptvSource.entries.forEach { source ->
+            if (iptvExpanded) {
+                Column(
+                    modifier = Modifier
+                        .padding(start = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
                     NavRailSubItem(
-                        label = if (source == IptvSource.COUNTRIES) str(R.string.iptv_source_countries) else source.label,
-                        selected = selected == NavSection.IPTV && iptvSource == source,
+                        label = str(R.string.channel_lists),
+                        selected = false,
                         accent = AvpColors.PipAccent,
-                        onClick = { onSelectIptvSource(source) }
+                        onClick = onChannelLists
                     )
+                    IptvSource.entries.forEach { source ->
+                        NavRailSubItem(
+                            label = if (source == IptvSource.COUNTRIES) str(R.string.iptv_source_countries) else source.label,
+                            selected = selected == NavSection.IPTV && iptvSource == source,
+                            accent = AvpColors.PipAccent,
+                            onClick = { onSelectIptvSource(source) }
+                        )
+                    }
                 }
             }
         }

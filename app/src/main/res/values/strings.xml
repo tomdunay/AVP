@@ -544,4 +544,5 @@
     <string name="channel_list_empty_label">Empty</string>
     <string name="channel_list_choose_hint">Choose a list for channel switching. Playback continues.</string>
     <string name="channel_list_rename">Rename channel list</string>
+    <string name="sidebar_buttons">Left menu buttons</string>
 </resources>

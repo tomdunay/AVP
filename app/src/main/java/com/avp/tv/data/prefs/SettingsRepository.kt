@@ -64,7 +64,8 @@ data class AppSettings(
     val folderLayouts: Set<String> = emptySet(),
     val interfaceScale: Int = 100,
     val highContrast: Boolean = false,
-    val navRailHidden: Boolean = false
+    val navRailHidden: Boolean = false,
+    val hiddenSections: Set<String> = emptySet()
 ) {
     val activeEnhancementCount: Int
         get() {
@@ -118,6 +119,7 @@ class SettingsRepository(private val context: Context) {
         val FOLDER_LAYOUTS = stringSetPreferencesKey("folder_layouts")
         val INTERFACE_SCALE = intPreferencesKey("interface_scale")
         val HIGH_CONTRAST = booleanPreferencesKey("high_contrast")
+        val HIDDEN_SECTIONS = stringSetPreferencesKey("ui_hidden_sections")
         val NAV_RAIL_HIDDEN = booleanPreferencesKey("ui_nav_rail_hidden")
     }
 
@@ -159,6 +161,7 @@ class SettingsRepository(private val context: Context) {
                 folderLayouts = prefs[Keys.FOLDER_LAYOUTS].orEmpty(),
                 interfaceScale = (prefs[Keys.INTERFACE_SCALE] ?: 100).coerceIn(90, 120),
                 highContrast = prefs[Keys.HIGH_CONTRAST] ?: false,
+                hiddenSections = prefs[Keys.HIDDEN_SECTIONS].orEmpty(),
                 navRailHidden = prefs[Keys.NAV_RAIL_HIDDEN] ?: false
             )
         }

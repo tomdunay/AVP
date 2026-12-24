@@ -188,11 +188,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
                     if (!s.passwordProtectEnabled || s.appPassword.isBlank()) {
                         _isAppUnlocked.value = true
                     }
-                    if (s.customStartScreenEnabled) {
-                        val target = NavSection.entries.firstOrNull { it.name == s.customStartScreen }
-                            ?: NavSection.NETWORK
-                        selectSection(target)
-                    }
+                    val preferred = if (s.customStartScreenEnabled) s.customStartScreen else NavSection.NETWORK.name
+                    val target = NavSection.entries.firstOrNull { it.name == preferred } ?: NavSection.NETWORK
+                    selectSection(target.visibleOrFallback(s.hiddenSections))
                 }
                 val hiddenChanged = lastShowHidden != null && lastShowHidden != s.showHiddenFiles
                 lastShowHidden = s.showHiddenFiles
