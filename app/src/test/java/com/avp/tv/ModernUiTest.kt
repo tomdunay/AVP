@@ -208,4 +208,26 @@ class ModernUiTest {
     }
 
     private fun searchChannel(url: String) = com.avp.tv.data.iptv.IptvChannel(url, url, url, "US")
+
+    @Test fun onlyLiveChannelsLoseTheirRunningTime() {
+        fun entry(uri: String, server: Long = 0, duration: Long = 60_000) =
+            com.avp.tv.data.db.WatchHistoryEntity(uri, "x", server, "", 30_000, duration, 1)
+        val mistimed = { it: com.avp.tv.data.db.WatchHistoryEntity -> com.avp.tv.player.isMistimedChannel(it) }
+        assertTrue(mistimed(entry("https://tv.example/live/index.m3u8?a=b.mp4")))
+        assertTrue(!mistimed(entry("https://tv.example/live/index.m3u8", duration = 0)))
+        assertTrue(!mistimed(entry("https://films.example/film.mp4?token=1")))
+        assertTrue(!mistimed(entry("https://nas.example/show/stream", server = 3)))
+        assertTrue(!mistimed(entry("smb://nas/films/film.mkv")))
+    }
+
+    @Test fun onlyLiveTvLosesTheProgressBar() {
+        fun live(uri: String, iptv: Boolean): Boolean {
+            val item = com.avp.tv.data.model.NetworkFileItem.video(uri, "x", "", com.avp.tv.data.model.NetworkProtocol.HTTP, 0)
+            return com.avp.tv.player.isLiveChannel(com.avp.tv.ui.PlaybackSession(item, listOf(item), 0, emptyList(), 0, null, "", isIptv = iptv))
+        }
+        assertTrue(live("https://tv.example/live/index.m3u8", true))
+        assertTrue(live("https://tv.example/live/index.m3u8", false))
+        assertTrue(!live("https://tv.example/movies/film.mkv", true))
+        assertTrue(!live("smb://nas/films/film.mkv", false))
+    }
 }

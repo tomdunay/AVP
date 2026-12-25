@@ -162,6 +162,10 @@ interface WatchHistoryDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entry: WatchHistoryEntity)
 
+    /** Stores an entry as a live channel, which has no running time to resume. */
+    @Query("UPDATE watch_history SET positionMs = 0, durationMs = 0, completed = 0 WHERE uri = :uri")
+    suspend fun markLive(uri: String)
+
     @Query("DELETE FROM watch_history WHERE uri = :uri")
     suspend fun deleteByUri(uri: String)
 

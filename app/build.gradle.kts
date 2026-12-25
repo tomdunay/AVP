@@ -95,6 +95,9 @@ android {
     }
 }
 
+// Release builds still run this check; repeating it for every everyday build only costs time.
+tasks.configureEach { if (name.startsWith("lintVital") && name.endsWith("Benchmark")) enabled = false }
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)

@@ -81,6 +81,19 @@ internal val HudBottomScrimBrush = Brush.verticalGradient(
     0f to Color.Transparent, 0.25f to Color(0x99030911), 0.66f to Color(0xDF030911), 1f to Color(0xF7030911)
 )
 
+/** Takes the place of the progress bar on live TV, where there is nothing to seek in. */
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+internal fun LiveBar(modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().height(38.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+        val line = Modifier.weight(1f).height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.22f))
+        Box(line)
+        Text(str(R.string.badge_live), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
+            color = Color.White.copy(alpha = 0.7f))
+        Box(line)
+    }
+}
+
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 internal fun InteractiveScrubBar(

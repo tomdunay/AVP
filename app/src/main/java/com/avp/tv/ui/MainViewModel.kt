@@ -36,6 +36,8 @@ import com.avp.tv.data.prefs.AppSettings
 import com.avp.tv.data.prefs.PasswordHasher
 import com.avp.tv.data.prefs.PrefWriter
 import com.avp.tv.i18n.str
+import com.avp.tv.player.isLiveChannel
+import com.avp.tv.player.isMistimedChannel
 import com.avp.tv.player.isVideoFileUrl
 import com.avp.tv.ui.browser.Episodes
 import com.avp.tv.ui.browser.VideoFrames
@@ -231,6 +233,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
     private var lastPlaybackSession: PlaybackSession? = null
 
     init {
+        viewModelScope.launch(Dispatchers.Default) {
+            val history = db.watchHistoryDao()
+            history.getAll().filter(::isMistimedChannel).forEach { history.markLive(it.uri) }
+        }
         viewModelScope.launch {
             var lastShowHidden: Boolean? = null
             settingsRepo.settingsFlow.collect { s ->
@@ -1415,9 +1421,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
 
     fun saveWatchProgress(positionMs: Long, durationMs: Long) {
         val session = _playbackSession.value ?: lastPlaybackSession ?: return
-        val isLiveStream = (session.isIptv || (session.server == null && FileFormatUtils.isStreamUri(session.currentItem.fullUri))) &&
-            !isVideoFileUrl(session.currentItem.fullUri)
-        val effectiveDuration = if (isLiveStream || durationMs <= 0L) 0L else durationMs
+        val effectiveDuration = if (isLiveChannel(session) || durationMs <= 0L) 0L else durationMs
         val completed = if (effectiveDuration > 0L) PlaybackPolicy.completed(positionMs, effectiveDuration) else false
         val effectivePosition = if (effectiveDuration <= 0L || completed) 0L else positionMs
         viewModelScope.launch {

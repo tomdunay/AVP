@@ -1,5 +1,7 @@
 package com.avp.tv.player
 
+import com.avp.tv.data.model.FileFormatUtils
+import com.avp.tv.data.db.WatchHistoryEntity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -37,6 +39,14 @@ private val VIDEO_FILE = Regex("""\.(mp4|mkv|avi|mov|m4v|webm|wmv|flv)$""", Rege
 
 internal fun isVideoFileUrl(uri: String): Boolean =
     VIDEO_FILE.containsMatchIn(uri.substringBefore('?').substringBefore('#'))
+
+/** Version 1.0.0 saved live channels with a running time, which made them look like half-watched videos. */
+internal fun isMistimedChannel(entry: WatchHistoryEntity): Boolean = entry.durationMs > 0L && entry.serverId <= 0L &&
+    FileFormatUtils.isStreamUri(entry.uri) && !isVideoFileUrl(entry.uri)
+
+/** Live TV has no beginning or end to seek in, whatever length the stream reports. */
+internal fun isLiveChannel(session: PlaybackSession): Boolean = !isVideoFileUrl(session.currentItem.fullUri) &&
+    (session.isIptv || (session.server == null && FileFormatUtils.isStreamUri(session.currentItem.fullUri)))
 
 internal fun canSurf(session: PlaybackSession): Boolean = session.isIptv && (session.playlist.size > 1 || session.channelListName != null || session.currentIndex < 0)
 

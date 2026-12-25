@@ -478,6 +478,7 @@ fun PlayerScreen(
     }
 
     fun startScrubHold(direction: Int) {
+        if (isLiveChannel(session)) return pingControls(true)
         autoResumeScrubJob?.cancel()
         hud.lastInteractionMs = System.currentTimeMillis()
         val dur = uiState.durationMs
@@ -1165,7 +1166,7 @@ fun PlayerScreen(
                     true
                 } else if (isRootFocused) {
                     hud.lastInteractionMs = System.currentTimeMillis()
-                    val target = if (code == KeyEvent.KEYCODE_DPAD_UP) progressBarFocusRequester else playPauseFocusRequester
+                    val target = if (code == KeyEvent.KEYCODE_DPAD_UP && !isLiveChannel(session)) progressBarFocusRequester else playPauseFocusRequester
                     runCatching { target.requestFocus() }
                     true
                 } else {
@@ -1534,7 +1535,7 @@ fun PlayerScreen(
                     PlaybackDeck(
                         modifier = Modifier.align(Alignment.BottomCenter),
                         timeline = {
-                            InteractiveScrubBar(
+                            if (isLiveChannel(session)) LiveBar() else InteractiveScrubBar(
                                 positionFlow = controller.positionMs,
                                 scrubTargetMs = scrubTargetMs,
                                 originProgress = originProgress,
