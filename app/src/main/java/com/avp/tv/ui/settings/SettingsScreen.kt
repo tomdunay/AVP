@@ -1,5 +1,20 @@
 package com.avp.tv.ui.settings
 
+import com.avp.tv.ui.modern.TopTab
+import com.avp.tv.ui.settings.SettingsGroup.CLASSIC
+import com.avp.tv.ui.settings.SettingsGroup.ADVANCED
+import com.avp.tv.ui.settings.SettingsGroup.LIBRARY
+import com.avp.tv.ui.settings.SettingsGroup.LIVE
+import com.avp.tv.ui.settings.SettingsGroup.PLAYBACK
+import com.avp.tv.ui.settings.SettingsGroup.APPEARANCE
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.annotation.StringRes
+import com.avp.tv.ui.modern.ChipBar
+import com.avp.tv.ui.modern.Chip
+import com.avp.tv.ui.theme.LocalModernUi
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -45,6 +60,18 @@ private val CACHE_OPTIONS = listOf(500, 1000, 1500, 2500, 4000, 6000)
 private val IPTV_BUFFER_OPTIONS = listOf(2500, 4000, 6000, 10000, 15000)
 private val SKIP_OPTIONS = listOf(5, 10, 15, 30, 60)
 
+/** The pages of Settings in the new layout. The classic layout shows everything on one page. */
+private enum class SettingsGroup(@param:StringRes val labelRes: Int) {
+    APPEARANCE(R.string.settings_appearance),
+    PLAYBACK(R.string.settings_playback),
+    LIVE(R.string.nav_live_tv),
+    LIBRARY(R.string.nav_library),
+    ADVANCED(R.string.settings_advanced),
+
+    /** Only of use with the menu on the left. */
+    CLASSIC(R.string.layout_classic)
+}
+
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun SettingsScreen(
@@ -68,15 +95,26 @@ fun SettingsScreen(
     ) { granted -> prefs.setPref(Keys.LEARN_INTROS, granted) }
     val canShareAvp = remember(context) { ShareSupport.isAvailable(context) }
 
+    val modern = LocalModernUi.current
+    var category by rememberSaveable { mutableStateOf(APPEARANCE) }
+    fun LazyListScope.entry(group: SettingsGroup, content: @Composable LazyItemScope.() -> Unit) {
+        if (if (modern) group == category else true) item(content = content)
+    }
+
+    Column(Modifier.fillMaxSize()) {
+    if (modern) ChipBar(
+        SettingsGroup.entries.filter { it != CLASSIC }.map { group -> Chip(group.name, str(group.labelRes)) { category = group } },
+        category.name, Modifier.padding(top = 4.dp)
+    )
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Transparent)
-            .padding(horizontal = 32.dp, vertical = 24.dp),
+            .padding(horizontal = 32.dp, vertical = if (modern) 8.dp else 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         contentPadding = PaddingValues(bottom = 44.dp)
     ) {
-        item {
+        if (!modern) item {
             Text(str(R.string.settings_title), style = MaterialTheme.typography.displaySmall, color = AvpColors.TextPrimary)
             Text(
                 str(R.string.settings_subtitle),
@@ -86,9 +124,18 @@ fun SettingsScreen(
             Spacer(Modifier.height(10.dp))
         }
 
+        entry(APPEARANCE) {
+            SettingCycleRow(
+                title = str(R.string.layout),
+                subtitle = str(R.string.layout_sub),
+                value = str(if (settings.modernLayout) R.string.layout_new else R.string.layout_classic),
+                onClick = { prefs.setPref(Keys.MODERN_LAYOUT, !settings.modernLayout) }
+            )
+        }
+
         // --- Language (first, so it's easy to find even in a language you can't read) ---
-        item { SectionHeader(str(R.string.section_language)) }
-        item {
+        entry(CLASSIC) { SectionHeader(str(R.string.section_language)) }
+        entry(APPEARANCE) {
             val currentTag = remember(context) { AppLanguage.currentTag(context) }
             val current = AppLanguage.options.firstOrNull { it.tag == currentTag }
             val title = str(R.string.language)
@@ -102,21 +149,34 @@ fun SettingsScreen(
             )
         }
 
-        item {
+        entry(APPEARANCE) {
             SettingCycleRow(str(R.string.interface_scale), "", settings.interfaceScale.toString() + "%") {
                 prefs.setPref(Keys.INTERFACE_SCALE, if (settings.interfaceScale >= 120) 90 else settings.interfaceScale + 10)
             }
         }
-        item {
+        entry(APPEARANCE) {
             SettingToggleRow(str(R.string.contrast_mode), "", settings.highContrast) {
                 prefs.setPref(Keys.HIGH_CONTRAST, !settings.highContrast)
             }
         }
 
-        item { SettingsTransfer(settings) }
+        entry(ADVANCED) { SettingsTransfer(settings) }
 
-        item { SectionHeader(str(R.string.sidebar_buttons)) }
-        NavSection.entries.filterNot { it == NavSection.SETTINGS }.forEach { section ->
+        if (modern) {
+            entry(APPEARANCE) { SectionHeader(str(R.string.top_menu)) }
+            TopTab.entries.filter { it.canHide }.forEach { tab ->
+                entry(APPEARANCE) {
+                    val hidden = settings.hiddenSections
+                    val shown = tab.isShown(hidden)
+                    SettingToggleRow(str(tab.labelRes), if (tab == TopTab.LIVE || tab == TopTab.LIBRARY) str(R.string.top_menu_sub) else "", shown) {
+                        prefs.setPref(Keys.HIDDEN_SECTIONS, if (shown) hidden + tab.hiddenKey else hidden - tab.hiddenKey)
+                    }
+                }
+            }
+        }
+
+        entry(CLASSIC) { SectionHeader(str(R.string.sidebar_buttons)) }
+        if (!modern) NavSection.entries.filterNot { it == NavSection.SETTINGS }.forEach { section ->
             item(key = "sidebar_${section.name}") {
                 val hidden = settings.hiddenSections
                 val visible = section.visibleInRail(hidden)
@@ -127,9 +187,9 @@ fun SettingsScreen(
         }
 
         // --- Startup Screen ---
-        item { SectionHeader(str(R.string.section_startup)) }
+        entry(CLASSIC) { SectionHeader(str(R.string.section_startup)) }
 
-        item {
+        entry(CLASSIC) {
             SettingToggleRow(
                 title = str(R.string.custom_start_screen),
                 subtitle = str(R.string.custom_start_screen_sub),
@@ -139,7 +199,7 @@ fun SettingsScreen(
         }
 
         if (settings.customStartScreenEnabled) {
-            item {
+            entry(CLASSIC) {
                 val choices = NavSection.entries.filter { it.visibleInRail(settings.hiddenSections) }
                 val activeStart = choices.firstOrNull { it.name == settings.customStartScreen } ?: choices.first()
                 SettingCycleRow(
@@ -153,9 +213,9 @@ fun SettingsScreen(
         }
 
         // --- Playback Engine (LibVLC) ---
-        item { SectionHeader(str(R.string.section_vlc_engine)) }
+        entry(CLASSIC) { SectionHeader(str(R.string.section_vlc_engine)) }
 
-        item {
+        entry(ADVANCED) {
             SettingCycleRow(
                 title = str(R.string.hw_acceleration),
                 subtitle = str(R.string.hw_acceleration_sub),
@@ -164,7 +224,7 @@ fun SettingsScreen(
             )
         }
 
-        item {
+        entry(ADVANCED) {
             SettingCycleRow(
                 title = str(R.string.lan_buffer),
                 subtitle = str(R.string.lan_buffer_sub),
@@ -173,7 +233,7 @@ fun SettingsScreen(
             )
         }
 
-        item {
+        entry(ADVANCED) {
             SettingCycleRow(
                 title = str(R.string.iptv_buffer),
                 subtitle = str(R.string.iptv_buffer_sub),
@@ -182,7 +242,16 @@ fun SettingsScreen(
             )
         }
 
-        item {
+        entry(LIVE) {
+            SettingToggleRow(
+                title = str(R.string.smart_channel_sort),
+                subtitle = str(R.string.smart_channel_sort_sub),
+                checked = settings.smartChannelSort,
+                onClick = { prefs.setPref(Keys.SMART_CHANNEL_SORT, !settings.smartChannelSort) }
+            )
+        }
+
+        entry(LIVE) {
             SettingToggleRow(
                 title = str(R.string.auto_lower_bitrate),
                 subtitle = str(R.string.auto_lower_bitrate_sub),
@@ -191,7 +260,8 @@ fun SettingsScreen(
             )
         }
 
-        item {
+        // The new layout always has this choice under More.
+        if (!modern) entry(LIVE) {
             SettingToggleRow(
                 title = str(R.string.show_bitstream_selector),
                 subtitle = str(R.string.show_bitstream_selector_sub),
@@ -200,7 +270,7 @@ fun SettingsScreen(
             )
         }
 
-        item {
+        entry(PLAYBACK) {
             SettingToggleRow(
                 title = str(R.string.hdmi_passthrough),
                 subtitle = str(R.string.hdmi_passthrough_sub),
@@ -209,7 +279,7 @@ fun SettingsScreen(
             )
         }
 
-        item {
+        entry(PLAYBACK) {
             SettingCycleRow(
                 title = str(R.string.skip_interval),
                 subtitle = str(R.string.skip_interval_sub),
@@ -218,7 +288,7 @@ fun SettingsScreen(
             )
         }
 
-        item {
+        entry(PLAYBACK) {
             SettingCycleRow(
                 title = str(R.string.resume_behavior),
                 subtitle = str(R.string.resume_behavior_sub),
@@ -227,7 +297,7 @@ fun SettingsScreen(
             )
         }
 
-        item {
+        entry(PLAYBACK) {
             SettingToggleRow(
                 title = str(R.string.autoplay_next),
                 subtitle = str(R.string.autoplay_next_sub),
@@ -236,12 +306,12 @@ fun SettingsScreen(
             )
         }
 
-        item {
+        entry(PLAYBACK) {
             SettingToggleRow(str(R.string.skip_intro), str(R.string.skip_intro_hint), settings.skipIntro) {
                 prefs.setPref(Keys.SKIP_INTRO, !settings.skipIntro)
             }
         }
-        if (settings.skipIntro) item {
+        if (settings.skipIntro) entry(PLAYBACK) {
             SettingToggleRow(str(R.string.learn_intros),
                 str(if (settings.audioPassthrough) R.string.intro_passthrough else R.string.learn_intros_hint),
                 settings.learnIntros && audioGranted && !settings.audioPassthrough) {
@@ -254,9 +324,9 @@ fun SettingsScreen(
         }
 
         // --- Video Enhancements ---
-        item { SectionHeader(str(R.string.section_video_enhancements)) }
+        entry(PLAYBACK) { SectionHeader(str(R.string.section_video_enhancements)) }
 
-        item {
+        entry(PLAYBACK) {
             SettingCycleRow(
                 title = str(R.string.sharpening),
                 subtitle = str(R.string.sharpening_sub),
@@ -266,7 +336,7 @@ fun SettingsScreen(
             )
         }
 
-        item {
+        entry(PLAYBACK) {
             SettingToggleRow(
                 title = str(R.string.cinema_audio),
                 subtitle = str(R.string.cinema_audio_sub),
@@ -275,7 +345,7 @@ fun SettingsScreen(
             )
         }
 
-        item {
+        entry(PLAYBACK) {
             SettingCycleRow(
                 title = str(R.string.color_preset),
                 subtitle = str(R.string.color_preset_sub),
@@ -285,7 +355,7 @@ fun SettingsScreen(
             )
         }
 
-        item {
+        entry(PLAYBACK) {
             SettingCycleRow(
                 title = str(R.string.deinterlace_mode),
                 subtitle = str(R.string.deinterlace_mode_sub),
@@ -294,7 +364,7 @@ fun SettingsScreen(
             )
         }
 
-        item {
+        entry(PLAYBACK) {
             SettingToggleRow(
                 title = str(R.string.auto_frame_rate),
                 subtitle = str(R.string.auto_frame_rate_sub),
@@ -304,7 +374,7 @@ fun SettingsScreen(
         }
 
         if (settings.activeEnhancementCount > 0) {
-            item {
+            entry(PLAYBACK) {
                 SettingCycleRow(
                     title = str(R.string.reset_video_enhancements),
                     subtitle = str(R.string.reset_video_enhancements_sub),
@@ -316,9 +386,9 @@ fun SettingsScreen(
         }
 
         // --- Navigation & UI ---
-        item { SectionHeader(str(R.string.section_file_browser)) }
+        entry(CLASSIC) { SectionHeader(str(R.string.section_file_browser)) }
 
-        item {
+        entry(LIBRARY) {
             SettingCycleRow(
                 title = str(R.string.default_view_mode),
                 subtitle = str(R.string.default_view_mode_sub),
@@ -327,7 +397,7 @@ fun SettingsScreen(
             )
         }
 
-        item {
+        entry(LIBRARY) {
             SettingCycleRow(
                 title = str(R.string.default_sort_order),
                 subtitle = str(R.string.default_sort_order_sub),
@@ -336,7 +406,7 @@ fun SettingsScreen(
             )
         }
 
-        item {
+        entry(LIBRARY) {
             SettingToggleRow(
                 title = str(R.string.fast_scroll_overlay),
                 subtitle = str(R.string.fast_scroll_overlay_sub),
@@ -345,7 +415,7 @@ fun SettingsScreen(
             )
         }
 
-        item {
+        entry(LIBRARY) {
             SettingToggleRow(
                 title = str(R.string.show_hidden_files),
                 subtitle = str(R.string.show_hidden_files_sub),
@@ -356,9 +426,9 @@ fun SettingsScreen(
 
         // --- Share AVP (phones and tablets only) ---
         if (canShareAvp) {
-            item { SectionHeader(str(R.string.section_share)) }
+            entry(ADVANCED) { SectionHeader(str(R.string.section_share)) }
 
-            item {
+            entry(ADVANCED) {
                 SettingCycleRow(
                     title = str(R.string.share_avp),
                     subtitle = str(R.string.share_avp_sub),
@@ -370,9 +440,9 @@ fun SettingsScreen(
         }
 
         // --- Security ---
-        item { SectionHeader(str(R.string.section_security)) }
+        entry(ADVANCED) { SectionHeader(str(R.string.section_security)) }
 
-        item {
+        entry(ADVANCED) {
             SettingToggleRow(
                 title = str(R.string.password_protect),
                 subtitle = str(R.string.password_protect_sub),
@@ -387,7 +457,7 @@ fun SettingsScreen(
             )
         }
 
-        item {
+        entry(ADVANCED) {
             SettingCycleRow(
                 title = str(R.string.app_password),
                 subtitle = str(R.string.app_password_sub),
@@ -400,9 +470,9 @@ fun SettingsScreen(
         }
 
         // --- Maintenance ---
-        item { SectionHeader(str(R.string.section_storage)) }
+        entry(ADVANCED) { SectionHeader(str(R.string.section_storage)) }
 
-        item {
+        entry(ADVANCED) {
             SettingCycleRow(
                 title = str(R.string.clear_dir_cache),
                 subtitle = str(R.string.clear_dir_cache_sub),
@@ -412,7 +482,7 @@ fun SettingsScreen(
             )
         }
 
-        item {
+        entry(LIBRARY) {
             SettingCycleRow(
                 title = str(R.string.clear_watch_history),
                 subtitle = str(R.string.clear_watch_history_sub),
@@ -421,6 +491,7 @@ fun SettingsScreen(
                 onClick = { showClearHistoryConfirm = true }
             )
         }
+    }
     }
 
     if (showPasswordDialog) {

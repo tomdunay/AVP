@@ -1,5 +1,7 @@
 package com.avp.tv.player
 
+import com.avp.tv.data.model.cleanTitle
+import com.avp.tv.ui.theme.LocalModernUi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -226,7 +228,8 @@ internal fun PlayerTopBar(
                         fontSize = 11.sp, letterSpacing = 1.35.sp, lineHeight = 14.sp, maxLines = 1,
                         overflow = TextOverflow.Ellipsis)
                 }
-                Text(session.currentItem.name, style = MaterialTheme.typography.headlineMedium,
+                Text(if (LocalModernUi.current && !session.isIptv) cleanTitle(session.currentItem.name) else session.currentItem.name,
+                    style = MaterialTheme.typography.headlineMedium,
                     fontSize = if (narrow || short) 18.sp else 25.sp, lineHeight = if (narrow || short) 22.sp else 30.sp,
                     letterSpacing = (-0.45).sp, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (narrow) {

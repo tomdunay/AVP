@@ -1,5 +1,9 @@
 package com.avp.tv.player
 
+import com.avp.tv.data.iptv.ChannelWatch
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.MoreHoriz
+import com.avp.tv.ui.theme.LocalModernUi
 import android.app.Activity
 import android.content.Context
 import android.content.pm.PackageManager
@@ -125,6 +129,7 @@ fun PlayerScreen(
     onPipDrag: (dx: Float, dy: Float) -> Unit = { _, _ -> },
     onPipDragEnd: (totalDx: Float, totalDy: Float) -> Unit = { _, _ -> },
     onSaveProgress: (positionMs: Long, durationMs: Long) -> Unit,
+    onChannelWatched: (url: String, watchedMs: Long) -> Unit = { _, _ -> },
     onPlayNext: () -> Boolean,
     onPlayPrevious: () -> Boolean,
     onJumpToLastChannel: () -> Boolean = { false },
@@ -254,20 +259,16 @@ fun PlayerScreen(
     // Auto Frame-Rate Matching (HDMI Display.Mode switching): reset to default during PiP or casting
     // A retry briefly clears FPS. Keep one HDMI mode through adaptive changes on this channel.
     val mediaUri = session.currentItem.fullUri
+    val modern = LocalModernUi.current
     var bitstreams by remember(mediaUri) { mutableStateOf<List<BitstreamOption>>(emptyList()) }
     var selectedBitstream by remember(mediaUri) { mutableStateOf<BitstreamOption?>(null) }
     var liveBitrateMbps by remember(mediaUri) { mutableFloatStateOf(0f) }
     var transitionFrame by remember(mediaUri) { mutableStateOf<ImageBitmap?>(null) }
     var showTransitionFrame by remember(mediaUri) { mutableStateOf(false) }
     var switchingToUri by remember(mediaUri) { mutableStateOf<String?>(null) }
-    LaunchedEffect(mediaUri, settings.showBitstreamSelector, session.isIptv) {
-        bitstreams = if (settings.showBitstreamSelector && session.isIptv) {
-            fetchHlsVariants(mediaUri)
-        } else {
-            emptyList()
-        }
-    }
-    LaunchedEffect(switchingToUri, uiState.activeMediaUri, uiState.errorMessage, isPipMode) {
+    // The address can stay the same when the quality changes, so remember when the new stream has been asked for.
+    var switchStarted by remember(mediaUri) { mutableStateOf(false) }
+    LaunchedEffect(switchingToUri, switchStarted, uiState.activeMediaUri, uiState.errorMessage, isPipMode) {
         val target = switchingToUri ?: return@LaunchedEffect
         if (uiState.errorMessage != null || isPipMode) {
             showTransitionFrame = false
@@ -275,7 +276,7 @@ fun PlayerScreen(
             switchingToUri = null
             return@LaunchedEffect
         }
-        if (uiState.activeMediaUri != target) return@LaunchedEffect
+        if (!switchStarted || uiState.activeMediaUri != target) return@LaunchedEffect
         val deadline = SystemClock.elapsedRealtime() + 8_000L
         while (isActive && SystemClock.elapsedRealtime() < deadline) {
             val state = controller.uiState.value
@@ -331,11 +332,44 @@ fun PlayerScreen(
     fun bucketFor(ms: Long): Long = (ms.coerceAtLeast(0L) / 5000L) * 5000L
 
     val hud = remember { PlaybackHud() }
+    // The new layout always offers the choice under More, and asks for it once the controls have been opened.
+    val offerQuality = session.isIptv && (settings.showBitstreamSelector || modern)
+    var controlsOpened by remember(mediaUri) { mutableStateOf(false) }
+    LaunchedEffect(mediaUri, hud.showControls) { if (hud.showControls) controlsOpened = true }
+    LaunchedEffect(mediaUri, offerQuality, settings.showBitstreamSelector || controlsOpened) {
+        if (!offerQuality) bitstreams = emptyList()
+        else if (bitstreams.isEmpty() && (settings.showBitstreamSelector || controlsOpened)) bitstreams = fetchHlsVariants(mediaUri)
+    }
+    fun switchQuality(option: BitstreamOption?) {
+        if (option == selectedBitstream) return
+        val targetUri = option?.url ?: mediaUri
+        selectedBitstream = option
+        liveBitrateMbps = 0f
+        switchStarted = false
+        switchingToUri = targetUri
+        controller.captureTransitionFrame { captured ->
+            if (switchingToUri == targetUri && selectedBitstream == option) {
+                transitionFrame = captured
+                showTransitionFrame = captured != null
+                controller.playMedia(
+                    uriString = targetUri,
+                    sidecarSubtitles = session.sidecarSubtitles,
+                    startPositionMs = 0L,
+                    maxHeight = option?.maxHeight ?: 0
+                )
+                switchStarted = true
+            }
+        }
+    }
+    // A quality that will not play should not cost the user the channel.
+    LaunchedEffect(uiState.errorMessage) {
+        if (uiState.errorMessage != null && selectedBitstream != null) switchQuality(null)
+    }
     LaunchedEffect(
-        controller, mediaUri, settings.showBitstreamSelector, session.isIptv,
+        controller, mediaUri, offerQuality,
         hud.showControls, hud.showBitstreamDialog, isPipMode
     ) {
-        if (!settings.showBitstreamSelector || !session.isIptv || isPipMode ||
+        if (!offerQuality || isPipMode ||
             (!hud.showControls && !hud.showBitstreamDialog)
         ) return@LaunchedEffect
         while (isActive) {
@@ -651,6 +685,8 @@ fun PlayerScreen(
         }
     }
 
+    LaunchedEffect(hud.showControls) { if (!hud.showControls) hud.showMore = false }
+
     val intro = rememberIntro(session, controller, settings, uiState,
         enabled = !isIptvStream && !isLocked && uiState.activeCastDeviceName == null)
     val introEnd = introButtonTarget(intro, controller, uiState.durationMs, settings.learnIntros)
@@ -746,6 +782,38 @@ fun PlayerScreen(
         }
     }
 
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    // How long each channel really played, for sorting channels by use.
+    if (session.isIptv) {
+        val channelUrl = session.currentItem.fullUri
+        val reportWatched by rememberUpdatedState(onChannelWatched)
+        DisposableEffect(channelUrl, lifecycleOwner) {
+            var watchedMs = 0L
+            fun report() {
+                if (watchedMs >= ChannelWatch.MIN_WATCH_MS) {
+                    reportWatched(channelUrl, watchedMs)
+                    watchedMs = 0L
+                }
+            }
+            val timer = scope.launch {
+                while (true) {
+                    delay(1_000)
+                    val state = controller.uiState.value
+                    if (state.isPlaying && !state.isBuffering && state.errorMessage == null) watchedMs += 1_000
+                }
+            }
+            // Leaving the app may be the last thing it gets to see.
+            val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) report() }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose {
+                timer.cancel()
+                lifecycleOwner.lifecycle.removeObserver(observer)
+                report()
+            }
+        }
+    }
+
     // Keep a picture of the video for its Home tile.
     LaunchedEffect(mediaUri) {
         if (isIptvStream) return@LaunchedEffect
@@ -821,7 +889,6 @@ fun PlayerScreen(
 
     // Pause (files) or stop (live IPTV) when AVP leaves the screen, e.g. Home on a Fire TV remote.
     // While password-locked, keep playback backgrounded until the user unlocks the app.
-    val lifecycleOwner = LocalLifecycleOwner.current
     val currentIsLocked by rememberUpdatedState(isLocked)
     DisposableEffect(lifecycleOwner, controller) {
         val observer = LifecycleEventObserver { _, event ->
@@ -966,6 +1033,17 @@ fun PlayerScreen(
         }
 
         if (hud.isPickerOpen) return false
+
+        // Menu switches to the small picture; the same button brings it back (see AvpRootApp).
+        if (code == KeyEvent.KEYCODE_MENU && !isScrubbing) {
+            if (native.action == KeyEvent.ACTION_DOWN && native.repeatCount == 0) {
+                // The page behind has a use for Menu too and must not see this press end.
+                HeldKey.ignoreUntilReleased(code)
+                hud.showControls = false
+                onEnterPip()
+            }
+            return true
+        }
 
         if ((code == KeyEvent.KEYCODE_GUIDE || code == KeyEvent.KEYCODE_TV_CONTENTS_MENU) &&
             session.isIptv && session.playlist.isNotEmpty()
@@ -1233,7 +1311,7 @@ fun PlayerScreen(
 
             if (isIptvStream && !isLocked && !isPipMode && uiState.activeMediaUri == activeStreamUri &&
                 uiState.activeCastDeviceName == null && uiState.errorMessage == null && !uiState.hasEnded) {
-                key(activeStreamUri) { StreamFrameOverlay(controller) }
+                key(activeStreamUri, selectedBitstream) { StreamFrameOverlay(controller) }
             }
 
             // Touch layer over native VLC surface (tablet/touchscreen):
@@ -1378,13 +1456,13 @@ fun PlayerScreen(
                             controller.retryPlayback()
                         }
                     )
-                    HudPillButton(icon = Icons.Rounded.Close, label = str(R.string.back_to_browser), onClick = onExit)
+                    HudPillButton(icon = Icons.Rounded.Close, label = str(if (modern) R.string.cd_back else R.string.back_to_browser), onClick = onExit)
                 }
             }
 
             // Error overlay
             uiState.errorMessage?.let { err ->
-                PlaybackNotice(err, AvpColors.Danger) {
+                PlaybackNotice(if (modern && isIptvStream) str(R.string.channel_not_playing) else err, AvpColors.Danger) {
                     HudPillButton(
                         icon = Icons.Rounded.PlayArrow,
                         label = str(R.string.retry_playback),
@@ -1398,7 +1476,7 @@ fun PlayerScreen(
                             onClick = { onPlayNext() }
                         )
                     }
-                    HudPillButton(icon = Icons.Rounded.Close, label = str(R.string.back_to_browser), onClick = onExit)
+                    HudPillButton(icon = Icons.Rounded.Close, label = str(if (modern) R.string.cd_back else R.string.back_to_browser), onClick = onExit)
                 }
             }
 
@@ -1543,6 +1621,37 @@ fun PlayerScreen(
                             }
                         },
                         tools = {
+                            val pipButton = @Composable {
+                                HudPillButton(
+                                    icon = Icons.Rounded.PictureInPictureAlt,
+                                    label = "PiP",
+                                    onClick = {
+                                        hud.showControls = false
+                                        onEnterPip()
+                                    }
+                                )
+                            }
+                            val favoriteButton = @Composable {
+                                HudPillButton(
+                                    icon = if (isFavoriteChannel) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                    label = str(R.string.cd_favorite),
+                                    highlighted = isFavoriteChannel,
+                                    onClick = {
+                                        pingControls(true)
+                                        onToggleFavoriteChannel()
+                                    }
+                                )
+                            }
+                            val subtitlesButton = @Composable {
+                                HudPillButton(
+                                    icon = Icons.Rounded.Subtitles,
+                                    label = str(R.string.subtitles),
+                                    onClick = {
+                                        pingControls(true)
+                                        hud.showSubtitleDialog = true
+                                    }
+                                )
+                            }
                             if (session.isIptv && session.previousChannelItem != null) {
                                 HudPillButton(
                                     icon = Icons.Rounded.History,
@@ -1565,9 +1674,27 @@ fun PlayerScreen(
                                         }
                                     )
                                 }
-                                if (settings.showBitstreamSelector) {
+                            }
+                            if (modern) {
+                                // Picture-in-Picture is on Menu here, or a swipe down on a touchscreen.
+                                if (!session.isIptv) subtitlesButton()
+                                if (session.isIptv) favoriteButton()
+                                HudPillButton(
+                                    icon = if (hud.showMore) Icons.Rounded.ExpandLess else Icons.Rounded.MoreHoriz,
+                                    label = str(if (hud.showMore) R.string.fewer else R.string.more),
+                                    highlighted = hud.showMore,
+                                    onClick = {
+                                        pingControls(true)
+                                        hud.showMore = !hud.showMore
+                                    }
+                                )
+                                if (!hud.showMore) return@PlaybackDeck
+                            }
+                            if (session.isIptv) {
+                                if (offerQuality) {
                                     if (bitstreams.size > 1) {
                                         val qualityLabel = when {
+                                            modern -> "${str(R.string.bitstream_title)} · ${selectedBitstream?.label ?: str(R.string.bitstream_auto)}"
                                             selectedBitstream != null -> selectedBitstream!!.label
                                             liveBitrateMbps > 0.01f -> "${str(R.string.bitstream_auto)} · ${formatBitrateMbps(liveBitrateMbps)}"
                                             else -> str(R.string.bitstream_auto)
@@ -1581,7 +1708,7 @@ fun PlayerScreen(
                                                 hud.showBitstreamDialog = true
                                             }
                                         )
-                                    } else {
+                                    } else if (settings.showBitstreamSelector) {
                                         val singleRate = bitstreams.firstOrNull()?.bandwidthBps
                                             ?.takeIf { it > 0L }
                                             ?.let(::formatBitrate)
@@ -1599,18 +1726,10 @@ fun PlayerScreen(
                                         onSwitchChannelList()
                                     }
                                 )
-                                HudPillButton(
-                                    icon = if (isFavoriteChannel) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                                    label = str(R.string.cd_favorite),
-                                    highlighted = isFavoriteChannel,
-                                    onClick = {
-                                        pingControls(true)
-                                        onToggleFavoriteChannel()
-                                    }
-                                )
+                                if (!modern) favoriteButton()
                                 HudPillButton(
                                     icon = Icons.Rounded.PushPin,
-                                    label = str(if (isPinnedChannel) R.string.pinned else R.string.action_pin),
+                                    label = str(if (modern) R.string.keep_at_top else if (isPinnedChannel) R.string.pinned else R.string.action_pin),
                                     highlighted = isPinnedChannel,
                                     onClick = {
                                         pingControls(true)
@@ -1638,14 +1757,7 @@ fun PlayerScreen(
                                     }
                                 )
                             }
-                            HudPillButton(
-                                icon = Icons.Rounded.PictureInPictureAlt,
-                                label = "PiP",
-                                onClick = {
-                                    hud.showControls = false
-                                    onEnterPip()
-                                }
-                            )
+                            if (!modern) pipButton()
                             if (!isIptvStream) {
                                 val audioLabel = if (uiState.audioDelayMs != 0L) {
                                     val sign = if (uiState.audioDelayMs > 0L) "+" else ""
@@ -1662,14 +1774,7 @@ fun PlayerScreen(
                                         hud.showAudioDialog = true
                                     }
                                 )
-                                HudPillButton(
-                                    icon = Icons.Rounded.Subtitles,
-                                    label = str(R.string.subtitles),
-                                    onClick = {
-                                        pingControls(true)
-                                        hud.showSubtitleDialog = true
-                                    }
-                                )
+                                if (!modern) subtitlesButton()
                                 HudPillButton(
                                     icon = Icons.Rounded.Speed,
                                     label = String.format(Locale.US, "%.2gx", uiState.playbackRate),
@@ -1857,23 +1962,7 @@ fun PlayerScreen(
             selected = selectedBitstream,
             liveBitrateMbps = liveBitrateMbps,
             onSelect = { option ->
-                val targetUri = option?.url ?: mediaUri
-                if (targetUri != (selectedBitstream?.url ?: mediaUri)) {
-                    selectedBitstream = option
-                    liveBitrateMbps = 0f
-                    switchingToUri = targetUri
-                    controller.captureTransitionFrame { captured ->
-                        if (switchingToUri == targetUri) {
-                            transitionFrame = captured
-                            showTransitionFrame = captured != null
-                            controller.playMedia(
-                                uriString = targetUri,
-                                sidecarSubtitles = session.sidecarSubtitles,
-                                startPositionMs = 0L
-                            )
-                        }
-                    }
-                }
+                switchQuality(option)
                 hud.showBitstreamDialog = false
                 hud.showControls = false
             },
@@ -1905,6 +1994,7 @@ private class PlaybackHud {
     var showAudioSyncOverlay by mutableStateOf(false)
     var showSubtitleDialog by mutableStateOf(false)
     var showTools by mutableStateOf(false)
+    var showMore by mutableStateOf(false)
     var sleepDeadline by mutableLongStateOf(0L)
     var showCastDialog by mutableStateOf(false)
     var showChannelGuide by mutableStateOf(false)

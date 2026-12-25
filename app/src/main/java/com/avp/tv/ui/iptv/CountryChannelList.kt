@@ -1,5 +1,9 @@
 package com.avp.tv.ui.iptv
 
+import androidx.compose.foundation.shape.CircleShape
+import com.avp.tv.ui.modern.SourceColors
+import androidx.compose.ui.graphics.FilterQuality
+import com.avp.tv.ui.theme.LocalModernUi
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -79,10 +83,12 @@ internal fun CountryChannelList(
     savedChannelUrl: String?,
     favoriteUris: Set<String>,
     pinnedChannels: Set<String>,
+    channelRanks: Map<String, Int> = emptyMap(),
     hiddenChannels: Set<String>,
     showHiddenChannels: Boolean,
     deadChannelUrls: Set<String>,
     aliveChannelUrls: Set<String>,
+    slowChannelUrls: Set<String>,
     onPlayChannel: (IptvChannel, List<IptvChannel>, Int) -> Unit,
     onLongClickChannel: (IptvChannel) -> Unit
 ) {
@@ -115,12 +121,13 @@ internal fun CountryChannelList(
             .map { it.key to it.value }
     }
 
-    val visibleChannels = remember(baseUnfilteredChannels, selectedCategory, pinnedChannels, deadChannelUrls) {
+    val visibleChannels = remember(baseUnfilteredChannels, selectedCategory, pinnedChannels, channelRanks, deadChannelUrls) {
         val byCat = if (selectedCategory == null) baseUnfilteredChannels
         else baseUnfilteredChannels.filter { it.category.equals(selectedCategory, ignoreCase = true) }
         byCat.sortedWith(
             compareByDescending<IptvChannel> { it.streamUrl in pinnedChannels }
                 .thenBy { it.streamUrl in deadChannelUrls }
+                .thenBy { channelRanks[it.streamUrl] ?: Int.MAX_VALUE }
         )
     }
 
@@ -164,14 +171,15 @@ internal fun CountryChannelList(
         }
     }
 
-    val letterIndexMap = remember(visibleChannels, pinnedChannels) {
+    val letterIndexMap = remember(visibleChannels, pinnedChannels, channelRanks) {
         buildPinnedAwareLetterMap(
             items = visibleChannels,
-            isPinned = { it.streamUrl in pinnedChannels },
+            isPinned = { it.streamUrl in pinnedChannels || it.streamUrl in channelRanks },
             firstLetter = { it.firstLetter }
         )
     }
 
+    val stripe = if (LocalModernUi.current) remember(group.country) { SourceColors.of(group.country) } else null
     Column(modifier = Modifier.fillMaxSize()) {
         if (availableCategories.size >= 2) {
             LazyRow(
@@ -238,6 +246,7 @@ internal fun CountryChannelList(
                                 .height(102.dp)
                                 .then(if (index == restoreIdx) Modifier.focusRequester(restoreFocusRequester) else Modifier)
                         ) {
+                            if (stripe != null) Box(Modifier.fillMaxWidth().height(4.dp).background(stripe))
                             Column(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -278,6 +287,7 @@ internal fun CountryChannelList(
                                             isDead = isDead,
                                             isHidden = isHidden,
                                             isAlive = channel.streamUrl in aliveChannelUrls,
+                                            isSlow = channel.streamUrl in slowChannelUrls,
                                             compact = true
                                         )
                                     }
@@ -332,6 +342,7 @@ internal fun CountryChannelList(
                                 .fillMaxWidth()
                                 .then(if (index == restoreIdx) Modifier.focusRequester(restoreFocusRequester) else Modifier)
                         ) {
+                            if (stripe != null) Box(Modifier.align(Alignment.CenterStart).width(4.dp).height(64.dp).background(stripe))
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -389,7 +400,8 @@ internal fun CountryChannelList(
 
                                 ChannelStatusBadge(
                                     isDead = isDead,
-                                    isAlive = channel.streamUrl in aliveChannelUrls
+                                    isAlive = channel.streamUrl in aliveChannelUrls,
+                                    isSlow = channel.streamUrl in slowChannelUrls
                                 )
                             }
                         }
@@ -415,8 +427,21 @@ internal fun ChannelStatusBadge(
     isDead: Boolean,
     isHidden: Boolean = false,
     isAlive: Boolean = false,
+    isSlow: Boolean = false,
     compact: Boolean = false
 ) {
+    // "Unknown" on every channel says nothing.
+    val modern = LocalModernUi.current
+    if (modern && !isDead && !isHidden && !isAlive) return
+    if (modern && !isHidden) {
+        val color = if (isDead) AvpColors.Danger else if (isSlow) SourceColors.Slow else SourceColors.Works
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(if (compact) 8.dp else 10.dp).background(color, CircleShape))
+            Text(str(if (isDead) R.string.status_offline else if (isSlow) R.string.status_slow else R.string.status_works),
+                style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium)
+        }
+        return
+    }
     val bgColor = when {
         isHidden -> AvpColors.TextMuted.copy(alpha = 0.22f)
         isDead -> AvpColors.Danger.copy(alpha = 0.2f)
@@ -485,6 +510,8 @@ private fun ChannelLogoBadge(
                 bitmap = loaded,
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
+                // Smooths logos that are drawn much smaller than they are.
+                filterQuality = FilterQuality.Medium,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(4.dp)

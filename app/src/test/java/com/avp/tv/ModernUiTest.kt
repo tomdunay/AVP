@@ -1,0 +1,211 @@
+package com.avp.tv
+
+import com.avp.tv.data.iptv.IptvSource
+import com.avp.tv.ui.modern.SourceColors
+import com.avp.tv.ui.iptv.slowChannels
+import com.avp.tv.player.qualityChoices
+import com.avp.tv.player.parseHlsVariants
+import com.avp.tv.data.db.FavoriteEntity
+import com.avp.tv.data.db.WatchHistoryEntity
+import com.avp.tv.ui.HomeData
+import com.avp.tv.data.model.NetworkFileItem
+import com.avp.tv.data.model.NetworkProtocol
+import com.avp.tv.data.model.NetworkServer
+import com.avp.tv.data.model.cleanTitle
+import com.avp.tv.data.network.IndexedFile
+import com.avp.tv.data.network.LibraryIndex
+import com.avp.tv.data.network.findFiles
+import com.avp.tv.ui.NavSection
+import com.avp.tv.ui.iptv.foldText
+import com.avp.tv.ui.modern.TopTab
+import com.avp.tv.ui.modern.searchName
+import com.avp.tv.ui.modern.startTab
+import com.avp.tv.ui.modern.topTab
+import com.avp.tv.data.iptv.ChannelWatch
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.IOException
+
+class ModernUiTest {
+    @get:Rule val temp = TemporaryFolder()
+
+    @Test fun titlesLoseReleaseTags() {
+        assertEquals("The Matrix 1999", cleanTitle("The.Matrix.1999.1080p.BluRay.x264-GRP.mkv"))
+        assertEquals("Holiday 2019", cleanTitle("Holiday 2019.mp4"))
+        assertEquals("Up", cleanTitle("Up [1080p].mkv"))
+        assertEquals("1080p", cleanTitle("1080p.mkv"))
+        assertEquals("Some.Folder.1080p", cleanTitle("Some.Folder.1080p"))
+        assertEquals("BBC One HD", cleanTitle("BBC One HD"))
+    }
+
+    @Test fun episodesReadAsSeriesAndNumber() {
+        assertEquals("Slow Horses · S1 E4", cleanTitle("Slow.Horses.S01E04.1080p.WEB-DL.mkv"))
+        assertEquals("Slow Horses · S1 E4 · Visiting Hours", cleanTitle("Slow.Horses.S01E04.Visiting.Hours.720p.mkv"))
+    }
+
+    @Test fun everyTabButSettingsCanBeHidden() {
+        val all = TopTab.entries.map { it.hiddenKey }.toSet()
+        assertEquals(listOf(TopTab.SETTINGS), TopTab.entries.filter { it.isShown(all) })
+        assertEquals(TopTab.SETTINGS, startTab(all))
+        assertEquals(TopTab.LIVE, startTab(setOf(TopTab.HOME.hiddenKey)))
+        assertEquals(TopTab.HOME, startTab(emptySet()))
+        // Hiding Network in the classic menu does not touch the new one.
+        assertTrue(TopTab.LIBRARY.isShown(setOf("NETWORK")))
+        assertTrue(TopTab.entries.all { it.isShown(emptySet()) })
+    }
+
+    @Test fun openPageDecidesTheHighlightedTab() {
+        assertEquals(TopTab.LIBRARY, topTab(NavSection.HOME, browsing = true, searching = false))
+        assertEquals(TopTab.SEARCH, topTab(NavSection.HOME, browsing = false, searching = true))
+        assertEquals(TopTab.LIBRARY, topTab(NavSection.FAVORITES, browsing = false, searching = false))
+        assertEquals(TopTab.LIVE, topTab(NavSection.IPTV, browsing = false, searching = false))
+    }
+
+    @Test fun hidingLibraryClosesEveryWayToTheServers() {
+        fun video(uri: String, serverId: Long) = WatchHistoryEntity(uri, uri, serverId, "", positionMs = 9_000, durationMs = 90_000)
+        fun saved(uri: String, serverId: Long, protocol: String = "SMB", dir: Boolean = false) = FavoriteEntity(
+            serverId = serverId, alias = uri, path = "", fullUri = uri, isDirectory = dir, protocol = protocol)
+        val channel = saved("http://tv/one.m3u8", 0, "HTTP")
+        val country = saved("iptv-country://France", 0, "IPTV_COUNTRY", dir = true)
+        val data = HomeData(
+            unfinished = listOf(video("smb://nas/a.mkv", 1), video("http://dav/b.mkv", 2), video("http://tv/film.m3u8", 0)),
+            watched = emptyList(), channels = listOf(channel), recentChannels = emptyList(),
+            places = listOf(saved("smb://nas/Movies", 1, dir = true), saved("smb://found/Movies", 0, dir = true), country),
+            servers = listOf(server))
+        val closed = data.without(hideLibrary = true, hideLive = false)
+        assertEquals(listOf("http://tv/film.m3u8"), closed.unfinished.map { it.uri })
+        assertEquals(listOf(country), closed.places)
+        assertEquals(listOf(channel), closed.channels)
+        assertTrue(closed.servers.isEmpty())
+        val noLive = data.without(hideLibrary = false, hideLive = true)
+        assertTrue(noLive.channels.isEmpty() && country !in noLive.places)
+        assertEquals(listOf(server), noLive.servers)
+    }
+
+    private val server = NetworkServer(id = 7, name = "NAS", protocol = NetworkProtocol.FTP, host = "nas", port = 21)
+    private fun item(path: String, dir: Boolean) = NetworkFileItem(id = path,
+        name = path.substringAfterLast('/'), path = path, fullUri = "ftp://nas/$path", isDirectory = dir, protocol = NetworkProtocol.FTP)
+
+    @Test fun indexWalksFoldersAndIsStored() = runBlocking {
+        val tree = mapOf(
+            "" to listOf(item("Movies", true), item("Broken", true), item("@eaDir", true), item("notes.txt", false)),
+            "Movies" to listOf(item("Movies/Amélie.2001.mkv", false), item("Movies", true)))
+        val index = LibraryIndex(temp.root) { _, path, _ -> tree[path] ?: throw IOException("unreadable") }
+        assertTrue(index.isStale(7))
+        val found = index.scan(server)
+        assertEquals(listOf("Movies", "Broken", "Amélie.2001.mkv"), found.map { it.name })
+        assertEquals("Movies", found.last().parentPath)
+        assertEquals(found, index.load(server))
+        assertFalse(index.isStale(7))
+        index.forget(7)
+        assertTrue(index.load(server).isEmpty())
+    }
+
+    @Test(expected = IOException::class) fun unreachableServerIsReported(): Unit = runBlocking {
+        LibraryIndex(temp.root) { _, _, _ -> throw IOException("off") }.scan(server)
+    }
+
+    @Test fun searchIgnoresAccentsAndNeedsEveryWord() {
+        val files = listOf("Amélie 2001", "The Matrix", "Matrix Reloaded").map {
+            foldText(it) to IndexedFile(it, it, it, false, 1, "")
+        }
+        val episode = IndexedFile("Slow.Horses.S01E04.mkv", "", "", false, 1, "").let { searchName(it) to it }
+        assertEquals(1, findFiles(listOf(episode), "slow s01").size)
+        assertEquals(1, findFiles(listOf(episode), "slow s1 e4").size)
+        assertEquals(listOf("Amélie 2001"), findFiles(files, foldText("amelie")).map { it.name })
+        assertEquals(listOf("Matrix Reloaded", "The Matrix"), findFiles(files, "matrix").map { it.name })
+        assertEquals(listOf("Matrix Reloaded"), findFiles(files, "matrix rel").map { it.name })
+    }
+
+    private val day = 86_400_000L
+    private val minute = 60_000L
+
+    @Test fun mostWatchedChannelsComeFirst() {
+        var watched = emptyMap<String, ChannelWatch>()
+        watched = ChannelWatch.record(watched, "news", 60 * minute, 0)
+        watched = ChannelWatch.record(watched, "sport", 90 * minute, 0)
+        assertEquals(watched, ChannelWatch.record(watched, "flicked", 20_000, 0))
+        assertEquals(mapOf("sport" to 0, "news" to 1), ChannelWatch.ranks(watched, day))
+        // A favorite of two months ago sinks below what is watched now.
+        val later = 60 * day
+        watched = ChannelWatch.record(watched, "news", 10 * minute, later)
+        assertEquals(mapOf("news" to 0, "sport" to 1), ChannelWatch.ranks(watched, later))
+    }
+
+    @Test fun oneLongNightDoesNotOutweighRegularUse() {
+        var watched = ChannelWatch.record(emptyMap(), "left on", 12 * 60 * minute, 0)
+        repeat(7) { watched = ChannelWatch.record(watched, "daily", 45 * minute, it * day) }
+        assertEquals(0, ChannelWatch.ranks(watched, 7 * day)["daily"])
+    }
+
+    @Test fun qualityChoicesKeepTheSoundAndListEachQualityOnce() {
+        val master = """
+            #EXTM3U
+            #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a1",NAME="English",URI="audio.m3u8"
+            #EXT-X-STREAM-INF:BANDWIDTH=8000000,RESOLUTION=1920x1080,AUDIO="a1"
+            v9.m3u8
+            #EXT-X-STREAM-INF:BANDWIDTH=6000000,RESOLUTION=1920x1080,AUDIO="a1"
+            v8.m3u8
+            #EXT-X-STREAM-INF:BANDWIDTH=3000000,RESOLUTION=1280x720,AUDIO="a1"
+            v6.m3u8
+        """.trimIndent()
+        val choices = qualityChoices("https://tv/ch", parseHlsVariants("https://tv/ch", master))
+        assertEquals(listOf(1080, 720), choices.map { it.maxHeight })
+        assertTrue(choices.all { it.url == "https://tv/ch" })
+        // Without separate sound the second 1080p bitrate can be played by its own address.
+        val joined = qualityChoices("https://tv/ch", parseHlsVariants("https://tv/ch", master.replace(",AUDIO=\"a1\"", "")))
+        assertEquals(listOf("https://tv/ch", "https://tv/v8.m3u8", "https://tv/ch"), joined.map { it.url })
+    }
+
+    @Test fun slowChannelsStandOutFromTheRest() {
+        assertEquals(setOf("c"), slowChannels(mapOf("a" to 300L, "b" to 400L, "c" to 2_000L)))
+        // On a slow network everything takes long; that is not the channel's fault.
+        assertEquals(emptySet<String>(), slowChannels(mapOf("a" to 1_600L, "b" to 1_700L, "c" to 1_900L)))
+        assertEquals(emptySet<String>(), slowChannels(emptyMap()))
+    }
+
+    @Test fun everySourceHasItsOwnColor() {
+        val colors = IptvSource.entries.map(SourceColors::of)
+        assertEquals(colors.size, colors.toSet().size)
+        assertEquals(SourceColors.of(IptvSource.ROKU), SourceColors.of(IptvSource.ROKU.groupKey("Animals")))
+    }
+
+    @Test fun searchShowsOnlyWorkingChannelsInOrder() = kotlinx.coroutines.runBlocking {
+        var time = 0L
+        val asked = java.util.Collections.synchronizedList(ArrayList<String>())
+        val check = com.avp.tv.ui.iptv.SearchCheck({ time }) { url ->
+            asked += url
+            if (url == "a") kotlinx.coroutines.delay(60)
+            url != "b"
+        }
+        val found = listOf("a", "b", "c").map(::searchChannel)
+        val states = ArrayList<com.avp.tv.ui.iptv.SearchCheckState>()
+        check.run(found) { states += it }
+        assertEquals(listOf("a", "c"), states.last().working.map { it.streamUrl })
+        assertEquals(1, states.last().offline)
+        assertTrue(states.last().done)
+        // Answers are remembered, but an offline channel gets another chance soon.
+        check.run(found) { states += it }
+        assertEquals(3, asked.size)
+        time = 5 * 60_000L
+        check.run(found) { states += it }
+        assertEquals(listOf("b"), asked.drop(3))
+        assertEquals(2, states.last().working.size)
+    }
+
+    @Test fun searchStopsCheckingOnceThereAreEnoughChannels() = kotlinx.coroutines.runBlocking {
+        val asked = java.util.concurrent.atomic.AtomicInteger()
+        val check = com.avp.tv.ui.iptv.SearchCheck({ 0L }) { asked.incrementAndGet(); true }
+        var last = com.avp.tv.ui.iptv.SearchCheckState()
+        check.run(List(400) { searchChannel("u$it") }) { last = it }
+        assertTrue(last.done && last.working.size >= com.avp.tv.ui.iptv.SearchCheck.ENOUGH)
+        assertTrue(asked.get() < 200)
+    }
+
+    private fun searchChannel(url: String) = com.avp.tv.data.iptv.IptvChannel(url, url, url, "US")
+}

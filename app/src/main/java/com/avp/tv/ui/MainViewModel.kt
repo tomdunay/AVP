@@ -1,5 +1,14 @@
 package com.avp.tv.ui
 
+import com.avp.tv.data.iptv.ChannelWatch
+import com.avp.tv.ui.modern.topTab
+import com.avp.tv.ui.modern.startTab
+import com.avp.tv.ui.modern.TopTab
+import kotlinx.coroutines.CancellationException
+import java.io.File
+import com.avp.tv.data.network.LibraryIndex
+import com.avp.tv.data.network.IndexedFile
+import com.avp.tv.data.db.isChannel
 import android.app.Application
 import androidx.core.net.toUri
 import androidx.datastore.preferences.core.Preferences
@@ -32,6 +41,7 @@ import com.avp.tv.ui.browser.Episodes
 import com.avp.tv.ui.browser.VideoFrames
 import com.avp.tv.ui.iptv.ChannelDirectory
 import com.avp.tv.ui.iptv.ChannelHealth
+import com.avp.tv.ui.iptv.SearchCheck
 import com.avp.tv.ui.iptv.ChannelLists
 import com.avp.tv.ui.iptv.ChannelListStore
 import kotlinx.coroutines.CompletableDeferred
@@ -114,6 +124,48 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
+    private val modern get() = latestSettings.modernLayout
+
+    private val _searchOpen = MutableStateFlow(false)
+    val searchOpen: StateFlow<Boolean> = _searchOpen.asStateFlow()
+    val searchQuery = MutableStateFlow("")
+
+    private val _liveTab = MutableStateFlow(LiveTab.MINE)
+    val liveTab: StateFlow<LiveTab> = _liveTab.asStateFlow()
+
+    /** Where a channel group was opened from, so Back can return there. */
+    private data class Origin(val section: NavSection, val searching: Boolean, val tab: LiveTab)
+    private var groupOrigin: Origin? = null
+
+    /** The folder Back leaves from: folders above it were never opened by the user. */
+    private var browserFloor = 1
+
+    /** The last highlighted item on each page of the new layout. */
+    val focusMemory = HashMap<String, String>()
+
+    val home: StateFlow<HomeData?> = combine(
+        db.watchHistoryDao().observeUnfinished(), db.watchHistoryDao().observeRecent(),
+        db.watchHistoryDao().observeStreams(), db.favoriteDao().observeAll(), db.serverDao().observeAll()
+    ) { unfinished, recent, streams, saved, locations ->
+        val (channels, places) = saved.partition { it.isChannel }
+        HomeData(
+            unfinished = unfinished,
+            // Marking a video as watched by hand stores it without a time.
+            watched = recent.filter { it.durationMs > 0L && it.lastPlayedMs > 0L },
+            channels = channels,
+            recentChannels = streams.filter { FileFormatUtils.isStreamUri(it.uri) },
+            places = places,
+            servers = locations.map { it.toModel() }
+        )
+    }.combine(settingsRepo.settingsFlow.map { it.hiddenSections }.distinctUntilChanged()) { data, hidden ->
+        data.without(hideLibrary = !TopTab.LIBRARY.isShown(hidden), hideLive = !TopTab.LIVE.isShown(hidden))
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    private val libraryIndex = LibraryIndex(File(app.noBackupFilesDir, "library_index"), networkRepo::scanDirectory)
+    private val _indexState = MutableStateFlow(IndexState())
+    val indexState: StateFlow<IndexState> = _indexState.asStateFlow()
+    private var indexJob: Job? = null
+
     private val _iptvState = MutableStateFlow(IptvUiState())
     val iptvState: StateFlow<IptvUiState> = _iptvState.asStateFlow()
 
@@ -188,9 +240,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
                     if (!s.passwordProtectEnabled || s.appPassword.isBlank()) {
                         _isAppUnlocked.value = true
                     }
+                    if (s.modernLayout) openTab(startTab(s.hiddenSections)) else {
                     val preferred = if (s.customStartScreenEnabled) s.customStartScreen else NavSection.NETWORK.name
                     val target = NavSection.entries.firstOrNull { it.name == preferred } ?: NavSection.NETWORK
                     selectSection(target.visibleOrFallback(s.hiddenSections))
+                    }
                 }
                 val hiddenChanged = lastShowHidden != null && lastShowHidden != s.showHiddenFiles
                 lastShowHidden = s.showHiddenFiles
@@ -234,8 +288,178 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
         }
     }
 
+    // --- New layout ---
+
+    /** Opens Live TV on the user's own channels, or on the country list while there are none. */
+    fun openLiveTv() {
+        _liveTab.value = if (home.value?.channels.isNullOrEmpty()) LiveTab.BROWSE else LiveTab.MINE
+        if (_iptvState.value.selectedCountry != null) selectIptvCountry(null)
+        selectSection(NavSection.IPTV)
+    }
+
+    fun selectLiveTab(tab: LiveTab) {
+        groupOrigin = null
+        _liveTab.value = tab
+    }
+
+    fun selectLiveSource(source: IptvSource) {
+        selectLiveTab(LiveTab.BROWSE)
+        selectIptvSource(source)
+    }
+
+    fun openSearch() {
+        if (_browserState.value.server != null) closeBrowser()
+        stopLanDiscovery()
+        _searchOpen.value = true
+        refreshIndex(force = false)
+    }
+
+    private fun closeSearch() {
+        _searchOpen.value = false
+        searchQuery.value = ""
+        focusMemory.remove("search")
+        // Thousands of names: only keep them in memory while search is showing.
+        if (indexJob?.isActive != true) _indexState.value = IndexState()
+    }
+
+    internal fun openTab(tab: TopTab) {
+        when (tab) {
+            TopTab.HOME -> selectSection(NavSection.HOME)
+            TopTab.LIVE -> if (home.value != null) openLiveTv() else viewModelScope.launch {
+                home.first { it != null }
+                openLiveTv()
+            }
+            TopTab.LIBRARY -> selectSection(NavSection.NETWORK)
+            TopTab.SEARCH -> openSearch()
+            TopTab.SETTINGS -> selectSection(NavSection.SETTINGS)
+        }
+    }
+
+    /** One step back in the new layout. False on the first tab, where Back leaves the app. */
+    fun goBack(): Boolean {
+        if (_browserState.value.server != null) return navigateUp()
+        val start = startTab(latestSettings.hiddenSections)
+        if (_searchOpen.value) {
+            if (start == TopTab.SEARCH) return false
+            closeSearch()
+            return true
+        }
+        if (_selectedSection.value == NavSection.IPTV && _liveTab.value == LiveTab.BROWSE) {
+            if (_iptvState.value.selectedCountry != null) {
+                val origin = groupOrigin
+                selectIptvCountry(null)
+                if (origin != null) {
+                    selectSection(origin.section)
+                    _liveTab.value = origin.tab
+                    _searchOpen.value = origin.searching
+                }
+                return true
+            }
+            if (!home.value?.channels.isNullOrEmpty()) {
+                selectLiveTab(LiveTab.MINE)
+                return true
+            }
+        }
+        if (topTab(_selectedSection.value, browsing = false, searching = false) == start) return false
+        openTab(start)
+        return true
+    }
+
+    /** Reads the saved index, then walks servers whose index is over a day old, or all of them with [force]. */
+    fun refreshIndex(force: Boolean) {
+        if (indexJob?.isActive == true || !TopTab.LIBRARY.isShown(latestSettings.hiddenSections)) return
+        indexJob = viewModelScope.launch {
+            val locations = db.serverDao().observeAll().first().map { it.toModel() }
+            val known = LinkedHashMap<Long, List<IndexedFile>>()
+            for (server in locations) known[server.id] = libraryIndex.load(server)
+            _indexState.value = IndexState(files = known.values.flatten())
+            val unreachable = ArrayList<String>()
+            for (server in locations) {
+                if (!force && !withContext(Dispatchers.IO) { libraryIndex.isStale(server.id) }) continue
+                _indexState.update { it.copy(scanning = server.name, folders = 0) }
+                val old = known[server.id].orEmpty()
+                try {
+                    known[server.id] = libraryIndex.scan(server, beforeFolder = {
+                        // Playback and the folder on screen come first.
+                        _playbackSession.first { it == null }
+                        _browserState.first { !it.isLoading }
+                    }) { found, folders ->
+                        // Until the walk is complete, the previous names are the better list.
+                        if (old.isEmpty()) known[server.id] = found
+                        _indexState.update { it.copy(files = known.values.flatten(), folders = folders) }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    unreachable += server.name
+                }
+                _indexState.update { it.copy(files = known.values.flatten()) }
+            }
+            _indexState.update { it.copy(scanning = null, unreachable = unreachable) }
+            if (!_searchOpen.value) _indexState.value = IndexState()
+        }
+    }
+
+    fun stopIndexing() {
+        indexJob?.cancel()
+        _indexState.update { it.copy(scanning = null) }
+    }
+
+    fun openIndexed(file: IndexedFile) {
+        viewModelScope.launch {
+            if (file.isDirectory) {
+                loadSavedServer(file.serverId)?.let { openServer(it, file.path, initialDirectUri = file.uri) }
+            } else playFromHistory(historyFor(file))
+        }
+    }
+
+    fun openIndexedFolder(file: IndexedFile) {
+        viewModelScope.launch { openFolderFromHistory(historyFor(file)) }
+    }
+
+    private suspend fun historyFor(file: IndexedFile) = db.watchHistoryDao().getByUri(file.uri)
+        ?: WatchHistoryEntity(file.uri, file.name, file.serverId, file.parentPath, positionMs = 0L, durationMs = 0L)
+
+    private fun FavoriteEntity.toChannel() = IptvChannel(fullUri, alias, fullUri, path)
+    private fun WatchHistoryEntity.toChannel() = IptvChannel(uri, title, uri, parentPath)
+
+    /** Plays a favorite channel; next and previous move through the other favorites. */
+    fun playFavoriteChannel(favorite: FavoriteEntity) {
+        val channels = home.value?.channels.orEmpty().map { it.toChannel() }
+        playIptvChannel(favorite.toChannel(), channels, channels.indexOfFirst { it.streamUrl == favorite.fullUri })
+    }
+
+    fun playRecentChannel(entry: WatchHistoryEntity) {
+        val channels = home.value?.recentChannels.orEmpty().map { it.toChannel() }
+        playIptvChannel(entry.toChannel(), channels, channels.indexOfFirst { it.streamUrl == entry.uri })
+    }
+
+    fun toggleFavoriteChannel(entry: WatchHistoryEntity) = toggleFavoriteIptvChannel(entry.toChannel())
+    fun addChannelToList(entry: WatchHistoryEntity) = chooseChannelList(entry.toChannel())
+    fun addChannelToList(favorite: FavoriteEntity) = chooseChannelList(favorite.toChannel())
+
+    /** Swaps two favorites, which need not be neighbors: a page may show only some of them. */
+    fun swapFavorites(first: Long, second: Long) {
+        viewModelScope.launch {
+            db.withTransaction {
+                val dao = db.favoriteDao()
+                val items = dao.getAll().toMutableList()
+                val from = items.indexOfFirst { it.id == first }
+                val to = items.indexOfFirst { it.id == second }
+                if (from < 0 || to < 0) return@withTransaction
+                Collections.swap(items, from, to)
+                items.forEachIndexed { index, item -> if (index != item.sortOrder) dao.update(item.copy(sortOrder = index)) }
+            }
+        }
+    }
+
+    private fun addedToast(name: String) =
+        str(if (modern) R.string.added_to_favorites else R.string.pinned_to_favorites_name, name)
+
     fun selectSection(section: NavSection) {
         _selectedSection.value = section
+        groupOrigin = null
+        if (_searchOpen.value) closeSearch()
         // Close browser overlay when switching top-level rail sections
         if (_browserState.value.server != null) {
             closeBrowser()
@@ -244,7 +468,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
             // Release Wi-Fi MulticastLock & stop NetBIOS/UPnP broadcasts when leaving Network tab
             stopLanDiscovery()
         }
-        if (section == NavSection.IPTV) {
+        if (section == NavSection.IPTV && (!modern || _liveTab.value == LiveTab.BROWSE)) {
             val cur = _iptvState.value
             if (cur.countries.isEmpty() && !cur.isLoading) {
                 loadIptv(forceRefresh = false)
@@ -365,10 +589,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
             it.copy(
                 selectedCountry = country,
                 searchQuery = "",
+                // Taken once, on opening, so the list does not move while it is being used.
+                channelRanks = if (country != null && latestSettings.smartChannelSort) {
+                    ChannelWatch.ranks(latestSettings.channelWatch, System.currentTimeMillis())
+                } else emptyMap(),
                 savedCountryGridIndex = fromGridIndex ?: it.savedCountryGridIndex
             )
         }
     }
+
+    internal val searchCheck = SearchCheck { iptvRepo.probeStreamAlive(it) }
 
     fun cancelStreamCheck() = health.cancelStreamCheck()
     fun checkActiveCountryStreams() = health.checkActiveCountryStreams()
@@ -538,7 +768,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
             protocol = NetworkProtocol.HTTP.name,
             isDirectory = false
         ),
-        addedToast = str(R.string.pinned_to_favorites_name, channel.name),
+        addedToast = addedToast(channel.name),
         removedToast = { str(R.string.removed_from_favorites, channel.name) }
     )
 
@@ -618,6 +848,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
     fun openServer(server: NetworkServer, initialPath: String = "", initialDirectUri: String? = null) {
         val rootStack = browserStack(server, initialPath, initialDirectUri)
         val cleanPath = rootStack.last().path
+        browserFloor = if (modern) rootStack.size else 1
         val (view, sort) = layoutFor(server, cleanPath, initialDirectUri)
         _browserState.update {
             it.copy(
@@ -637,6 +868,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
     private fun openIptvGroup(groupKey: String) {
         stopLanDiscovery()
         closeBrowser()
+        if (modern) {
+            groupOrigin = Origin(_selectedSection.value, _searchOpen.value, _liveTab.value)
+            _liveTab.value = LiveTab.BROWSE
+            _searchOpen.value = false
+        }
         _selectedSection.value = NavSection.IPTV
         val src = IptvSource.forGroupKey(groupKey)
         if (_iptvState.value.source != src) {
@@ -706,7 +942,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
     fun navigateUp(): Boolean {
         val state = _browserState.value
         if (state.server == null) return false
-        if (state.navStack.size <= 1) {
+        if (state.navStack.size <= browserFloor) {
             closeBrowser()
             return true
         }
@@ -717,6 +953,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
     fun navigateToBreadcrumb(index: Int) {
         val state = _browserState.value
         if (state.server == null || index < 0 || index >= state.navStack.size || index == state.navStack.lastIndex) return
+        browserFloor = minOf(browserFloor, index + 1)
         applyBrowserStack(state.navStack.take(index + 1))
     }
 
@@ -842,7 +1079,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
             protocol = item.protocol.name,
             isDirectory = item.isDirectory
         ),
-        addedToast = str(R.string.pinned_to_favorites_name, item.name)
+        addedToast = addedToast(item.name)
     )
 
     fun togglePinCurrentFolder() {
@@ -858,7 +1095,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
                 protocol = server.protocol.name,
                 isDirectory = true
             ),
-            addedToast = str(R.string.pinned_to_favorites_name, defaultAlias)
+            addedToast = addedToast(defaultAlias)
         )
     }
 
@@ -901,6 +1138,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
         viewModelScope.launch {
             val id = db.serverDao().upsert(ServerEntity.fromModel(server))
             networkRepo.clearCache()
+            withContext(Dispatchers.IO) { libraryIndex.forget(id) }
             NetBiosResolver.invalidate(server.host)
             showToast(str(R.string.saved_name, server.name))
             onSaved(id)
@@ -910,6 +1148,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
     fun deleteServer(serverId: Long) {
         viewModelScope.launch {
             db.serverDao().deleteById(serverId)
+            withContext(Dispatchers.IO) { libraryIndex.forget(serverId) }
             networkRepo.clearCache()
             showToast(str(R.string.server_deleted))
         }
@@ -1170,6 +1409,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
 
     fun playPreviousInPlaylist(): Boolean = stepPlaylist(-1)
 
+    fun recordChannelWatch(url: String, watchedMs: Long) {
+        viewModelScope.launch { settingsRepo.recordChannelWatch(url, watchedMs) }
+    }
+
     fun saveWatchProgress(positionMs: Long, durationMs: Long) {
         val session = _playbackSession.value ?: lastPlaybackSession ?: return
         val isLiveStream = (session.isIptv || (session.server == null && FileFormatUtils.isStreamUri(session.currentItem.fullUri))) &&
@@ -1215,6 +1458,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
             db.watchHistoryDao().deleteByUri(entry.uri)
             forgetPicture(entry.uri)
             showToast(str(R.string.removed_from_continue, entry.title))
+        }
+    }
+
+    fun removeRecentChannel(entry: WatchHistoryEntity) {
+        viewModelScope.launch {
+            db.watchHistoryDao().deleteByUri(entry.uri)
+            showToast(str(R.string.removed_from_recent, entry.title))
+        }
+    }
+
+    /** Forgets the channels only; videos and how channels are sorted stay as they are. */
+    fun clearRecentChannels() {
+        viewModelScope.launch {
+            val dao = db.watchHistoryDao()
+            dao.getAll().filter { it.durationMs <= 0L && it.serverId <= 0L && FileFormatUtils.isStreamUri(it.uri) }
+                .forEach { dao.deleteByUri(it.uri) }
+            showToast(str(R.string.recent_cleared))
         }
     }
 
@@ -1334,7 +1594,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
                     rememberScrollIndex(itemIdx)
                     _browserState.update { it.copy(initialScrollIndex = itemIdx, initialFocusUri = closingSession.currentItem.fullUri) }
                 }
-            } else {
+            } else if (!modern) { // The new layout stays on the page the video was started from.
                 val targetServer = closingSession.server
                     ?: if (!FileFormatUtils.isStreamUri(closingSession.currentItem.fullUri)) {
                         transientServerFromUri(closingSession.currentItem.fullUri).takeIf { it.host.isNotBlank() }
@@ -1419,6 +1679,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
     fun clearWatchHistory() {
         viewModelScope.launch {
             db.watchHistoryDao().clearAll()
+            settingsRepo.clearChannelWatch()
             withContext(Dispatchers.IO) { VideoFrames.clear(getApplication()) }
             showToast(str(R.string.watch_history_cleared))
         }

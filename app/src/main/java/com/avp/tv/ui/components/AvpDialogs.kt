@@ -263,3 +263,28 @@ fun AvpConfirmDialog(
         }
     }
 }
+
+/** One entry of an Options menu. */
+class MenuOption(val icon: ImageVector, val label: String, val tint: Color? = null, val onClick: () -> Unit)
+
+/** Everything that can be done with the open page, in one list. */
+@Composable
+fun OptionsDialog(options: List<MenuOption>, onDismiss: () -> Unit) {
+    AvpContextDialog(str(R.string.options), scrollActions = true, onDismiss = onDismiss) { first ->
+        options.forEachIndexed { index, option ->
+            AvpDialogActionRow(option.icon, option.label, option.tint,
+                modifier = if (index == 0) Modifier.focusRequester(first) else Modifier) {
+                onDismiss()
+                option.onClick()
+            }
+        }
+    }
+}
+
+/** Opens a page's options with the Menu button, from anywhere on the page. */
+fun Modifier.onMenuKey(enabled: Boolean, action: () -> Unit): Modifier = if (!enabled) this else onPreviewKeyEvent {
+    val key = it.nativeKeyEvent
+    if (key.keyCode != KeyEvent.KEYCODE_MENU) return@onPreviewKeyEvent false
+    if (key.action == KeyEvent.ACTION_UP) action()
+    true
+}

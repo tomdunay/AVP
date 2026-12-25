@@ -1,5 +1,6 @@
 package com.avp.tv.ui.network
 
+import com.avp.tv.ui.theme.LocalModernUi
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -412,7 +413,7 @@ private fun DiscoveredDeviceRow(
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun AddEditServerDialog(
+internal fun AddEditServerDialog(
     initial: NetworkServer?,
     onDismiss: () -> Unit,
     onSave: (NetworkServer) -> Unit,
@@ -459,7 +460,8 @@ private fun AddEditServerDialog(
             color = AvpColors.TextPrimary
         )
 
-        // Protocol selector row
+        // Protocol selector row. The selected one is blue, so the highlighted one must not be.
+        val modern = LocalModernUi.current
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(NetworkProtocol.SMB, NetworkProtocol.FTP, NetworkProtocol.SFTP, NetworkProtocol.WEBDAV).forEach { p ->
                 val selected = p == protocol
@@ -473,9 +475,9 @@ private fun AddEditServerDialog(
                     shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
                     colors = ClickableSurfaceDefaults.colors(
                         containerColor = if (selected) AvpColors.Primary else AvpColors.Surface,
-                        focusedContainerColor = AvpColors.PrimaryGlow,
+                        focusedContainerColor = if (modern) Color.White else AvpColors.PrimaryGlow,
                         contentColor = if (selected) AvpColors.OnAccent else AvpColors.TextPrimary,
-                        focusedContentColor = Color.White
+                        focusedContentColor = if (modern) AvpColors.OnAccent else Color.White
                     )
                 ) {
                     Text(
@@ -568,7 +570,7 @@ private fun AddEditServerDialog(
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun DirectUrlDialog(
+internal fun DirectUrlDialog(
     onDismiss: () -> Unit,
     onPlay: (String, String) -> Unit
 ) {

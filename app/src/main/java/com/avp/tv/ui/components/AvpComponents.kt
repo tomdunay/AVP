@@ -1,5 +1,8 @@
 package com.avp.tv.ui.components
 
+import com.avp.tv.ui.theme.LocalKeepFocus
+import androidx.compose.foundation.focusGroup
+import com.avp.tv.ui.theme.LocalModernUi
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -77,6 +80,8 @@ fun avpOutlinedTextFieldColors(): TextFieldColors = OutlinedTextFieldDefaults.co
     unfocusedTextColor = AvpColors.TextPrimary,
     focusedBorderColor = AvpColors.Primary,
     unfocusedBorderColor = AvpColors.Divider,
+    focusedLabelColor = AvpColors.PrimaryGlow,
+    unfocusedLabelColor = AvpColors.TextSecondary,
     cursorColor = AvpColors.Primary,
     focusedContainerColor = AvpColors.Surface,
     unfocusedContainerColor = AvpColors.Surface
@@ -296,7 +301,12 @@ fun AvpErrorState(
             Spacer(Modifier.height(8.dp))
             Text(message, style = MaterialTheme.typography.bodyMedium, color = AvpColors.TextSecondary)
             Spacer(Modifier.height(16.dp))
-            AvpTextPill(icon = Icons.Rounded.Refresh, label = str(R.string.action_retry), onClick = onRetry)
+            val retryFocus = remember { FocusRequester() }
+            val keepFocus = LocalKeepFocus.current
+            if (LocalModernUi.current) LaunchedEffect(Unit) { if (!keepFocus()) runCatching { retryFocus.requestFocus() } }
+            Box(Modifier.focusRequester(retryFocus).focusGroup()) {
+                AvpTextPill(icon = Icons.Rounded.Refresh, label = str(R.string.action_retry), onClick = onRetry)
+            }
         }
     }
 }

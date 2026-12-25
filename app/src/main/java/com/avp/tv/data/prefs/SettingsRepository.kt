@@ -1,5 +1,6 @@
 package com.avp.tv.data.prefs
 
+import com.avp.tv.data.iptv.ChannelWatch
 import android.content.Context
 import androidx.compose.runtime.Immutable
 import androidx.datastore.core.DataStore
@@ -65,7 +66,11 @@ data class AppSettings(
     val interfaceScale: Int = 100,
     val highContrast: Boolean = false,
     val navRailHidden: Boolean = false,
-    val hiddenSections: Set<String> = emptySet()
+    val hiddenSections: Set<String> = emptySet(),
+    /** Home, Live TV and Library along the top, instead of the menu on the left. */
+    val modernLayout: Boolean = true,
+    val smartChannelSort: Boolean = true,
+    val channelWatch: Map<String, ChannelWatch> = emptyMap()
 ) {
     val activeEnhancementCount: Int
         get() {
@@ -120,6 +125,9 @@ class SettingsRepository(private val context: Context) {
         val INTERFACE_SCALE = intPreferencesKey("interface_scale")
         val HIGH_CONTRAST = booleanPreferencesKey("high_contrast")
         val HIDDEN_SECTIONS = stringSetPreferencesKey("ui_hidden_sections")
+        val SMART_CHANNEL_SORT = booleanPreferencesKey("iptv_smart_channel_sort")
+        val CHANNEL_WATCH = stringPreferencesKey("iptv_channel_watch")
+        val MODERN_LAYOUT = booleanPreferencesKey("ui_modern_layout")
         val NAV_RAIL_HIDDEN = booleanPreferencesKey("ui_nav_rail_hidden")
     }
 
@@ -162,7 +170,10 @@ class SettingsRepository(private val context: Context) {
                 interfaceScale = (prefs[Keys.INTERFACE_SCALE] ?: 100).coerceIn(90, 120),
                 highContrast = prefs[Keys.HIGH_CONTRAST] ?: false,
                 hiddenSections = prefs[Keys.HIDDEN_SECTIONS].orEmpty(),
-                navRailHidden = prefs[Keys.NAV_RAIL_HIDDEN] ?: false
+                navRailHidden = prefs[Keys.NAV_RAIL_HIDDEN] ?: false,
+                modernLayout = prefs[Keys.MODERN_LAYOUT] ?: true,
+                smartChannelSort = prefs[Keys.SMART_CHANNEL_SORT] ?: true,
+                channelWatch = ChannelWatch.decode(prefs[Keys.CHANNEL_WATCH])
             )
         }
 
@@ -204,6 +215,17 @@ class SettingsRepository(private val context: Context) {
     suspend fun togglePinnedIptvChannel(streamUrl: String): Boolean = toggleInSet(Keys.PINNED_IPTV_CHANNELS, streamUrl)
     suspend fun toggleHiddenIptvChannel(streamUrl: String): Boolean = toggleInSet(Keys.HIDDEN_IPTV_CHANNELS, streamUrl)
 
+    suspend fun recordChannelWatch(url: String, watchedMs: Long) {
+        context.avpDataStore.edit { prefs ->
+            prefs[Keys.CHANNEL_WATCH] = ChannelWatch.encode(
+                ChannelWatch.record(ChannelWatch.decode(prefs[Keys.CHANNEL_WATCH]), url, watchedMs, System.currentTimeMillis()))
+        }
+    }
+
+    suspend fun clearChannelWatch() {
+        context.avpDataStore.edit { it.remove(Keys.CHANNEL_WATCH) }
+    }
+
     suspend fun hideIptvChannels(streamUrls: Collection<String>) {
         if (streamUrls.isEmpty()) return
         context.avpDataStore.edit { prefs ->
@@ -219,6 +241,8 @@ class SettingsRepository(private val context: Context) {
         context.avpDataStore.edit {
             it[Keys.INTERFACE_SCALE] = s.interfaceScale
             it[Keys.HIGH_CONTRAST] = s.highContrast
+            it[Keys.MODERN_LAYOUT] = s.modernLayout
+            it[Keys.SMART_CHANNEL_SORT] = s.smartChannelSort
             it[Keys.SKIP_INTERVAL] = s.skipIntervalSeconds
             it[Keys.RESUME_MODE] = s.resumeMode.name
             it[Keys.SKIP_INTRO] = s.skipIntro

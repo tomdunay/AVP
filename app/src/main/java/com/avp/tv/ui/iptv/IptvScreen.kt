@@ -1,5 +1,11 @@
 package com.avp.tv.ui.iptv
 
+import com.avp.tv.ui.theme.LocalKeepFocus
+import androidx.compose.material.icons.rounded.MoreHoriz
+import com.avp.tv.ui.components.onMenuKey
+import com.avp.tv.ui.components.MenuOption
+import com.avp.tv.ui.components.OptionsDialog
+import com.avp.tv.ui.theme.LocalModernUi
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
@@ -198,6 +204,8 @@ fun IptvScreen(
     editing?.let { channel ->
         ChannelEditor(directory, channel, numbers[channel.streamUrl]) { editing = null }
     }
+    val modern = LocalModernUi.current
+    var showOptions by remember { mutableStateOf(false) }
     var showAddM3uDialog by remember { mutableStateOf(false) }
     var contextChannel by remember { mutableStateOf<IptvChannel?>(null) }
     var contextCountry by remember { mutableStateOf<String?>(null) }
@@ -206,10 +214,11 @@ fun IptvScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Transparent)
-            .padding(horizontal = 28.dp, vertical = 20.dp)
+            .onMenuKey(modern && activeGroup != null) { showOptions = true }
+            .padding(horizontal = 28.dp, vertical = if (modern) 6.dp else 20.dp)
     ) {
         // Above the header, so moving up from the list reaches the buttons without opening the keyboard.
-        AvpSearchBar(
+        if (!modern) AvpSearchBar(
             visible = true,
             query = state.searchQuery,
             placeholder = str(R.string.search_countries_channels),
@@ -229,7 +238,8 @@ fun IptvScreen(
         )
 
         // --- Header ---
-        AdaptiveHeader(heading = {
+        // In the new layout the menu shows the counts and the chip names the source, so a source page starts with its groups.
+        if (!modern || activeGroup != null) AdaptiveHeader(heading = {
             if (activeGroup != null) {
                 AvpIconPill(
                     icon = Icons.AutoMirrored.Rounded.ArrowBack,
@@ -265,7 +275,7 @@ fun IptvScreen(
                 } else {
                     if (state.source == IptvSource.COUNTRIES) str(R.string.iptv_empty_sub) else ""
                 }
-                Text(
+                if (!modern) Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodyMedium,
                     color = AvpColors.TextSecondary,
@@ -280,6 +290,24 @@ fun IptvScreen(
                     strokeWidth = 2.dp,
                     color = AvpColors.Secondary
                 )
+            }
+
+            if (modern && activeGroup != null) {
+                val saved = "iptv-country://${activeGroup.country}" in favoriteUris
+                AvpTextPill(
+                    if (saved) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                    str(if (saved) R.string.remove_from_favorites else R.string.add_to_favorites),
+                    tint = if (saved) AvpColors.FavoriteGold else AvpColors.TextPrimary
+                ) { onToggleFavoriteCountry(activeGroup.country) }
+                AvpTextPill(
+                    Icons.Rounded.NetworkCheck,
+                    if (state.isCheckingStreams) str(R.string.checking_streams, state.streamCheckCheckedCount, state.streamCheckTotalCount)
+                    else str(R.string.find_working_channels),
+                    tint = if (state.isCheckingStreams) AvpColors.Secondary else AvpColors.TextPrimary,
+                    onClick = onCheckCountryStreams
+                )
+                AvpTextPill(Icons.Rounded.MoreHoriz, str(R.string.options)) { showOptions = true }
+                return@AdaptiveHeader
             }
 
             if (activeGroup != null) {
@@ -361,7 +389,7 @@ fun IptvScreen(
             )
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(if (modern) 6.dp else 14.dp))
 
         // --- Body ---
         // The buttons sit to the right, so plain Up from the left side would skip them, land in
@@ -369,7 +397,7 @@ fun IptvScreen(
         @OptIn(ExperimentalComposeUiApi::class)
         @Suppress("DEPRECATION")
         val upToButtons = Modifier.focusProperties {
-            exit = { if (it == FocusDirection.Up) headerActions else FocusRequester.Default }
+            exit = { if (it == FocusDirection.Up && (!modern || activeGroup != null)) headerActions else FocusRequester.Default }
         }.focusGroup()
         Box(modifier = Modifier.weight(1f).fillMaxWidth().then(upToButtons)) {
             when {
@@ -512,7 +540,8 @@ fun IptvScreen(
                                             }
                                             ChannelStatusBadge(
                                                 isDead = isDead,
-                                                isAlive = channel.streamUrl in state.aliveChannelUrls
+                                                isAlive = channel.streamUrl in state.aliveChannelUrls,
+                                                isSlow = channel.streamUrl in state.slowChannelUrls
                                             )
                                         }
                                     }
@@ -555,10 +584,12 @@ fun IptvScreen(
                         savedChannelUrl = state.activeSavedChannelUrl,
                         favoriteUris = favoriteUris,
                         pinnedChannels = pinnedChannels,
+                        channelRanks = state.channelRanks,
                         hiddenChannels = hiddenChannels,
                         showHiddenChannels = state.showHiddenChannels,
                         deadChannelUrls = state.deadChannelUrls,
                         aliveChannelUrls = state.aliveChannelUrls,
+                        slowChannelUrls = state.slowChannelUrls,
                         onPlayChannel = onPlayChannel,
                         onLongClickChannel = { ch -> contextChannel = ch }
                     )
@@ -575,13 +606,14 @@ fun IptvScreen(
                     val restoreGridIdx = state.savedCountryGridIndex.coerceIn(0, (filteredCountries.size - 1).coerceAtLeast(0))
 
                     // Not keyed on size: a background refresh must not pull focus back while browsing.
+                    val keepFocus = LocalKeepFocus.current
                     LaunchedEffect(state.source, filteredCountries.isNotEmpty(), state.savedCountryGridIndex) {
                         if (filteredCountries.isNotEmpty()) {
                             gridState.scrollToItem(restoreGridIdx)
                             snapshotFlow {
                                 gridState.layoutInfo.visibleItemsInfo.any { it.index == restoreGridIdx }
                             }.first { it }
-                            runCatching { restoreCountryFocus.requestFocus() }
+                            if (!keepFocus()) runCatching { restoreCountryFocus.requestFocus() }
                         }
                     }
 
@@ -650,6 +682,23 @@ fun IptvScreen(
         }
     }
 
+    if (showOptions && activeGroup != null) OptionsDialog(buildList {
+        val hidden = activeGroup.channels.count { it.streamUrl in hiddenChannels }
+        val offline = activeGroup.channels.count { it.streamUrl in state.deadChannelUrls && it.streamUrl !in hiddenChannels }
+        if (offline > 0 && !state.isCheckingStreams) {
+            add(MenuOption(Icons.Rounded.VisibilityOff, str(R.string.hide_offline_count, offline), onClick = onHideOfflineChannels))
+        }
+        if (hidden > 0 || state.showHiddenChannels) {
+            add(MenuOption(Icons.Rounded.Visibility,
+                if (state.showHiddenChannels) str(R.string.stop_showing_hidden) else str(R.string.show_hidden_count, hidden),
+                onClick = onToggleShowHiddenChannels))
+            add(MenuOption(Icons.Rounded.Refresh, str(R.string.unhide_all), onClick = onUnhideAllChannels))
+        }
+        add(MenuOption(if (channelGridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
+            str(if (channelGridView) R.string.show_as_list else R.string.show_as_grid), onClick = onToggleChannelGridView))
+        add(MenuOption(Icons.Rounded.Refresh, str(R.string.cd_refresh), onClick = onRefresh))
+    }, onDismiss = { showOptions = false })
+
     if (showAddM3uDialog) {
         AddM3uDialog(
             onDismiss = { showAddM3uDialog = false },
@@ -668,7 +717,7 @@ fun IptvScreen(
             title = channelLabel(channel, numbers),
             onAddToList = { contextChannel = null; onAddToList(channel) },
             onEdit = { contextChannel = null; editing = channel },
-            pinLabel = if (isPinnedTop) str(R.string.unpin_channel_top) else str(R.string.pin_channel_top),
+            pinLabel = if (isPinnedTop) str(if (modern) R.string.stop_keeping_top else R.string.unpin_channel_top) else str(if (modern) R.string.keep_at_top else R.string.pin_channel_top),
             isPinnedTop = isPinnedTop,
             favoriteLabel = if (isFav) str(R.string.remove_channel_favorites) else str(R.string.add_channel_favorites),
             isFavorite = isFav,
@@ -694,8 +743,8 @@ fun IptvScreen(
         val isFav = "iptv-country://$country" in favoriteUris
         val isPinnedTop = country in pinnedCountries
         ChannelContextDialog(
-            title = "$country (IPTV)",
-            pinLabel = if (isPinnedTop) str(R.string.unpin_country_top) else str(R.string.pin_country_top),
+            title = if (modern) IptvSource.displayName(country) else "$country (IPTV)",
+            pinLabel = if (isPinnedTop) str(if (modern) R.string.stop_keeping_top else R.string.unpin_country_top) else str(if (modern) R.string.keep_at_top else R.string.pin_country_top),
             isPinnedTop = isPinnedTop,
             favoriteLabel = if (isFav) str(R.string.remove_country_favorites) else str(R.string.add_country_favorites),
             isFavorite = isFav,

@@ -3,9 +3,13 @@ package com.avp.tv.ui
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
 import com.avp.tv.R
+import com.avp.tv.data.db.FavoriteEntity
+import com.avp.tv.data.db.isCountry
+import com.avp.tv.data.model.FileFormatUtils
+import com.avp.tv.data.db.WatchHistoryEntity
+import com.avp.tv.data.network.IndexedFile
 import com.avp.tv.data.iptv.IptvCountryGroup
 import com.avp.tv.data.iptv.IptvSource
-import com.avp.tv.data.model.FileFormatUtils
 import com.avp.tv.data.model.NetworkFileItem
 import com.avp.tv.data.model.NetworkServer
 import com.avp.tv.data.model.SortOrder
@@ -29,8 +33,51 @@ enum class NavSection(@param:StringRes val labelRes: Int) {
         if (visibleInRail(hidden)) this else entries.first { it.visibleInRail(hidden) }
 }
 
+/** The pages of Live TV in the new layout. */
+enum class LiveTab { MINE, RECENT, BROWSE }
+
+/** Everything Home, Live TV and Library show from the database, once it has all been read. */
+@Immutable
+data class HomeData(
+    val unfinished: List<WatchHistoryEntity>,
+    val watched: List<WatchHistoryEntity>,
+    val channels: List<FavoriteEntity>,
+    val recentChannels: List<WatchHistoryEntity>,
+    val places: List<FavoriteEntity>,
+    val servers: List<NetworkServer>,
+    val libraryShown: Boolean = true,
+    val liveShown: Boolean = true
+) {
+    /** Hiding Library or Live TV in the top menu also takes what is in it off the other pages. */
+    fun without(hideLibrary: Boolean, hideLive: Boolean): HomeData {
+        fun allowed(serverId: Long, uri: String, country: Boolean = false) =
+            if (country || (serverId <= 0L && FileFormatUtils.isStreamUri(uri))) !hideLive else !hideLibrary
+        return copy(
+            unfinished = unfinished.filter { allowed(it.serverId, it.uri) },
+            watched = watched.filter { allowed(it.serverId, it.uri) },
+            channels = if (hideLive) emptyList() else channels,
+            recentChannels = if (hideLive) emptyList() else recentChannels,
+            places = places.filter { allowed(it.serverId, it.fullUri, it.isCountry) },
+            servers = if (hideLibrary) emptyList() else servers,
+            libraryShown = !hideLibrary,
+            liveShown = !hideLive
+        )
+    }
+}
+
+/** What search knows about the saved servers. */
+@Immutable
+data class IndexState(
+    val files: List<IndexedFile> = emptyList(),
+    val scanning: String? = null,
+    val folders: Int = 0,
+    val unreachable: List<String> = emptyList()
+)
+
 @Immutable
 data class IptvUiState(
+    /** Place of each channel by how much it is watched; empty when channels keep their normal order. */
+    val channelRanks: Map<String, Int> = emptyMap(),
     /** Which IPTV menu entry is showing: the country lists, or one FAST service. */
     val source: IptvSource = IptvSource.COUNTRIES,
     val countries: List<IptvCountryGroup> = emptyList(),
@@ -47,6 +94,8 @@ data class IptvUiState(
     val savedCountryGridIndex: Int = 0,
     val deadChannelUrls: Set<String> = emptySet(),
     val aliveChannelUrls: Set<String> = emptySet(),
+    /** Working channels that answered much later than the others. */
+    val slowChannelUrls: Set<String> = emptySet(),
     val showHiddenChannels: Boolean = false,
     val isCheckingStreams: Boolean = false,
     val streamCheckCheckedCount: Int = 0,

@@ -1,5 +1,8 @@
 package com.avp.tv.ui.browser
 
+import androidx.compose.material.icons.rounded.MoreHoriz
+import com.avp.tv.data.model.cleanTitle
+import com.avp.tv.ui.theme.LocalModernUi
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -114,7 +117,7 @@ internal fun FileListRow(
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = item.name,
+                        text = if (LocalModernUi.current) cleanTitle(item.name) else item.name,
                         style = MaterialTheme.typography.titleMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -199,7 +202,7 @@ internal fun FileListRow(
                     Spacer(Modifier.width(12.dp))
                 }
 
-                Box(
+                if (!LocalModernUi.current) Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
                         .background(AvpColors.Background.copy(alpha = 0.65f))
@@ -302,7 +305,7 @@ internal fun FileGridCard(
 
             Column {
                 Text(
-                    text = item.name,
+                    text = if (LocalModernUi.current) cleanTitle(item.name) else item.name,
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -387,12 +390,14 @@ internal fun ItemContextDialog(
     onToggleFavorite: () -> Unit,
     onPlayFromBeginning: () -> Unit,
     onToggleWatched: () -> Unit,
-    onRequestDelete: () -> Unit
+    onRequestDelete: () -> Unit,
+    onFolderOptions: (() -> Unit)? = null
 ) {
-    AvpContextDialog(title = item.name, scrollActions = true, onDismiss = onDismiss) { firstItemFocus ->
+    val modern = LocalModernUi.current
+    AvpContextDialog(title = if (modern) cleanTitle(item.name) else item.name, scrollActions = true, onDismiss = onDismiss) { firstItemFocus ->
         AvpDialogActionRow(
             icon = if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-            label = if (isFavorite) str(R.string.remove_from_favorites) else str(R.string.pin_to_favorites),
+            label = if (isFavorite) str(R.string.remove_from_favorites) else str(if (modern) R.string.add_to_favorites else R.string.pin_to_favorites),
             modifier = Modifier.focusRequester(firstItemFocus),
             onClick = onToggleFavorite
         )
@@ -411,6 +416,9 @@ internal fun ItemContextDialog(
         }
 
         ArtworkActions(item.fullUri, onDismiss)
+
+        // For remotes without a Menu button: no need to scroll back up to the folder's own button.
+        if (onFolderOptions != null) AvpDialogActionRow(Icons.Rounded.MoreHoriz, str(R.string.folder_options), onClick = onFolderOptions)
 
         AvpDialogActionRow(
             icon = Icons.Rounded.DeleteForever,

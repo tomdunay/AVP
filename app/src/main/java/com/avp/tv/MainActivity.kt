@@ -1,5 +1,7 @@
 package com.avp.tv
 
+import android.view.KeyEvent
+import com.avp.tv.player.HeldKey
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
@@ -17,6 +19,7 @@ import com.avp.tv.i18n.Strings
 import com.avp.tv.ui.MainViewModel
 import com.avp.tv.ui.theme.AvpTheme
 import com.avp.tv.ui.theme.LocalHighContrast
+import com.avp.tv.ui.theme.LocalModernUi
 
 class MainActivity : ComponentActivity() {
 
@@ -41,6 +44,7 @@ class MainActivity : ComponentActivity() {
             val scale = preferences.interfaceScale / 100f
             CompositionLocalProvider(
                 LocalHighContrast provides preferences.highContrast,
+                LocalModernUi provides preferences.modernLayout,
                 LocalDensity provides Density(density.density * scale, density.fontScale)
             ) {
                 AvpTheme { AvpRootApp(viewModel = viewModel) }
@@ -48,9 +52,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean = HeldKey.swallows(event) || super.dispatchKeyEvent(event)
+
     override fun onStop() {
         super.onStop()
         viewModel.stopLanDiscovery()
+        viewModel.stopIndexing()
         viewModel.lockAppIfProtected()
     }
 }

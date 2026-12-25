@@ -135,6 +135,9 @@ class VlcPlayerController(
     private var pendingPlayIsRetry = false
     @Volatile
     private var lastUriString: String? = null
+    /** The height the user chose for one stream, kept while that stream reopens. */
+    private var chosenHeight = 0
+    private var chosenHeightUri: String? = null
     @Volatile
     private var lastSubtitles: List<NetworkFileItem> = emptyList()
     @Volatile
@@ -728,9 +731,12 @@ class VlcPlayerController(
         uriString: String,
         sidecarSubtitles: List<NetworkFileItem>,
         startPositionMs: Long,
-        isRetry: Boolean = false
+        isRetry: Boolean = false,
+        maxHeight: Int = if (uriString == chosenHeightUri) chosenHeight else 0
     ) {
         if (released) return
+        chosenHeight = maxHeight
+        chosenHeightUri = uriString
         if (isRetry && uriString == lastUriString) onVideoOutputLost?.invoke()
         // Cancel any in-flight reconnect for a previous channel before retiring/queuing so a
         // stale timer can't overwrite pendingPlayRequest before the new surface attaches.
@@ -849,8 +855,9 @@ class VlcPlayerController(
                 media.addOption(":adaptive-maxbuffer=30000")
                 media.addOption(":adaptive-lowlatency=0")
                 media.addOption(":adaptive-logic=${tier.vlcAdaptiveLogic}")
+                val heightLimit = listOf(tier.maxHeight, maxHeight).filter { it > 0 }.minOrNull()
+                if (heightLimit != null) media.addOption(":adaptive-maxheight=$heightLimit")
                 if (tier != AdaptiveQualityTier.AUTO) {
-                    media.addOption(":adaptive-maxheight=${tier.maxHeight}")
                     media.addOption(":adaptive-bw=${tier.maxBwKbps}")
                 }
             } else {
@@ -1073,7 +1080,7 @@ class VlcPlayerController(
     }
 
     /** Captures a frame large enough for a Home tile. */
-    fun captureTilePicture(onCaptured: (Bitmap?) -> Unit) = captureSurfaceBitmap(480, 270, onCaptured)
+    fun captureTilePicture(onCaptured: (Bitmap?) -> Unit) = captureSurfaceBitmap(640, 360, onCaptured)
 
     fun seekBy(deltaMs: Long) = seekTo(_positionMs.value + deltaMs)
 

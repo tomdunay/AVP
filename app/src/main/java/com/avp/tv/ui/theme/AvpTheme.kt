@@ -13,6 +13,12 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Typography
 import androidx.tv.material3.darkColorScheme
 
+/** True while a page must leave the highlight where it is, because the user is stepping through what to open. */
+internal val LocalKeepFocus = staticCompositionLocalOf { { false } }
+
+/** True in the new layout. Shared pieces use it to show plainer names, fewer badges and fewer buttons. */
+internal val LocalModernUi = staticCompositionLocalOf { false }
+
 internal val LocalHighContrast = staticCompositionLocalOf { false }
 
 object AvpColors {

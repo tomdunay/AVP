@@ -1,5 +1,15 @@
 package com.avp.tv
 
+import com.avp.tv.ui.LiveTab
+import com.avp.tv.ui.modern.startTab
+import com.avp.tv.ui.modern.topTab
+import com.avp.tv.ui.modern.TopTab
+import com.avp.tv.ui.modern.LiveTvNote
+import com.avp.tv.ui.modern.SearchPage
+import com.avp.tv.ui.modern.ModernShell
+import com.avp.tv.ui.modern.ModernLiveTv
+import com.avp.tv.ui.modern.ModernLibrary
+import com.avp.tv.ui.modern.ModernHome
 import android.os.Build
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
@@ -21,6 +31,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -111,7 +122,10 @@ internal fun AvpRootApp(viewModel: MainViewModel) {
     }.collectAsStateWithLifecycle(initialValue = IptvSource.COUNTRIES)
 
     val compact = LocalConfiguration.current.screenWidthDp < 600
-    val isNavRailHidden = settings.navRailHidden || compact
+    val modern = settings.modernLayout
+    val liveTab by viewModel.liveTab.collectAsStateWithLifecycle()
+    val isSearchOpen by viewModel.searchOpen.collectAsStateWithLifecycle()
+    val isNavRailHidden = !modern && (settings.navRailHidden || compact)
     var switchingLists by remember { mutableStateOf(false) }
     var managingLists by remember { mutableStateOf(false) }
     val pickerItem by viewModel.listPicker.collectAsStateWithLifecycle()
@@ -137,6 +151,11 @@ internal fun AvpRootApp(viewModel: MainViewModel) {
     }
 
     fun canNavigateBackInMainApp(): Boolean {
+        if (modern) {
+            val tab = topTab(selectedSection, isBrowserOpen, isSearchOpen)
+            return isBrowserOpen || tab != startTab(settings.hiddenSections) || (tab == TopTab.LIVE &&
+                liveTab == LiveTab.BROWSE && (isIptvCountryOpen || !viewModel.home.value?.channels.isNullOrEmpty()))
+        }
         if (isNavRailHidden && isNavRailPeeking) return true
         if (selectedSection == NavSection.IPTV && viewModel.iptvState.value.searchQuery.isNotEmpty()) return true
         if (isBrowserOpen) return true
@@ -145,6 +164,7 @@ internal fun AvpRootApp(viewModel: MainViewModel) {
     }
 
     fun performBackInMainApp(): Boolean {
+        if (modern) return viewModel.goBack()
         if (isNavRailHidden && isNavRailPeeking) {
             dismissPeekRail()
             return true
@@ -251,7 +271,21 @@ internal fun AvpRootApp(viewModel: MainViewModel) {
             }
 
             if (showMainApp) {
-                Box(modifier = Modifier.fillMaxSize()) {
+                if (modern) {
+                    val tab = topTab(selectedSection, isBrowserOpen, isSearchOpen)
+                    ModernShell(
+                        selected = tab,
+                        hidden = settings.hiddenSections,
+                        pageKey = "$tab $isBrowserOpen $isIptvCountryOpen",
+                        pipTitle = pipTitle,
+                        onSelect = viewModel::openTab,
+                        onExpandPip = viewModel::exitPipMode,
+                        onClosePip = viewModel::closePlayer,
+                        note = { modifier, short ->
+                            if (tab == TopTab.LIVE) LiveTvNote(viewModel, modifier, short) else Spacer(modifier)
+                        }
+                    ) { ModernPane(viewModel, settings, tab, isBrowserOpen) { managingLists = true } }
+                } else Box(modifier = Modifier.fillMaxSize()) {
                     Row(modifier = Modifier.fillMaxSize()) {
                         if (!isNavRailHidden) {
                             // Docked Left Navigation Rail (normal mode)
@@ -493,6 +527,7 @@ internal fun AvpRootApp(viewModel: MainViewModel) {
                         isDraggingPip = false
                     },
                     onSaveProgress = viewModel::saveWatchProgress,
+                    onChannelWatched = viewModel::recordChannelWatch,
                     onPlayNext = viewModel::playNextInPlaylist,
                     onPlayPrevious = viewModel::playPreviousInPlaylist,
                     onJumpToLastChannel = viewModel::jumpToLastChannel,
@@ -566,29 +601,7 @@ private fun ContentPane(
         label = "paneTransition"
     ) { pane ->
         if (pane == "BROWSER") {
-            if (isBrowserOpen) {
-                val browserState by viewModel.browserState.collectAsStateWithLifecycle()
-                val favoriteUris by viewModel.favoriteUris.collectAsStateWithLifecycle()
-                val watchHistoryMap by viewModel.watchHistoryMap.collectAsStateWithLifecycle()
-                FileBrowserScreen(
-                    state = browserState,
-                    favoriteUris = favoriteUris,
-                    watchHistoryMap = watchHistoryMap,
-                    showAlphabetOverlay = settings.showAlphabetOverlay,
-                    onNavigateUp = { viewModel.navigateUp() },
-                    onNavigateToBreadcrumb = viewModel::navigateToBreadcrumb,
-                    onOpenDirectory = viewModel::openDirectory,
-                    onPlayVideo = viewModel::playVideoFromBrowser,
-                    onTogglePinCurrentFolder = viewModel::togglePinCurrentFolder,
-                    onToggleFavoriteItem = viewModel::toggleFavoriteItem,
-                    onMarkWatched = viewModel::markItemWatched,
-                    onDeleteItem = viewModel::deleteNetworkItem,
-                    onSetSortOrder = viewModel::setSortOrder,
-                    onToggleViewMode = viewModel::toggleViewMode,
-                    onRefresh = viewModel::refreshCurrentDirectory,
-                    onSearchQueryChange = viewModel::updateSearchQuery
-                )
-            }
+            if (isBrowserOpen) BrowserPane(viewModel, settings)
         } else {
             val targetSection = NavSection.entries.firstOrNull { it.name == pane } ?: selectedSection
             when (targetSection) {
@@ -637,50 +650,105 @@ private fun ContentPane(
                     )
                 }
 
-                NavSection.IPTV -> {
-                    val iptvState by viewModel.iptvState.collectAsStateWithLifecycle()
-                    val favoriteUris by viewModel.favoriteUris.collectAsStateWithLifecycle()
-                    IptvScreen(
-                        state = iptvState,
-                        favoriteUris = favoriteUris,
-                        pinnedCountries = settings.pinnedIptvCountries,
-                        pinnedChannels = settings.pinnedIptvChannels,
-                        hiddenChannels = settings.hiddenIptvChannels,
-                        channelGridView = settings.iptvChannelGridView,
-                        onToggleChannelGridView = { viewModel.setPref(Keys.IPTV_CHANNEL_GRID_VIEW, !settings.iptvChannelGridView) },
-                        onSelectCountry = viewModel::selectIptvCountry,
-                        onPlayChannel = viewModel::playIptvChannel,
-                        onAddToList = viewModel::chooseChannelList,
-                        onToggleFavoriteChannel = viewModel::toggleFavoriteIptvChannel,
-                        onToggleFavoriteCountry = viewModel::toggleFavoriteIptvCountry,
-                        onTogglePinCountryToTop = viewModel::togglePinIptvCountryToTop,
-                        onTogglePinChannelToTop = viewModel::togglePinIptvChannelToTop,
-                        onToggleHideChannel = viewModel::toggleHideIptvChannel,
-                        onToggleShowHiddenChannels = viewModel::toggleShowHiddenIptvChannels,
-                        onUnhideAllChannels = viewModel::unhideAllIptvChannels,
-                        onCheckCountryStreams = viewModel::checkActiveCountryStreams,
-                        onHideOfflineChannels = viewModel::hideOfflineChannelsInActiveCountry,
-                        onSelectCategory = viewModel::selectIptvCategory,
-                        onUpdateSearch = viewModel::updateIptvSearch,
-                        directory = viewModel.channelDirectory,
-                        loadSearchSource = viewModel::loadSearchSource,
-                        onRefresh = { viewModel.loadIptv(forceRefresh = true) },
-                        onAddCustomM3uUrl = viewModel::addCustomIptvUrl
-                    )
-                }
+                NavSection.IPTV -> IptvPane(viewModel, settings)
 
-                NavSection.SETTINGS -> {
-                    SettingsScreen(
-                        settings = settings,
-                        prefs = viewModel,
-                        onSetPasswordProtectEnabled = viewModel::setPasswordProtectEnabled,
-                        onSetAppPassword = viewModel::setAppPassword,
-                        onResetEnhancements = viewModel::resetEnhancements,
-                        onClearCache = viewModel::clearDirectoryCache,
-                        onClearHistory = viewModel::clearWatchHistory
-                    )
-                }
+                NavSection.SETTINGS -> SettingsPane(viewModel, settings)
             }
+        }
+    }
+}
+
+@Composable
+private fun BrowserPane(viewModel: MainViewModel, settings: AppSettings) {
+    val browserState by viewModel.browserState.collectAsStateWithLifecycle()
+    val favoriteUris by viewModel.favoriteUris.collectAsStateWithLifecycle()
+    val watchHistoryMap by viewModel.watchHistoryMap.collectAsStateWithLifecycle()
+    FileBrowserScreen(
+        state = browserState,
+        favoriteUris = favoriteUris,
+        watchHistoryMap = watchHistoryMap,
+        showAlphabetOverlay = settings.showAlphabetOverlay,
+        onNavigateUp = { viewModel.navigateUp() },
+        onNavigateToBreadcrumb = viewModel::navigateToBreadcrumb,
+        onOpenDirectory = viewModel::openDirectory,
+        onPlayVideo = viewModel::playVideoFromBrowser,
+        onTogglePinCurrentFolder = viewModel::togglePinCurrentFolder,
+        onToggleFavoriteItem = viewModel::toggleFavoriteItem,
+        onMarkWatched = viewModel::markItemWatched,
+        onDeleteItem = viewModel::deleteNetworkItem,
+        onSetSortOrder = viewModel::setSortOrder,
+        onToggleViewMode = viewModel::toggleViewMode,
+        onRefresh = viewModel::refreshCurrentDirectory,
+        onSearchQueryChange = viewModel::updateSearchQuery
+    )
+}
+
+@Composable
+private fun IptvPane(viewModel: MainViewModel, settings: AppSettings) {
+    val iptvState by viewModel.iptvState.collectAsStateWithLifecycle()
+    val favoriteUris by viewModel.favoriteUris.collectAsStateWithLifecycle()
+    IptvScreen(
+        state = iptvState,
+        favoriteUris = favoriteUris,
+        pinnedCountries = settings.pinnedIptvCountries,
+        pinnedChannels = settings.pinnedIptvChannels,
+        hiddenChannels = settings.hiddenIptvChannels,
+        channelGridView = settings.iptvChannelGridView,
+        onToggleChannelGridView = { viewModel.setPref(Keys.IPTV_CHANNEL_GRID_VIEW, !settings.iptvChannelGridView) },
+        onSelectCountry = { country, index ->
+            // The arrow on the page goes back to where the list was opened from, like Back on the remote.
+            if (country == null && settings.modernLayout) viewModel.goBack() else viewModel.selectIptvCountry(country, index)
+        },
+        onPlayChannel = viewModel::playIptvChannel,
+        onAddToList = viewModel::chooseChannelList,
+        onToggleFavoriteChannel = viewModel::toggleFavoriteIptvChannel,
+        onToggleFavoriteCountry = viewModel::toggleFavoriteIptvCountry,
+        onTogglePinCountryToTop = viewModel::togglePinIptvCountryToTop,
+        onTogglePinChannelToTop = viewModel::togglePinIptvChannelToTop,
+        onToggleHideChannel = viewModel::toggleHideIptvChannel,
+        onToggleShowHiddenChannels = viewModel::toggleShowHiddenIptvChannels,
+        onUnhideAllChannels = viewModel::unhideAllIptvChannels,
+        onCheckCountryStreams = viewModel::checkActiveCountryStreams,
+        onHideOfflineChannels = viewModel::hideOfflineChannelsInActiveCountry,
+        onSelectCategory = viewModel::selectIptvCategory,
+        onUpdateSearch = viewModel::updateIptvSearch,
+        directory = viewModel.channelDirectory,
+        loadSearchSource = viewModel::loadSearchSource,
+        onRefresh = { viewModel.loadIptv(forceRefresh = true) },
+        onAddCustomM3uUrl = viewModel::addCustomIptvUrl
+    )
+}
+
+@Composable
+private fun SettingsPane(viewModel: MainViewModel, settings: AppSettings) {
+    SettingsScreen(
+        settings = settings,
+        prefs = viewModel,
+        onSetPasswordProtectEnabled = viewModel::setPasswordProtectEnabled,
+        onSetAppPassword = viewModel::setAppPassword,
+        onResetEnhancements = viewModel::resetEnhancements,
+        onClearCache = viewModel::clearDirectoryCache,
+        onClearHistory = viewModel::clearWatchHistory
+    )
+}
+
+/** The page under the top menu of the new layout. */
+@Composable
+private fun ModernPane(
+    viewModel: MainViewModel, settings: AppSettings, tab: TopTab, isBrowserOpen: Boolean, onChannelLists: () -> Unit
+) {
+    Crossfade(if (isBrowserOpen) null else tab, animationSpec = tween(120), label = "page") { page ->
+        when (page) {
+            null -> if (isBrowserOpen) BrowserPane(viewModel, settings)
+            TopTab.HOME -> ModernHome(viewModel)
+            TopTab.LIVE -> ModernLiveTv(viewModel, onChannelLists) { IptvPane(viewModel, settings) }
+            TopTab.LIBRARY -> ModernLibrary(viewModel)
+            TopTab.SEARCH -> SearchPage(
+                viewModel, settings.hiddenIptvChannels,
+                showFiles = TopTab.LIBRARY.isShown(settings.hiddenSections),
+                showChannels = TopTab.LIVE.isShown(settings.hiddenSections)
+            )
+            TopTab.SETTINGS -> SettingsPane(viewModel, settings)
         }
     }
 }

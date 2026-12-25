@@ -49,7 +49,8 @@ internal fun SettingCycleRow(
         colors = ClickableSurfaceDefaults.colors(
             containerColor = AvpColors.Surface,
             focusedContainerColor = AvpColors.SurfaceFocused,
-            contentColor = AvpColors.TextPrimary
+            contentColor = AvpColors.TextPrimary,
+            focusedContentColor = Color.White
         ),
         border = ClickableSurfaceDefaults.border(
             focusedBorder = Border(BorderStroke(2.dp, AvpColors.Primary))

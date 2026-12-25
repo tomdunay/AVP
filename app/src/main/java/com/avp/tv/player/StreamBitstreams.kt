@@ -46,7 +46,11 @@ internal data class BitstreamOption(
     val bandwidthBps: Long,
     val width: Int = 0,
     val height: Int = 0,
-    val frameRate: Float = 0f
+    val frameRate: Float = 0f,
+    /** The sound is a stream of its own, so the address of the picture alone would play silently. */
+    val separateAudio: Boolean = false,
+    /** Above 0: play the channel's normal address, limited to this height. */
+    val maxHeight: Int = 0
 ) {
     val label: String
         get() {
@@ -96,19 +100,20 @@ internal fun parseHlsVariants(masterUrl: String, playlistText: String): List<Bit
 
     val baseUri = runCatching { URI(masterUrl) }.getOrNull()
     val seen = LinkedHashMap<String, BitstreamOption>()
+    val audioGroups = HashSet<String>()
+    fun attributes(raw: String) = ATTR_REGEX.findAll(raw).associate { match ->
+        match.groupValues[1] to match.groupValues[3].ifEmpty { match.groupValues[4] }
+    }
+    for (line in lines) if (line.startsWith("#EXT-X-MEDIA:")) {
+        val attrs = attributes(line.substringAfter(':'))
+        if (attrs["TYPE"] == "AUDIO" && !attrs["URI"].isNullOrBlank()) attrs["GROUP-ID"]?.let(audioGroups::add)
+    }
     var pendingAttrs: Map<String, String>? = null
 
     for (line in lines) {
         if (line.isEmpty()) continue
         if (line.startsWith("#EXT-X-STREAM-INF:")) {
-            val raw = line.substringAfter("#EXT-X-STREAM-INF:")
-            val attrs = HashMap<String, String>()
-            for (match in ATTR_REGEX.findAll(raw)) {
-                val key = match.groupValues[1].uppercase(Locale.US)
-                val value = match.groupValues[3].ifEmpty { match.groupValues[4] }
-                attrs[key] = value
-            }
-            pendingAttrs = attrs
+            pendingAttrs = attributes(line.substringAfter(':'))
         } else if (line.startsWith("#")) {
             // Other tags (e.g. #EXT-X-I-FRAME-STREAM-INF) do not consume pending STREAM-INF.
             continue
@@ -133,7 +138,8 @@ internal fun parseHlsVariants(masterUrl: String, playlistText: String): List<Bit
                 bandwidthBps = bandwidth,
                 width = width,
                 height = height,
-                frameRate = fps
+                frameRate = fps,
+                separateAudio = attrs["AUDIO"] in audioGroups
             )
             val existing = seen[resolved]
             if (existing == null || option.bandwidthBps > existing.bandwidthBps) {
@@ -149,7 +155,23 @@ internal fun parseHlsVariants(masterUrl: String, playlistText: String): List<Bit
 }
 
 /**
- * Fetches an HTTP(S) HLS master playlist (capped at 128 KB) and returns its parsed variants.
+ * What to offer for the channel at [channelUrl]. Limiting the height keeps the channel's own address, with its sound
+ * and without links that expire; only a second bitrate of the same height needs the address of that variant.
+ */
+internal fun qualityChoices(channelUrl: String, variants: List<BitstreamOption>): List<BitstreamOption> {
+    val heights = HashSet<Int>()
+    return variants.sortedWith(compareByDescending<BitstreamOption> { it.height }.thenByDescending { it.bandwidthBps })
+        .mapNotNull { option ->
+            when {
+                option.height > 0 && heights.add(option.height) -> option.copy(url = channelUrl, maxHeight = option.height)
+                option.separateAudio -> null
+                else -> option
+            }
+        }.distinctBy { it.label }
+}
+
+/**
+ * Fetches an HTTP(S) HLS master playlist (capped at 128 KB) and returns the qualities to offer.
  * Returns an empty list for non-HLS or single-rendition streams without throwing.
  */
 internal suspend fun fetchHlsVariants(streamUrl: String): List<BitstreamOption> = withContext(Dispatchers.IO) {
@@ -192,7 +214,7 @@ internal suspend fun fetchHlsVariants(streamUrl: String): List<BitstreamOption> 
             }
         }
         val finalUrl = conn.url?.toString() ?: streamUrl
-        parseHlsVariants(finalUrl, out.toString(Charsets.UTF_8.name()))
+        qualityChoices(streamUrl, parseHlsVariants(finalUrl, out.toString(Charsets.UTF_8.name())))
     } catch (_: Exception) {
         emptyList()
     } finally {
@@ -264,7 +286,7 @@ internal fun BitstreamPickerDialog(
             }
         )
         variants.forEach { option ->
-            val isSelected = selected?.url == option.url
+            val isSelected = selected == option
             AvpDialogActionRow(
                 icon = if (isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
                 label = option.label,

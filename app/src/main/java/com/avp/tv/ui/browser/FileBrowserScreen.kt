@@ -1,5 +1,10 @@
 package com.avp.tv.ui.browser
 
+import androidx.compose.material.icons.rounded.MoreHoriz
+import com.avp.tv.ui.components.onMenuKey
+import com.avp.tv.ui.components.MenuOption
+import com.avp.tv.ui.components.OptionsDialog
+import com.avp.tv.ui.theme.LocalModernUi
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -119,6 +124,8 @@ fun FileBrowserScreen(
 
     var showSearchBar by remember { mutableStateOf(state.searchQuery.isNotEmpty()) }
     val searchFocusRequester = remember { FocusRequester() }
+    val modern = LocalModernUi.current
+    var showOptions by remember { mutableStateOf(false) }
     var showSortDialog by remember { mutableStateOf(false) }
     var hideWatched by remember { mutableStateOf(false) }
     var contextItem by remember { mutableStateOf<NetworkFileItem?>(null) }
@@ -230,7 +237,8 @@ fun FileBrowserScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Transparent)
-            .padding(horizontal = 24.dp, vertical = 16.dp)
+            .onMenuKey(modern) { showOptions = true }
+            .padding(horizontal = 24.dp, vertical = if (modern) 6.dp else 16.dp)
     ) {
         // --- Top Header: Back + Breadcrumbs + Action Pills ---
         AdaptiveHeader(heading = {
@@ -291,6 +299,11 @@ fun FileBrowserScreen(
                     strokeWidth = 2.dp,
                     color = AvpColors.Primary
                 )
+            }
+
+            if (modern) {
+                AvpTextPill(Icons.Rounded.MoreHoriz, str(R.string.options)) { showOptions = true }
+                return@AdaptiveHeader
             }
 
             if (watchedCount > 0 || hideWatched) {
@@ -393,9 +406,11 @@ fun FileBrowserScreen(
                 }
 
                 state.errorMessage != null && state.rawItems.isEmpty() -> {
+                    val refused = listOf("LOGON", "ACCESS_DENIED", "password", "auth").any { state.errorMessage.contains(it, true) }
                     AvpErrorState(
                         title = str(R.string.could_not_load_folder),
-                        message = state.errorMessage,
+                        message = if (modern) str(if (refused) R.string.folder_refused else R.string.folder_unreachable,
+                            state.server?.name.orEmpty()) else state.errorMessage,
                         onRetry = onRefresh
                     )
                 }
@@ -538,7 +553,11 @@ fun FileBrowserScreen(
             onRequestDelete = {
                 contextItem = null
                 pendingDeleteItem = item
-            }
+            },
+            onFolderOptions = {
+                contextItem = null
+                showOptions = true
+            }.takeIf { modern }
         )
     }
 
@@ -554,6 +573,20 @@ fun FileBrowserScreen(
             }
         )
     }
+
+    if (showOptions) OptionsDialog(buildList {
+        add(MenuOption(if (isCurrentFolderPinned) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+            str(if (isCurrentFolderPinned) R.string.remove_from_favorites else R.string.add_folder_favorite), AvpColors.FavoriteGold,
+            onTogglePinCurrentFolder))
+        add(MenuOption(Icons.AutoMirrored.Rounded.Sort, str(R.string.sort_by) + ": " + state.sortOrder.shortLabel) { showSortDialog = true })
+        add(MenuOption(if (state.viewMode == ViewMode.LIST) Icons.Rounded.GridView else Icons.AutoMirrored.Rounded.ViewList,
+            str(if (state.viewMode == ViewMode.LIST) R.string.show_as_grid else R.string.show_as_list), onClick = onToggleViewMode))
+        add(MenuOption(Icons.Rounded.Search, str(R.string.find_in_folder)) { showSearchBar = true })
+        if (watchedCount > 0 || hideWatched) add(MenuOption(Icons.Rounded.CheckCircle,
+            if (hideWatched) str(R.string.show_watched) else str(R.string.hide_watched_count, watchedCount)) { hideWatched = !hideWatched })
+        add(MenuOption(Icons.Rounded.Movie, str(R.string.seasons_and_recent)) { library = true })
+        add(MenuOption(Icons.Rounded.Refresh, str(R.string.cd_refresh), onClick = onRefresh))
+    }, onDismiss = { showOptions = false })
 
     if (showSortDialog) {
         AvpContextDialog(str(R.string.sort_by), onDismiss = { showSortDialog = false }) { focus ->

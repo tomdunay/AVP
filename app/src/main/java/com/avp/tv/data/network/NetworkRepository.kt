@@ -128,6 +128,25 @@ class NetworkRepository(
         }
     }
 
+    /** Lists a folder for the search index, without pushing the folders being browsed out of the cache. */
+    suspend fun scanDirectory(server: NetworkServer, path: String, directUri: String?): List<NetworkFileItem> {
+        getCachedEntry(server, path, directUri)?.takeIf { !it.unconfirmedEmpty }?.let { return it.items }
+        val hostKey = "${server.host.trim().lowercase()}:${server.port}"
+        if (server.protocol == NetworkProtocol.SMB && !isSmbjUnavailable(hostKey) &&
+            smbBrowser.resolveShareAndPath(server, path).first.isNotBlank()
+        ) {
+            try {
+                return smbBrowser.listDirectory(server, path)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(REPO_TAG, "Index: SMBJ listing failed for $hostKey, trying LibVLC")
+            }
+        }
+        return libVlcBrowser.listUri(server, path,
+            directUri?.takeIf { it.isNotBlank() } ?: FileFormatUtils.buildVlcUri(server, path), throwOnFailure = true)
+    }
+
     suspend fun deleteItem(
         server: NetworkServer,
         item: NetworkFileItem

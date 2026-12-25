@@ -66,7 +66,9 @@ internal object VideoFrames {
     fun load(context: Context, source: String): Bitmap? {
         val saved = file(context, source)
         if (!saved.baseFile.isFile) return null
-        return runCatching { saved.openRead().use { BitmapFactory.decodeStream(it) } }.getOrNull()
+        // Two bytes per dot: photos look the same and take half the memory.
+        val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
+        return runCatching { saved.openRead().use { BitmapFactory.decodeStream(it, null, options) } }.getOrNull()
     }
 
     fun delete(context: Context, source: String) = file(context, source).delete()

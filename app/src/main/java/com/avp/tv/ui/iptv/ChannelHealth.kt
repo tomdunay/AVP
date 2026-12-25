@@ -9,8 +9,17 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+
+/** Channels that took much longer to answer than the usual one in the same check, whatever the speed of the network. */
+internal fun slowChannels(answerMs: Map<String, Long>): Set<String> {
+    if (answerMs.isEmpty()) return emptySet()
+    val usual = answerMs.values.sorted()[answerMs.size / 2]
+    val limit = maxOf(1_500L, usual * 3).coerceAtMost(4_000L)
+    return answerMs.filterValues { it > limit }.keys
+}
 
 internal class ChannelHealth(
     private val viewModelScope: CoroutineScope,
@@ -64,6 +73,7 @@ internal class ChannelHealth(
             val total = targets.size
             val checkedCounter = AtomicInteger(0)
             val aliveUrls = Collections.synchronizedSet(HashSet<String>())
+            val answerMs = ConcurrentHashMap<String, Long>()
             val deadUrls = Collections.synchronizedSet(HashSet<String>())
             val next = AtomicInteger(0)
 
@@ -83,8 +93,10 @@ internal class ChannelHealth(
                         launch(Dispatchers.IO) {
                             while (isActive) {
                                 val channel = targets.getOrNull(next.getAndIncrement()) ?: break
+                                val askedAt = SystemClock.elapsedRealtime()
                                 val alive = iptvRepo.probeStreamAlive(channel.streamUrl)
                                 if (alive) {
+                                    answerMs[channel.streamUrl] = SystemClock.elapsedRealtime() - askedAt
                                     aliveUrls.add(channel.streamUrl)
                                 } else {
                                     deadUrls.add(channel.streamUrl)
@@ -95,11 +107,13 @@ internal class ChannelHealth(
                                 if (done == total || (nowMs - prevFlush >= 450L && lastFlushMs.compareAndSet(prevFlush, nowMs))) {
                                     val deadSnapshot = synchronized(deadUrls) { deadUrls.toSet() }
                                     val aliveSnapshot = synchronized(aliveUrls) { aliveUrls.toSet() }
+                                    val slowSnapshot = slowChannels(HashMap(answerMs))
                                     _iptvState.update { st ->
                                         st.copy(
                                             streamCheckCheckedCount = done,
                                             deadChannelUrls = (st.deadChannelUrls - aliveSnapshot) + deadSnapshot,
-                                            aliveChannelUrls = (st.aliveChannelUrls - deadSnapshot) + aliveSnapshot
+                                            aliveChannelUrls = (st.aliveChannelUrls - deadSnapshot) + aliveSnapshot,
+                                            slowChannelUrls = slowSnapshot
                                         )
                                     }
                                 }
@@ -128,7 +142,8 @@ internal class ChannelHealth(
                         streamCheckCheckedCount = total,
                         streamCheckTotalCount = total,
                         deadChannelUrls = persistedSnapshot.keys,
-                        aliveChannelUrls = finalAlive
+                        aliveChannelUrls = finalAlive,
+                        slowChannelUrls = slowChannels(answerMs)
                     )
                 }
                 showToast(str(R.string.checked_streams, total, finalAlive.size, finalDead.size))

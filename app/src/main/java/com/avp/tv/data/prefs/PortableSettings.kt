@@ -9,6 +9,8 @@ object PortableSettings {
         put("avpSettings", 1)
         put("scale", s.interfaceScale)
         put("contrast", s.highContrast)
+        put("modern", s.modernLayout)
+        put("smartSort", s.smartChannelSort)
         put("skip", s.skipIntervalSeconds)
         put("resume", s.resumeMode.name)
         put("skipIntro", s.skipIntro)
@@ -29,6 +31,8 @@ object PortableSettings {
         return AppSettings(
             interfaceScale = json.getInt("scale").also { require(it in 90..120) },
             highContrast = json.getBoolean("contrast"),
+            modernLayout = json.optBoolean("modern", true),
+            smartChannelSort = json.optBoolean("smartSort", true),
             skipIntervalSeconds = json.getInt("skip").also { require(it in listOf(5, 10, 15, 30, 60)) },
             resumeMode = ResumeMode.valueOf(json.getString("resume")),
             skipIntro = json.optBoolean("skipIntro", true),

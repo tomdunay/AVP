@@ -15,6 +15,7 @@ import androidx.room.RoomDatabase
 import androidx.room.Update
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.avp.tv.data.model.FileFormatUtils
 import com.avp.tv.data.model.NetworkProtocol
 import com.avp.tv.data.model.NetworkServer
 import kotlinx.coroutines.flow.Flow
@@ -91,6 +92,12 @@ data class WatchHistoryEntity(
         get() = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
 }
 
+/** A live channel, as opposed to a folder, a file or a whole country. */
+val FavoriteEntity.isChannel: Boolean
+    get() = !isDirectory && serverId <= 0L && FileFormatUtils.isStreamUri(fullUri)
+
+val FavoriteEntity.isCountry: Boolean get() = protocol == "IPTV_COUNTRY"
+
 @Dao
 interface ServerDao {
     @Query("SELECT * FROM servers ORDER BY name COLLATE NOCASE ASC")
@@ -134,6 +141,14 @@ interface FavoriteDao {
 interface WatchHistoryDao {
     @Query("SELECT * FROM watch_history ORDER BY lastPlayedMs DESC LIMIT 50")
     fun observeRecent(): Flow<List<WatchHistoryEntity>>
+
+    /** Videos stopped partway. */
+    @Query("SELECT * FROM watch_history WHERE durationMs > 0 AND completed = 0 AND positionMs > 5000 ORDER BY lastPlayedMs DESC LIMIT 20")
+    fun observeUnfinished(): Flow<List<WatchHistoryEntity>>
+
+    /** Live channels and other endless streams that were opened outside a saved server. */
+    @Query("SELECT * FROM watch_history WHERE durationMs <= 0 AND serverId <= 0 ORDER BY lastPlayedMs DESC LIMIT 40")
+    fun observeStreams(): Flow<List<WatchHistoryEntity>>
 
     @Query("SELECT * FROM watch_history ORDER BY lastPlayedMs DESC")
     suspend fun getAll(): List<WatchHistoryEntity>

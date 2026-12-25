@@ -1,5 +1,7 @@
 package com.avp.tv.ui.recent
 
+import com.avp.tv.data.model.cleanTitle
+import com.avp.tv.ui.theme.LocalModernUi
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -343,7 +345,7 @@ private fun HistoryContextDialog(
     onRemoveFromContinue: () -> Unit,
     onRequestDelete: () -> Unit
 ) {
-    AvpContextDialog(title = entry.title, onDismiss = onDismiss) { firstFocus ->
+    AvpContextDialog(title = if (LocalModernUi.current) cleanTitle(entry.title) else entry.title, onDismiss = onDismiss) { firstFocus ->
         val canOpenFolder = entry.canOpenFolder
         if (canOpenFolder) {
             AvpDialogActionRow(

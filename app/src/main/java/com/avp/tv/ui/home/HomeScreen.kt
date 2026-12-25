@@ -77,7 +77,7 @@ fun HomeScreen(model: MainViewModel) {
 
 /** The video's picture, darkened towards the bottom so text stays readable over it. */
 @Composable
-private fun TilePicture(source: String, modifier: Modifier) {
+internal fun TilePicture(source: String, modifier: Modifier) {
     val picture = rememberVideoPicture(source) ?: return
     Image(remember(picture) { picture.asImageBitmap() }, null, modifier.drawWithContent {
         drawContent()

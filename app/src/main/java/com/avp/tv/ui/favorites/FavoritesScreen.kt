@@ -184,29 +184,7 @@ fun FavoritesScreen(
     }
 
     renamingFav?.let { fav ->
-        var text by remember(fav.id) { mutableStateOf(fav.alias) }
-        AvpDialogContainer(width = 440.dp, verticalSpacing = 14.dp, onDismiss = { renamingFav = null }) {
-            Text(str(R.string.rename_favorite), style = MaterialTheme.typography.titleLarge, color = AvpColors.TextPrimary)
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it },
-                singleLine = true,
-                colors = avpOutlinedTextFieldColors(),
-                modifier = Modifier.fillMaxWidth()
-            )
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                AvpDialogButton(label = str(R.string.action_cancel), onClick = { renamingFav = null })
-                Spacer(Modifier.width(10.dp))
-                AvpDialogButton(
-                    label = str(R.string.action_save),
-                    primary = true,
-                    onClick = {
-                        onRenameFavorite(fav, text)
-                        renamingFav = null
-                    }
-                )
-            }
-        }
+        RenameFavoriteDialog(fav, { renamingFav = null }) { onRenameFavorite(fav, it) }
     }
 
     pendingRemoveFav?.let { fav ->
@@ -221,5 +199,32 @@ fun FavoritesScreen(
                 onRemoveFavorite(fav.id)
             }
         )
+    }
+}
+
+@Composable
+internal fun RenameFavoriteDialog(favorite: FavoriteEntity, onDismiss: () -> Unit, onRename: (String) -> Unit) {
+    var text by remember(favorite.id) { mutableStateOf(favorite.alias) }
+    AvpDialogContainer(width = 440.dp, verticalSpacing = 14.dp, onDismiss = onDismiss) {
+        Text(str(R.string.rename_favorite), style = MaterialTheme.typography.titleLarge, color = AvpColors.TextPrimary)
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it },
+            singleLine = true,
+            colors = avpOutlinedTextFieldColors(),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            AvpDialogButton(label = str(R.string.action_cancel), onClick = onDismiss)
+            Spacer(Modifier.width(10.dp))
+            AvpDialogButton(
+                label = str(R.string.action_save),
+                primary = true,
+                onClick = {
+                    onRename(text)
+                    onDismiss()
+                }
+            )
+        }
     }
 }

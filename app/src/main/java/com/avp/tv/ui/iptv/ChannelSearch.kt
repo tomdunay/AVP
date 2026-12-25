@@ -12,12 +12,12 @@ import java.text.Normalizer
 
 class ChannelSearch private constructor(private val entries: List<Entry>, val missing: Int) {
     private class Entry(val channel: IptvChannel, val country: String) {
-        val name = fold(channel.name)
-        val category = fold(channel.category)
+        val name = foldText(channel.name)
+        val category = foldText(channel.category)
     }
 
     constructor(groups: List<IptvCountryGroup>) : this(groups.flatMap { group ->
-        val country = fold(IptvSource.displayName(group.country))
+        val country = foldText(IptvSource.displayName(group.country))
         group.channels.map { Entry(it, country) }
     }, 0)
 
@@ -27,7 +27,7 @@ class ChannelSearch private constructor(private val entries: List<Entry>, val mi
 
     suspend fun find(query: String, hidden: Set<String>, favorites: Set<String>,
         numbers: Map<String, Int> = emptyMap()): List<IptvChannel> {
-        val term = fold(query)
+        val term = foldText(query)
         if (term.isBlank()) return emptyList()
         val number = term.removePrefix("#").toIntOrNull()
         val buckets = List(8) { ArrayList<IptvChannel>() }
@@ -49,16 +49,14 @@ class ChannelSearch private constructor(private val entries: List<Entry>, val mi
         }
         return buckets.asSequence().flatten().distinctBy { it.streamUrl }.toList()
     }
-
-    private companion object {
-        /** Accent-insensitive, case-insensitive matching (e.g. "Telefe" finds "Telefé"). */
-        fun fold(value: String): String =
-            Normalizer.normalize(value, Normalizer.Form.NFD)
-                .replace(Regex("\\p{M}+"), "")
-                .lowercase()
-                .trim()
-    }
 }
+
+/** Accent-insensitive, case-insensitive matching (e.g. "Telefe" finds "Telefé"). */
+internal fun foldText(value: String): String =
+    Normalizer.normalize(value, Normalizer.Form.NFD)
+        .replace(Regex("\\p{M}+"), "")
+        .lowercase()
+        .trim()
 
 // Each provider load opens up to six connections, so this caps a search at 18.
 private const val MAX_PROVIDER_LOADS = 3
