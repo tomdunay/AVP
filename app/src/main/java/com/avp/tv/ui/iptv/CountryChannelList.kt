@@ -1,5 +1,6 @@
 package com.avp.tv.ui.iptv
 
+import com.avp.tv.ui.modern.previewed
 import androidx.compose.foundation.shape.CircleShape
 import com.avp.tv.ui.modern.SourceColors
 import androidx.compose.ui.graphics.FilterQuality
@@ -245,6 +246,7 @@ internal fun CountryChannelList(
                                 .fillMaxWidth()
                                 .height(102.dp)
                                 .then(if (index == restoreIdx) Modifier.focusRequester(restoreFocusRequester) else Modifier)
+                                .previewed(channel.streamUrl.takeIf { !isDead })
                         ) {
                             if (stripe != null) Box(Modifier.fillMaxWidth().height(4.dp).background(stripe))
                             Column(
@@ -341,6 +343,7 @@ internal fun CountryChannelList(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .then(if (index == restoreIdx) Modifier.focusRequester(restoreFocusRequester) else Modifier)
+                                .previewed(channel.streamUrl.takeIf { !isDead })
                         ) {
                             if (stripe != null) Box(Modifier.align(Alignment.CenterStart).width(4.dp).height(64.dp).background(stripe))
                             Row(

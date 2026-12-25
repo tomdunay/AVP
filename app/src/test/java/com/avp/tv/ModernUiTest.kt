@@ -17,7 +17,9 @@ import com.avp.tv.data.network.LibraryIndex
 import com.avp.tv.data.network.findFiles
 import com.avp.tv.ui.NavSection
 import com.avp.tv.ui.iptv.foldText
+import com.avp.tv.ui.modern.HelpTopic
 import com.avp.tv.ui.modern.TopTab
+import com.avp.tv.ui.modern.helpLines
 import com.avp.tv.ui.modern.searchName
 import com.avp.tv.ui.modern.startTab
 import com.avp.tv.ui.modern.topTab
@@ -50,13 +52,29 @@ class ModernUiTest {
 
     @Test fun everyTabButSettingsCanBeHidden() {
         val all = TopTab.entries.map { it.hiddenKey }.toSet()
-        assertEquals(listOf(TopTab.SETTINGS), TopTab.entries.filter { it.isShown(all) })
+        assertEquals(listOf(TopTab.SETTINGS, TopTab.HELP), TopTab.entries.filter { it.isShown(all) })
         assertEquals(TopTab.SETTINGS, startTab(all))
         assertEquals(TopTab.LIVE, startTab(setOf(TopTab.HOME.hiddenKey)))
         assertEquals(TopTab.HOME, startTab(emptySet()))
         // Hiding Network in the classic menu does not touch the new one.
         assertTrue(TopTab.LIBRARY.isShown(setOf("NETWORK")))
         assertTrue(TopTab.entries.all { it.isShown(emptySet()) })
+    }
+
+    @Test fun helpLeavesOutPagesThatAreHidden() {
+        val noLibrary = setOf(TopTab.LIBRARY.hiddenKey)
+        assertTrue(HelpTopic.VIDEOS.isShown(emptySet()))
+        assertTrue(!HelpTopic.VIDEOS.isShown(noLibrary))
+        fun titles(hidden: Set<String>, tv: Boolean = true) = HelpTopic.entries.filter { it.isShown(hidden) }
+            .flatMap { helpLines(it, tv, hidden) }.map { it.title }
+        assertTrue(R.string.help_no_videos_t !in titles(noLibrary))
+        assertTrue(R.string.help_dead_t !in titles(setOf(TopTab.LIVE.hiddenKey)))
+        for (tv in listOf(true, false)) for (topic in HelpTopic.entries) {
+            val lines = helpLines(topic, tv, emptySet())
+            assertTrue(lines.isNotEmpty())
+            assertEquals(lines.size, lines.map { it.title }.distinct().size)
+        }
+        assertEquals(TopTab.HELP, topTab(NavSection.HOME, browsing = true, searching = true, helping = true))
     }
 
     @Test fun openPageDecidesTheHighlightedTab() {
@@ -229,5 +247,19 @@ class ModernUiTest {
         assertTrue(live("https://tv.example/live/index.m3u8", false))
         assertTrue(!live("https://tv.example/movies/film.mkv", true))
         assertTrue(!live("smb://nas/films/film.mkv", false))
+    }
+
+    @Test fun findsLogosOnlyForTheChannelsAskedFor() {
+        val group = com.avp.tv.data.iptv.IptvCountryGroup("US", listOf(
+            searchChannel("a").copy(logoUrl = "a.png"), searchChannel("b").copy(logoUrl = "b.png"), searchChannel("c")))
+        assertEquals(mapOf("a" to "a.png"), com.avp.tv.data.iptv.findLogos(listOf(group), setOf("a", "c")))
+    }
+
+    @Test fun onlyDarkLetteringGetsALightPlate() {
+        val black = 0xFF101010.toInt(); val white = -1; val clear = 0
+        assertTrue(com.avp.tv.ui.modern.isDarkArtwork(List(100) { if (it < 40) black else clear }))
+        assertTrue(!com.avp.tv.ui.modern.isDarkArtwork(List(100) { if (it < 40) white else clear }))
+        // A logo with its own dark background is readable as it is.
+        assertTrue(!com.avp.tv.ui.modern.isDarkArtwork(List(100) { black }))
     }
 }

@@ -171,7 +171,10 @@ data class PlaybackSession(
     val isIptv: Boolean = false,
     val previousChannelItem: NetworkFileItem? = null,
     val channelListName: String? = null
-)
+) {
+    /** Neighbors in Recent or My channels can come from different sources, so a channel names its own. */
+    val historyPath get() = if (isIptv) currentItem.path.ifBlank { parentPath } else parentPath
+}
 
 /** A directly opened channel can be outside the active list (index -1). */
 internal fun channelStep(current: Int, delta: Int, size: Int): Int = when {

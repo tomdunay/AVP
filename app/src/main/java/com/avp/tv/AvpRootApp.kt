@@ -1,10 +1,13 @@
 package com.avp.tv
 
+import androidx.compose.ui.platform.LocalContext
+import com.avp.tv.ui.modern.isTv
 import com.avp.tv.ui.LiveTab
 import com.avp.tv.ui.modern.startTab
 import com.avp.tv.ui.modern.topTab
 import com.avp.tv.ui.modern.TopTab
 import com.avp.tv.ui.modern.LiveTvNote
+import com.avp.tv.ui.modern.HelpPage
 import com.avp.tv.ui.modern.SearchPage
 import com.avp.tv.ui.modern.ModernShell
 import com.avp.tv.ui.modern.ModernLiveTv
@@ -123,8 +126,11 @@ internal fun AvpRootApp(viewModel: MainViewModel) {
 
     val compact = LocalConfiguration.current.screenWidthDp < 600
     val modern = settings.modernLayout
+    val appContext = LocalContext.current
+    val onTv = remember { appContext.isTv }
     val liveTab by viewModel.liveTab.collectAsStateWithLifecycle()
     val isSearchOpen by viewModel.searchOpen.collectAsStateWithLifecycle()
+    val isHelpOpen by viewModel.helpOpen.collectAsStateWithLifecycle()
     val isNavRailHidden = !modern && (settings.navRailHidden || compact)
     var switchingLists by remember { mutableStateOf(false) }
     var managingLists by remember { mutableStateOf(false) }
@@ -152,8 +158,8 @@ internal fun AvpRootApp(viewModel: MainViewModel) {
 
     fun canNavigateBackInMainApp(): Boolean {
         if (modern) {
-            val tab = topTab(selectedSection, isBrowserOpen, isSearchOpen)
-            return isBrowserOpen || tab != startTab(settings.hiddenSections) || (tab == TopTab.LIVE &&
+            val tab = topTab(selectedSection, isBrowserOpen, isSearchOpen, isHelpOpen)
+            return isHelpOpen || isBrowserOpen || tab != startTab(settings.hiddenSections) || (tab == TopTab.LIVE &&
                 liveTab == LiveTab.BROWSE && (isIptvCountryOpen || !viewModel.home.value?.channels.isNullOrEmpty()))
         }
         if (isNavRailHidden && isNavRailPeeking) return true
@@ -272,7 +278,7 @@ internal fun AvpRootApp(viewModel: MainViewModel) {
 
             if (showMainApp) {
                 if (modern) {
-                    val tab = topTab(selectedSection, isBrowserOpen, isSearchOpen)
+                    val tab = topTab(selectedSection, isBrowserOpen, isSearchOpen, isHelpOpen)
                     ModernShell(
                         selected = tab,
                         hidden = settings.hiddenSections,
@@ -281,10 +287,11 @@ internal fun AvpRootApp(viewModel: MainViewModel) {
                         onSelect = viewModel::openTab,
                         onExpandPip = viewModel::exitPipMode,
                         onClosePip = viewModel::closePlayer,
+                        previews = settings.takeIf { it.channelPreview && onTv },
                         note = { modifier, short ->
                             if (tab == TopTab.LIVE) LiveTvNote(viewModel, modifier, short) else Spacer(modifier)
                         }
-                    ) { ModernPane(viewModel, settings, tab, isBrowserOpen) { managingLists = true } }
+                    ) { ModernPane(viewModel, settings, tab, isBrowserOpen && !isHelpOpen) { managingLists = true } }
                 } else Box(modifier = Modifier.fillMaxSize()) {
                     Row(modifier = Modifier.fillMaxSize()) {
                         if (!isNavRailHidden) {
@@ -749,6 +756,7 @@ private fun ModernPane(
                 showChannels = TopTab.LIVE.isShown(settings.hiddenSections)
             )
             TopTab.SETTINGS -> SettingsPane(viewModel, settings)
+            TopTab.HELP -> HelpPage(settings.hiddenSections)
         }
     }
 }

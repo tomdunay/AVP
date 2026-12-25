@@ -1,5 +1,8 @@
 package com.avp.tv.ui
 
+import androidx.core.content.edit
+import kotlinx.coroutines.withTimeoutOrNull
+import com.avp.tv.data.iptv.ChannelLogos
 import com.avp.tv.data.iptv.ChannelWatch
 import com.avp.tv.ui.modern.topTab
 import com.avp.tv.ui.modern.startTab
@@ -69,6 +72,9 @@ import kotlinx.coroutines.withContext
 import java.util.Collections
 import java.util.UUID
 
+private const val OPENING_LAST = "opening_last_channel"
+private const val OPENING_LAST_MS = 10_000L
+
 class MainViewModel(application: Application) : AndroidViewModel(application), PrefWriter {
 
     private val app = application as AvpApplication
@@ -130,6 +136,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
 
     private val _searchOpen = MutableStateFlow(false)
     val searchOpen: StateFlow<Boolean> = _searchOpen.asStateFlow()
+
+    /** The Help page of the new layout, over whatever page was open. */
+    private val _helpOpen = MutableStateFlow(false)
+    val helpOpen: StateFlow<Boolean> = _helpOpen.asStateFlow()
     val searchQuery = MutableStateFlow("")
 
     private val _liveTab = MutableStateFlow(LiveTab.MINE)
@@ -225,6 +235,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, FolderFocus>?): Boolean = size > 256
     }
     val channelDirectory = ChannelDirectory(app)
+    val channelLogos = ChannelLogos(app) { loadGroups(it) }
+
+    suspend fun learnLogos(data: HomeData) = channelLogos.learn(
+        data.channels.associate { it.fullUri to it.path } + data.recentChannels.associate { it.uri to it.parentPath })
+
     private val health = ChannelHealth(viewModelScope, iptvRepo, _iptvState, channelDirectory, ::showToast)
     private var loadJob: Job? = null
     private var filterJob: Job? = null
@@ -246,6 +261,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
                     if (!s.passwordProtectEnabled || s.appPassword.isBlank()) {
                         _isAppUnlocked.value = true
                     }
+                    if (s.startOnLastChannel) startOnLastChannel()
                     if (s.modernLayout) openTab(startTab(s.hiddenSections)) else {
                     val preferred = if (s.customStartScreenEnabled) s.customStartScreen else NavSection.NETWORK.name
                     val target = NavSection.entries.firstOrNull { it.name == preferred } ?: NavSection.NETWORK
@@ -273,6 +289,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
                     }
                 }
             }
+        }
+    }
+
+    /** Like a television: straight to the channel that was on last. Back leads to the usual first page. */
+    private fun startOnLastChannel() {
+        val prefs = app.getSharedPreferences("startup", android.content.Context.MODE_PRIVATE)
+        // A channel that took the app down must not do so on every start.
+        if (prefs.getBoolean(OPENING_LAST, false)) return prefs.edit { remove(OPENING_LAST) }
+        viewModelScope.launch {
+            _isAppUnlocked.first { it }
+            val last = home.first { it != null }?.recentChannels?.firstOrNull { !isVideoFileUrl(it.uri) } ?: return@launch
+            if (_playbackSession.value != null) return@launch
+            prefs.edit(commit = true) { putBoolean(OPENING_LAST, true) }
+            playRecentChannel(last)
+            withTimeoutOrNull(OPENING_LAST_MS) { _playbackSession.first { it == null } }
+            prefs.edit { remove(OPENING_LAST) }
         }
     }
 
@@ -314,6 +346,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
     }
 
     fun openSearch() {
+        _helpOpen.value = false
         if (_browserState.value.server != null) closeBrowser()
         stopLanDiscovery()
         _searchOpen.value = true
@@ -338,11 +371,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
             TopTab.LIBRARY -> selectSection(NavSection.NETWORK)
             TopTab.SEARCH -> openSearch()
             TopTab.SETTINGS -> selectSection(NavSection.SETTINGS)
+            TopTab.HELP -> _helpOpen.value = true
         }
     }
 
     /** One step back in the new layout. False on the first tab, where Back leaves the app. */
     fun goBack(): Boolean {
+        if (_helpOpen.value) {
+            _helpOpen.value = false
+            return true
+        }
         if (_browserState.value.server != null) return navigateUp()
         val start = startTab(latestSettings.hiddenSections)
         if (_searchOpen.value) {
@@ -464,6 +502,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
 
     fun selectSection(section: NavSection) {
         _selectedSection.value = section
+        _helpOpen.value = false
         groupOrigin = null
         if (_searchOpen.value) closeSearch()
         // Close browser overlay when switching top-level rail sections
@@ -696,6 +735,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
     }
 
     fun playIptvChannel(channel: IptvChannel, siblingChannels: List<IptvChannel>, clickedIndex: Int) {
+        channelLogos.remember(mapOf(channel.streamUrl to channel.logoUrl))
         stopLanDiscovery()
         cancelStreamCheck()
         if (_iptvState.value.searchQuery.isBlank() && _iptvState.value.selectedCountry == channel.country) {
@@ -1266,7 +1306,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
                     uri = session.currentItem.fullUri,
                     title = session.currentItem.name,
                     serverId = session.currentItem.serverId,
-                    parentPath = session.parentPath,
+                    parentPath = session.historyPath,
                     positionMs = 0L,
                     durationMs = 0L,
                     lastPlayedMs = System.currentTimeMillis(),
@@ -1430,7 +1470,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
                     uri = session.currentItem.fullUri,
                     title = session.currentItem.name,
                     serverId = session.currentItem.serverId,
-                    parentPath = session.parentPath,
+                    parentPath = session.historyPath,
                     positionMs = effectivePosition,
                     durationMs = effectiveDuration,
                     lastPlayedMs = System.currentTimeMillis(),

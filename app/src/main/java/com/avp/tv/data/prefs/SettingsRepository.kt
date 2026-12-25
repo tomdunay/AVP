@@ -70,6 +70,9 @@ data class AppSettings(
     /** Home, Live TV and Library along the top, instead of the menu on the left. */
     val modernLayout: Boolean = true,
     val smartChannelSort: Boolean = true,
+    /** Televisions only: the highlighted channel plays small and muted in a corner. */
+    val channelPreview: Boolean = true,
+    val startOnLastChannel: Boolean = false,
     val channelWatch: Map<String, ChannelWatch> = emptyMap()
 ) {
     val activeEnhancementCount: Int
@@ -126,6 +129,8 @@ class SettingsRepository(private val context: Context) {
         val HIGH_CONTRAST = booleanPreferencesKey("high_contrast")
         val HIDDEN_SECTIONS = stringSetPreferencesKey("ui_hidden_sections")
         val SMART_CHANNEL_SORT = booleanPreferencesKey("iptv_smart_channel_sort")
+        val CHANNEL_PREVIEW = booleanPreferencesKey("iptv_channel_preview")
+        val START_ON_LAST_CHANNEL = booleanPreferencesKey("startup_last_channel")
         val CHANNEL_WATCH = stringPreferencesKey("iptv_channel_watch")
         val MODERN_LAYOUT = booleanPreferencesKey("ui_modern_layout")
         val NAV_RAIL_HIDDEN = booleanPreferencesKey("ui_nav_rail_hidden")
@@ -173,6 +178,8 @@ class SettingsRepository(private val context: Context) {
                 navRailHidden = prefs[Keys.NAV_RAIL_HIDDEN] ?: false,
                 modernLayout = prefs[Keys.MODERN_LAYOUT] ?: true,
                 smartChannelSort = prefs[Keys.SMART_CHANNEL_SORT] ?: true,
+                channelPreview = prefs[Keys.CHANNEL_PREVIEW] ?: true,
+                startOnLastChannel = prefs[Keys.START_ON_LAST_CHANNEL] ?: false,
                 channelWatch = ChannelWatch.decode(prefs[Keys.CHANNEL_WATCH])
             )
         }
@@ -243,6 +250,8 @@ class SettingsRepository(private val context: Context) {
             it[Keys.HIGH_CONTRAST] = s.highContrast
             it[Keys.MODERN_LAYOUT] = s.modernLayout
             it[Keys.SMART_CHANNEL_SORT] = s.smartChannelSort
+            it[Keys.CHANNEL_PREVIEW] = s.channelPreview
+            it[Keys.START_ON_LAST_CHANNEL] = s.startOnLastChannel
             it[Keys.SKIP_INTERVAL] = s.skipIntervalSeconds
             it[Keys.RESUME_MODE] = s.resumeMode.name
             it[Keys.SKIP_INTRO] = s.skipIntro

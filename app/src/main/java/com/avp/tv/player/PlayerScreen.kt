@@ -405,6 +405,7 @@ fun PlayerScreen(
     }
     var consumedBackDown by remember { mutableStateOf(false) }
     var consumedCenterDown by remember { mutableStateOf(false) }
+    var okPressPending by remember { mutableStateOf(false) }
 
     // --- Pause-on-Scrub State ---
     var isScrubbing by remember { mutableStateOf(false) }
@@ -941,6 +942,16 @@ fun PlayerScreen(
         }
     }
 
+    val canShowGuide = !isPipMode && !isLocked && session.isIptv && session.playlist.isNotEmpty()
+    LaunchedEffect(canShowGuide) {
+        if (canShowGuide) GuideButton.presses.collect {
+            val open = !hud.showChannelGuide
+            surf.clear()
+            hud.showControls = false
+            hud.showChannelGuide = open
+        }
+    }
+
     BackHandler(enabled = !isPipMode && !isLocked) {
         when {
             hud.isPickerOpen -> {
@@ -1011,12 +1022,17 @@ fun PlayerScreen(
         // Handle single-press BACK directly in preview so HUD/overlays ALWAYS dismiss in 1 click!
         if (code == KeyEvent.KEYCODE_BACK && !hud.isPickerOpen) {
             if (native.action == KeyEvent.ACTION_DOWN) {
-                if (native.repeatCount == 0 && uiState.errorMessage == null && dismissTopOverlay()) {
+                // With nothing playing there is nothing to close first: Back leaves, on release.
+                if (native.repeatCount == 0 && (uiState.errorMessage != null || dismissTopOverlay())) {
                     consumedBackDown = true
                     return true
                 }
             } else if (native.action == KeyEvent.ACTION_UP && consumedBackDown) {
                 consumedBackDown = false
+                if (uiState.errorMessage != null) {
+                    saveCurrentProgress()
+                    onExit()
+                }
                 return true
             }
             return false
@@ -1046,7 +1062,7 @@ fun PlayerScreen(
             return true
         }
 
-        if ((code == KeyEvent.KEYCODE_GUIDE || code == KeyEvent.KEYCODE_TV_CONTENTS_MENU) &&
+        if (isGuideKey(code) &&
             session.isIptv && session.playlist.isNotEmpty()
         ) {
             if (native.action == KeyEvent.ACTION_DOWN && native.repeatCount == 0) {
@@ -1085,6 +1101,13 @@ fun PlayerScreen(
                 (isOk || code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || code == KeyEvent.KEYCODE_SPACE)
             ) {
                 consumedCenterDown = false
+                if (okPressPending) {
+                    okPressPending = false
+                    if (!native.isCanceled) {
+                        controller.togglePlayPause()
+                        pingControls(true)
+                    }
+                }
                 return true
             }
             if (activeScrubDir != 0 &&
@@ -1201,6 +1224,20 @@ fun PlayerScreen(
                         }
                         true
                     } else false
+                } else if (canShowGuide && (!hud.showControls || hud.isProgressBarFocused || isRootFocused)) {
+                    // Holding OK opens the channel guide, so a short press waits for its release to pause.
+                    if (native.repeatCount == 0) {
+                        consumedCenterDown = true
+                        okPressPending = true
+                    } else if (okPressPending) {
+                        okPressPending = false
+                        consumedCenterDown = false
+                        HeldKey.ignoreUntilReleased(code)
+                        surf.clear()
+                        hud.showControls = false
+                        hud.showChannelGuide = true
+                    }
+                    true
                 } else if (!hud.showControls) {
                     if (native.repeatCount == 0) {
                         consumedCenterDown = true
@@ -2006,6 +2043,6 @@ private class PlaybackHud {
 }
 
 /** True for every key that means OK on a remote, keyboard or game controller. */
-private fun isOkKey(keyCode: Int): Boolean =
+internal fun isOkKey(keyCode: Int): Boolean =
     keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER ||
         keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER || keyCode == KeyEvent.KEYCODE_BUTTON_A

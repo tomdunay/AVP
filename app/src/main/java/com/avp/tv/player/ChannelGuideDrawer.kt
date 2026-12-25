@@ -84,6 +84,8 @@ internal fun ChannelGuideDrawer(
     )
     val initialFocus = remember { FocusRequester() }
     val drawerShape = RoundedCornerShape(24.dp)
+    // The guide can open while OK is still held; the rest of that press must not pick a channel.
+    val okPressedHere = remember { booleanArrayOf(false) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -100,11 +102,13 @@ internal fun ChannelGuideDrawer(
                 .onPreviewKeyEvent { event ->
                     val native = event.nativeKeyEvent
                     if (native.action == KeyEvent.ACTION_DOWN && native.repeatCount == 0 &&
-                        (native.keyCode == KeyEvent.KEYCODE_GUIDE ||
-                            native.keyCode == KeyEvent.KEYCODE_TV_CONTENTS_MENU)
+                        isGuideKey(native.keyCode)
                     ) {
                         onDismiss()
                         true
+                    } else if (isOkKey(native.keyCode)) {
+                        if (native.action == KeyEvent.ACTION_DOWN && native.repeatCount == 0) okPressedHere[0] = true
+                        !okPressedHere[0]
                     } else {
                         false
                     }
@@ -255,3 +259,9 @@ internal fun ChannelGuideDrawer(
         }
     }
 }
+
+/** The button with the TV picture on Fire TV remotes. Its code is Amazon's own, so it is looked up by name. */
+private val fireTvGuideKey by lazy { KeyEvent.keyCodeFromString("KEYCODE_LIVE_TV") }
+
+internal fun isGuideKey(code: Int) = code == KeyEvent.KEYCODE_GUIDE || code == KeyEvent.KEYCODE_TV_CONTENTS_MENU ||
+    (code != KeyEvent.KEYCODE_UNKNOWN && code == fireTvGuideKey)

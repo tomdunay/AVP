@@ -1,8 +1,10 @@
 package com.avp.tv
 
 import android.view.KeyEvent
+import com.avp.tv.player.GuideButton
 import com.avp.tv.player.HeldKey
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.os.Bundle
@@ -53,6 +55,16 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean = HeldKey.swallows(event) || super.dispatchKeyEvent(event)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        GuideButton.handle(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        GuideButton.claim(this)
+    }
 
     override fun onStop() {
         super.onStop()

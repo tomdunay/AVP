@@ -20,6 +20,10 @@
         android:name="android.software.leanback"
         android:required="false" />
 
+    <queries>
+        <package android:name="com.amazon.tv.livetv" />
+    </queries>
+
     <application
         android:name=".AvpApplication"
         android:allowBackup="false"
@@ -42,5 +46,18 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- The TV button on Fire TV remotes opens this link. Switched on by AVP only while Amazon's own guide is disabled. -->
+        <activity-alias
+            android:name=".GuideButtonLink"
+            android:enabled="false"
+            android:exported="true"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="livetv" android:host="showGuideButtonContent" />
+            </intent-filter>
+        </activity-alias>
     </application>
 </manifest>

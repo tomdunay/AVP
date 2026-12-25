@@ -1,5 +1,14 @@
 package com.avp.tv.ui.modern
 
+import com.avp.tv.data.iptv.ChannelLogoCache
+import androidx.compose.foundation.Image
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.focusGroup
@@ -90,6 +99,10 @@ internal data class TileItem(
     val wide: Boolean = false,
     /** Line along the top in the color of the channel's source. */
     val stripe: Color? = null,
+    /** Address of the channel's logo, which takes the place of the icon. */
+    val logo: String? = null,
+    /** Live stream to preview while the tile is highlighted. */
+    val preview: String? = null,
     val onHold: (() -> Unit)? = null,
     val onClick: () -> Unit
 )
@@ -133,7 +146,7 @@ internal fun TileRows(page: String, rows: List<TileRow>, memory: MutableMap<Stri
 @Composable
 internal fun PageTile(item: TileItem, modifier: Modifier = Modifier) {
     Surface(
-        onClick = item.onClick, onLongClick = item.onHold, modifier = modifier.height(116.dp),
+        onClick = item.onClick, onLongClick = item.onHold, modifier = modifier.height(116.dp).previewed(item.preview),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
         colors = ClickableSurfaceDefaults.colors(containerColor = AvpColors.SurfaceElevated,
@@ -143,9 +156,13 @@ internal fun PageTile(item: TileItem, modifier: Modifier = Modifier) {
             shape = RoundedCornerShape(14.dp)))
     ) {
         Box(Modifier.fillMaxSize()) {
+            val logo = rememberLogo(item.logo)
+            if (logo != null && item.stripe != null) Box(Modifier.matchParentSize().background(
+                Brush.verticalGradient(listOf(item.stripe.copy(alpha = 0.24f), Color.Transparent))))
             if (item.picture != null) TilePicture(item.picture, Modifier.matchParentSize())
             Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
-                Icon(item.icon, null, Modifier.size(if (item.wide) 32.dp else 24.dp), tint = item.accent)
+                if (logo != null) TileLogo(logo)
+                else Icon(item.icon, null, Modifier.size(if (item.wide) 32.dp else 24.dp), tint = item.accent)
                 Column {
                     Text(item.title, style = if (item.wide) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
                         maxLines = if (item.wide || item.detail.isNotBlank()) 1 else 2, overflow = TextOverflow.Ellipsis)
@@ -159,6 +176,39 @@ internal fun PageTile(item: TileItem, modifier: Modifier = Modifier) {
                 color = AvpColors.Secondary, trackColor = AvpColors.SurfaceFocused, gapSize = 0.dp, drawStopIndicator = {})
         }
     }
+}
+
+@Composable
+private fun rememberLogo(url: String?): ImageBitmap? {
+    if (url == null) return null
+    val context = LocalContext.current
+    var logo by remember(url) { mutableStateOf(ChannelLogoCache.getFromMemory(url)) }
+    LaunchedEffect(url) { if (logo == null) logo = ChannelLogoCache.load(context, url) }
+    return logo
+}
+
+@Composable
+private fun TileLogo(logo: ImageBitmap) {
+    val plate = remember(logo) { if (isDarkLogo(logo)) Color(0xFFE8ECF4) else Color.Transparent }
+    Image(logo, null, Modifier.height(42.dp).widthIn(max = 120.dp).clip(RoundedCornerShape(8.dp)).background(plate)
+        .padding(if (plate == Color.Transparent) 0.dp else 4.dp),
+        contentScale = ContentScale.Fit, alignment = Alignment.CenterStart, filterQuality = FilterQuality.Medium)
+}
+
+/** Dark lettering without a background of its own would vanish on a dark tile. */
+private fun isDarkLogo(logo: ImageBitmap): Boolean {
+    val bitmap = logo.asAndroidBitmap()
+    val samples = ArrayList<Int>(256)
+    for (x in 0 until 16) for (y in 0 until 16) {
+        samples += runCatching { bitmap.getPixel(x * bitmap.width / 16, y * bitmap.height / 16) }.getOrNull() ?: return false
+    }
+    return isDarkArtwork(samples)
+}
+
+internal fun isDarkArtwork(pixels: List<Int>): Boolean {
+    val solid = pixels.filter { (it ushr 24) > 128 }
+    if (solid.isEmpty() || solid.size > pixels.size * 0.9) return false
+    return solid.map { (it shr 16 and 255) * 0.3 + (it shr 8 and 255) * 0.59 + (it and 255) * 0.11 }.average() < 70
 }
 
 /** [needsOk] is for choices that open a dialog: those must not pop up while passing by. */

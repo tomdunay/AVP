@@ -2,7 +2,6 @@ package com.avp.tv.ui.modern
 
 import android.os.SystemClock
 import com.avp.tv.ui.iptv.SearchCheckState
-import android.content.pm.PackageManager
 import androidx.compose.ui.platform.LocalContext
 import android.view.KeyEvent
 import androidx.compose.foundation.BorderStroke
@@ -99,8 +98,8 @@ internal fun SearchPage(model: MainViewModel, hiddenChannels: Set<String>, showF
         model.searchCheck.run(found, (typedAt + 470L - SystemClock.elapsedRealtime()).coerceAtLeast(0L)) { check = it }
     }
 
-    val packages = LocalContext.current.packageManager
-    val onTv = remember { packages.hasSystemFeature(PackageManager.FEATURE_LEANBACK) || !packages.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN) }
+    val context = LocalContext.current
+    val onTv = remember { context.isTv }
     // The TV's own keyboard, for speaking a search or for other alphabets.
     var systemKeyboard by remember { mutableStateOf(false) }
     val keypad = onTv && !systemKeyboard
@@ -235,7 +234,7 @@ internal fun SearchPage(model: MainViewModel, hiddenChannels: Set<String>, showF
                 itemsIndexed(channels, key = { _, channel -> "tv:${channel.streamUrl}" }) { position, channel ->
                     ResultRow(Icons.Rounded.LiveTv, channel.name,
                         listOf(IptvSource.displayName(channel.country), channel.category).filter { it.isNotBlank() }.distinct().joinToString("  ·  "),
-                        SourceColors.of(channel.country), mark("tv:${channel.streamUrl}"), { heldChannel = channel }) {
+                        SourceColors.of(channel.country), mark("tv:${channel.streamUrl}").previewed(channel.streamUrl), { heldChannel = channel }) {
                         model.playIptvChannel(channel, channels, position)
                     }
                 }

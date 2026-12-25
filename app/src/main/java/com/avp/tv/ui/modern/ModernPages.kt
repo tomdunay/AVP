@@ -1,5 +1,6 @@
 package com.avp.tv.ui.modern
 
+import com.avp.tv.ui.HomeData
 import com.avp.tv.ui.theme.LocalKeepFocus
 import com.avp.tv.data.db.isChannel
 import androidx.compose.foundation.layout.*
@@ -42,6 +43,12 @@ import com.avp.tv.ui.theme.AvpColors
 private fun timeLeft(entry: WatchHistoryEntity): String {
     val minutes = ((entry.durationMs - entry.positionMs) / 60_000L).coerceAtLeast(1L).toInt()
     return if (minutes >= 60) str(R.string.time_left_hours, minutes / 60, minutes % 60) else str(R.string.time_left_minutes, minutes)
+}
+
+@Composable
+private fun channelLogos(model: MainViewModel, data: HomeData): Map<String, String> {
+    LaunchedEffect(data.channels, data.recentChannels) { model.learnLogos(data) }
+    return model.channelLogos.byUrl.collectAsStateWithLifecycle().value
 }
 
 private fun favoriteName(favorite: FavoriteEntity) = when {
@@ -112,6 +119,7 @@ private fun ClearRecentDialog(model: MainViewModel, onDismiss: () -> Unit) = Avp
 @Composable
 internal fun ModernHome(model: MainViewModel) {
     val data = model.home.collectAsStateWithLifecycle().value ?: return
+    val logos = channelLogos(model, data)
     var heldVideo by remember { mutableStateOf<WatchHistoryEntity?>(null) }
     var heldFavorite by remember { mutableStateOf<FavoriteEntity?>(null) }
     var heldRecent by remember { mutableStateOf<WatchHistoryEntity?>(null) }
@@ -129,12 +137,12 @@ internal fun ModernHome(model: MainViewModel) {
         }),
         if (data.channels.isNotEmpty()) TileRow(str(R.string.my_channels), data.channels.map { channel ->
             TileItem("fav:${channel.id}", Icons.Rounded.LiveTv, channel.alias, channel.path, SourceColors.of(channel.path),
-                stripe = SourceColors.of(channel.path),
+                stripe = SourceColors.of(channel.path), logo = logos[channel.fullUri], preview = channel.fullUri,
                 onHold = { heldFavorite = channel }) { model.playFavoriteChannel(channel) }
         } + TileItem("live", Icons.Rounded.GridView, str(R.string.all_channels)) { model.openLiveTv() })
         else TileRow(str(R.string.recent_channels), data.recentChannels.take(10).map { entry ->
             TileItem("video:${entry.uri}", Icons.Rounded.LiveTv, entry.title, entry.parentPath, SourceColors.of(entry.parentPath),
-                stripe = SourceColors.of(entry.parentPath), onHold = { heldRecent = entry }) { model.playRecentChannel(entry) }
+                stripe = SourceColors.of(entry.parentPath), logo = logos[entry.uri], preview = entry.uri, onHold = { heldRecent = entry }) { model.playRecentChannel(entry) }
         }),
         TileRow(str(R.string.nav_favorites), data.places.map { place ->
             placeTile(place, { heldFavorite = place }) { model.openFavorite(place) }
@@ -248,6 +256,7 @@ internal fun LiveTvNote(model: MainViewModel, modifier: Modifier, short: Boolean
 @Composable
 internal fun ModernLiveTv(model: MainViewModel, onChannelLists: () -> Unit, browse: @Composable () -> Unit) {
     val data = model.home.collectAsStateWithLifecycle().value ?: return
+    val logos = channelLogos(model, data)
     val tab by model.liveTab.collectAsStateWithLifecycle()
     val state by model.iptvState.collectAsStateWithLifecycle()
     val choosing = remember { mutableStateOf(false) }
@@ -280,7 +289,7 @@ internal fun ModernLiveTv(model: MainViewModel, onChannelLists: () -> Unit, brow
                 LiveTab.BROWSE -> browse()
                 LiveTab.MINE -> ChannelGrid("mine", data.channels.map { channel ->
                     TileItem("fav:${channel.id}", Icons.Rounded.LiveTv, channel.alias, channel.path,
-                        SourceColors.of(channel.path), stripe = SourceColors.of(channel.path), onHold = { heldFavorite = channel }) { model.playFavoriteChannel(channel) }
+                        SourceColors.of(channel.path), stripe = SourceColors.of(channel.path), logo = logos[channel.fullUri], preview = channel.fullUri, onHold = { heldFavorite = channel }) { model.playFavoriteChannel(channel) }
                 }, str(R.string.no_my_channels), model)
                 LiveTab.RECENT -> Column {
                     if (data.recentChannels.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 4.dp), Arrangement.End) {
@@ -288,7 +297,7 @@ internal fun ModernLiveTv(model: MainViewModel, onChannelLists: () -> Unit, brow
                     }
                     ChannelGrid("recent", data.recentChannels.map { entry ->
                     TileItem("video:${entry.uri}", Icons.Rounded.LiveTv, entry.title, entry.parentPath,
-                        SourceColors.of(entry.parentPath), stripe = SourceColors.of(entry.parentPath), onHold = { heldRecent = entry }) { model.playRecentChannel(entry) }
+                        SourceColors.of(entry.parentPath), stripe = SourceColors.of(entry.parentPath), logo = logos[entry.uri], preview = entry.uri, onHold = { heldRecent = entry }) { model.playRecentChannel(entry) }
                     }, str(R.string.no_recent_channels), model)
                 }
             }

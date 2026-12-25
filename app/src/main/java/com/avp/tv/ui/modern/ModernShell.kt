@@ -1,5 +1,6 @@
 package com.avp.tv.ui.modern
 
+import com.avp.tv.data.prefs.AppSettings
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.focusGroup
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -32,13 +34,14 @@ internal enum class TopTab(@param:StringRes val labelRes: Int) {
     LIVE(R.string.nav_live_tv),
     LIBRARY(R.string.nav_library),
     SEARCH(R.string.nav_search),
-    SETTINGS(R.string.nav_settings);
+    SETTINGS(R.string.nav_settings),
+    HELP(R.string.nav_help);
 
     /** Stored beside the hidden entries of the classic menu, which has its own switches. */
     val hiddenKey get() = "TOP_$name"
 
-    /** Settings is where a hidden entry is brought back. */
-    val canHide get() = this != SETTINGS
+    /** Settings is where a hidden entry is brought back, and Help says so. */
+    val canHide get() = this != SETTINGS && this != HELP
 
     fun isShown(hidden: Set<String>) = !canHide || hiddenKey !in hidden
 }
@@ -46,7 +49,9 @@ internal enum class TopTab(@param:StringRes val labelRes: Int) {
 /** Where the app opens and where Back ends up: the first entry that is not hidden. */
 internal fun startTab(hidden: Set<String>) = TopTab.entries.first { it.isShown(hidden) }
 
-internal fun topTab(section: NavSection, browsing: Boolean, searching: Boolean): TopTab = when {
+internal fun topTab(section: NavSection, browsing: Boolean, searching: Boolean, helping: Boolean = false): TopTab = when {
+    // Help lies over the open page, which is still there after Back.
+    helping -> TopTab.HELP
     browsing -> TopTab.LIBRARY
     searching -> TopTab.SEARCH
     section == NavSection.HOME -> TopTab.HOME
@@ -67,6 +72,8 @@ internal fun ModernShell(
     onExpandPip: () -> Unit,
     onClosePip: () -> Unit,
     /** A line about the open page, in the empty part of the menu. The flag asks for a short one. */
+    /** Set where highlighted channels are previewed. */
+    previews: AppSettings? = null,
     note: @Composable (Modifier, Boolean) -> Unit = { modifier, _ -> Spacer(modifier) },
     page: @Composable () -> Unit
 ) {
@@ -81,7 +88,8 @@ internal fun ModernShell(
         delay(150)
         runCatching { tabFocus.requestFocus() }
     }
-    BoxWithConstraints(Modifier.fillMaxSize().onFocusChanged { hasFocus = it.hasFocus }) {
+    val preview = remember(previews == null) { if (previews == null) null else PreviewTarget() }
+    CompositionLocalProvider(LocalPreviewTarget provides preview) { BoxWithConstraints(Modifier.fillMaxSize().onFocusChanged { hasFocus = it.hasFocus }) {
         val narrow = maxWidth < 600.dp
         Column {
             @Suppress("DEPRECATION")
@@ -116,11 +124,14 @@ internal fun ModernShell(
                 }
                 tab(TopTab.SEARCH, Icons.Rounded.Search, narrow)
                 tab(TopTab.SETTINGS, Icons.Rounded.Settings, narrow)
+                tab(TopTab.HELP, Icons.AutoMirrored.Rounded.HelpOutline, iconOnly = true)
             }
             if (narrow) note(Modifier.padding(horizontal = 24.dp), false)
             Box(Modifier.weight(1f).fillMaxWidth().focusRequester(pageFocus).focusGroup()) { page() }
         }
-    }
+        // One video at a time: the small player already uses the corner and the decoder.
+        if (preview != null && previews != null && pipTitle == null) ChannelPreview(preview, previews)
+    } }
 }
 
 @OptIn(ExperimentalTvMaterial3Api::class)

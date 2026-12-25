@@ -1,5 +1,6 @@
 package com.avp.tv.ui.settings
 
+import com.avp.tv.ui.modern.isTv
 import com.avp.tv.ui.modern.TopTab
 import com.avp.tv.ui.settings.SettingsGroup.CLASSIC
 import com.avp.tv.ui.settings.SettingsGroup.ADVANCED
@@ -96,6 +97,8 @@ fun SettingsScreen(
     val canShareAvp = remember(context) { ShareSupport.isAvailable(context) }
 
     val modern = LocalModernUi.current
+    val tvContext = LocalContext.current
+    val onTv = remember { tvContext.isTv }
     var category by rememberSaveable { mutableStateOf(APPEARANCE) }
     fun LazyListScope.entry(group: SettingsGroup, content: @Composable LazyItemScope.() -> Unit) {
         if (if (modern) group == category else true) item(content = content)
@@ -249,6 +252,18 @@ fun SettingsScreen(
                 checked = settings.smartChannelSort,
                 onClick = { prefs.setPref(Keys.SMART_CHANNEL_SORT, !settings.smartChannelSort) }
             )
+        }
+
+        entry(LIVE) {
+            SettingToggleRow(str(R.string.start_last_channel), str(R.string.start_last_channel_sub), settings.startOnLastChannel) {
+                prefs.setPref(Keys.START_ON_LAST_CHANNEL, !settings.startOnLastChannel)
+            }
+        }
+
+        if (modern && onTv) entry(LIVE) {
+            SettingToggleRow(str(R.string.channel_preview), str(R.string.channel_preview_sub), settings.channelPreview) {
+                prefs.setPref(Keys.CHANNEL_PREVIEW, !settings.channelPreview)
+            }
         }
 
         entry(LIVE) {

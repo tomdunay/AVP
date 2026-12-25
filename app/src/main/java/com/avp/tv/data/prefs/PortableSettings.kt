@@ -11,6 +11,8 @@ object PortableSettings {
         put("contrast", s.highContrast)
         put("modern", s.modernLayout)
         put("smartSort", s.smartChannelSort)
+        put("preview", s.channelPreview)
+        put("lastChannel", s.startOnLastChannel)
         put("skip", s.skipIntervalSeconds)
         put("resume", s.resumeMode.name)
         put("skipIntro", s.skipIntro)
@@ -33,6 +35,8 @@ object PortableSettings {
             highContrast = json.getBoolean("contrast"),
             modernLayout = json.optBoolean("modern", true),
             smartChannelSort = json.optBoolean("smartSort", true),
+            channelPreview = json.optBoolean("preview", true),
+            startOnLastChannel = json.optBoolean("lastChannel", false),
             skipIntervalSeconds = json.getInt("skip").also { require(it in listOf(5, 10, 15, 30, 60)) },
             resumeMode = ResumeMode.valueOf(json.getString("resume")),
             skipIntro = json.optBoolean("skipIntro", true),
