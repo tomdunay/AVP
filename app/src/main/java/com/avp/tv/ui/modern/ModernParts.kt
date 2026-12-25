@@ -36,7 +36,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.*
-import com.avp.tv.ui.home.TilePicture
+import com.avp.tv.ui.browser.TilePicture
 import com.avp.tv.ui.theme.AvpColors
 import com.avp.tv.ui.theme.Surface
 

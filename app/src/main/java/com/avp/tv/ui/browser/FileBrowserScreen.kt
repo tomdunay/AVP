@@ -4,7 +4,6 @@ import androidx.compose.material.icons.rounded.MoreHoriz
 import com.avp.tv.ui.components.onMenuKey
 import com.avp.tv.ui.components.MenuOption
 import com.avp.tv.ui.components.OptionsDialog
-import com.avp.tv.ui.theme.LocalModernUi
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -124,7 +123,6 @@ fun FileBrowserScreen(
 
     var showSearchBar by remember { mutableStateOf(state.searchQuery.isNotEmpty()) }
     val searchFocusRequester = remember { FocusRequester() }
-    val modern = LocalModernUi.current
     var showOptions by remember { mutableStateOf(false) }
     var showSortDialog by remember { mutableStateOf(false) }
     var hideWatched by remember { mutableStateOf(false) }
@@ -237,8 +235,8 @@ fun FileBrowserScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Transparent)
-            .onMenuKey(modern) { showOptions = true }
-            .padding(horizontal = 24.dp, vertical = if (modern) 6.dp else 16.dp)
+            .onMenuKey(true) { showOptions = true }
+            .padding(horizontal = 24.dp, vertical = 6.dp)
     ) {
         // --- Top Header: Back + Breadcrumbs + Action Pills ---
         AdaptiveHeader(heading = {
@@ -301,58 +299,7 @@ fun FileBrowserScreen(
                 )
             }
 
-            if (modern) {
-                AvpTextPill(Icons.Rounded.MoreHoriz, str(R.string.options)) { showOptions = true }
-                return@AdaptiveHeader
-            }
-
-            if (watchedCount > 0 || hideWatched) {
-                AvpTextPill(
-                    icon = Icons.Rounded.CheckCircle,
-                    label = if (hideWatched) str(R.string.watched_hidden) else str(R.string.hide_watched_count, watchedCount),
-                    tint = if (hideWatched) AvpColors.Secondary else AvpColors.TextSecondary,
-                    onClick = { hideWatched = !hideWatched }
-                )
-            }
-
-            AvpTextPill(
-                icon = if (isCurrentFolderPinned) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                label = if (isCurrentFolderPinned) str(R.string.pinned) else str(R.string.action_pin),
-                tint = if (isCurrentFolderPinned) AvpColors.FavoriteGold else AvpColors.TextPrimary,
-                onClick = onTogglePinCurrentFolder
-            )
-
-            AvpTextPill(
-                icon = Icons.AutoMirrored.Rounded.Sort,
-                label = state.sortOrder.shortLabel,
-                onClick = { showSortDialog = true }
-            )
-
-            AvpIconPill(
-                icon = if (state.viewMode == ViewMode.LIST) Icons.Rounded.GridView else Icons.AutoMirrored.Rounded.ViewList,
-                contentDescription = str(R.string.cd_toggle_view),
-                onClick = onToggleViewMode
-            )
-
-            AvpIconPill(
-                icon = Icons.Rounded.Search,
-                contentDescription = str(R.string.cd_filter),
-                tint = if (showSearchBar || state.searchQuery.isNotEmpty()) AvpColors.Primary else AvpColors.TextPrimary,
-                onClick = {
-                    showSearchBar = !showSearchBar
-                    if (!showSearchBar && state.searchQuery.isNotEmpty()) {
-                        onSearchQueryChange("")
-                    }
-                }
-            )
-
-            AvpIconPill(icon = Icons.Rounded.Movie, contentDescription = str(R.string.library),
-                onClick = { library = true })
-            AvpIconPill(
-                icon = Icons.Rounded.Refresh,
-                contentDescription = str(R.string.cd_refresh),
-                onClick = onRefresh
-            )
+            AvpTextPill(Icons.Rounded.MoreHoriz, str(R.string.options)) { showOptions = true }
         }
 
         // Optional Filter Input Bar
@@ -409,8 +356,8 @@ fun FileBrowserScreen(
                     val refused = listOf("LOGON", "ACCESS_DENIED", "password", "auth").any { state.errorMessage.contains(it, true) }
                     AvpErrorState(
                         title = str(R.string.could_not_load_folder),
-                        message = if (modern) str(if (refused) R.string.folder_refused else R.string.folder_unreachable,
-                            state.server?.name.orEmpty()) else state.errorMessage,
+                        message = str(if (refused) R.string.folder_refused else R.string.folder_unreachable,
+                            state.server?.name.orEmpty()),
                         onRetry = onRefresh
                     )
                 }
@@ -557,7 +504,7 @@ fun FileBrowserScreen(
             onFolderOptions = {
                 contextItem = null
                 showOptions = true
-            }.takeIf { modern }
+            }
         )
     }
 

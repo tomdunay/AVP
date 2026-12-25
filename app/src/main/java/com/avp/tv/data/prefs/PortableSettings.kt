@@ -9,7 +9,6 @@ object PortableSettings {
         put("avpSettings", 1)
         put("scale", s.interfaceScale)
         put("contrast", s.highContrast)
-        put("modern", s.modernLayout)
         put("smartSort", s.smartChannelSort)
         put("preview", s.channelPreview)
         put("lastChannel", s.startOnLastChannel)
@@ -24,7 +23,6 @@ object PortableSettings {
         put("network", s.networkCacheMs)
         put("live", s.iptvBufferMs)
         put("adaptive", s.autoLowerBitrate)
-        put("bitstream", s.showBitstreamSelector)
     }.toString(2)
 
     fun decode(text: String): AppSettings {
@@ -33,7 +31,6 @@ object PortableSettings {
         return AppSettings(
             interfaceScale = json.getInt("scale").also { require(it in 90..120) },
             highContrast = json.getBoolean("contrast"),
-            modernLayout = json.optBoolean("modern", true),
             smartChannelSort = json.optBoolean("smartSort", true),
             channelPreview = json.optBoolean("preview", true),
             startOnLastChannel = json.optBoolean("lastChannel", false),
@@ -47,8 +44,7 @@ object PortableSettings {
             iptvChannelGridView = json.getBoolean("grid"),
             networkCacheMs = json.getInt("network").also { require(it in 500..6000) },
             iptvBufferMs = json.getInt("live").also { require(it in 500..15000) },
-            autoLowerBitrate = json.getBoolean("adaptive"),
-            showBitstreamSelector = json.optBoolean("bitstream", false)
+            autoLowerBitrate = json.getBoolean("adaptive")
         )
     }
 }

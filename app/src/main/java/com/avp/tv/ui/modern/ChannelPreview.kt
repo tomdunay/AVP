@@ -60,7 +60,7 @@ internal class PreviewTarget {
     }
 }
 
-/** Null where there are no previews: on tablets, in the classic layout, or when switched off. */
+/** Null where there are no previews: on tablets, or when switched off. */
 internal val LocalPreviewTarget = staticCompositionLocalOf<PreviewTarget?> { null }
 
 /** Plays the live channel at [url] in the corner while this item stays highlighted. */

@@ -101,7 +101,10 @@ class PlayerHudTest {
         press(Key.DirectionLeft)
         press(Key.DirectionDown)
         capture("tools")
-        repeat(7) { press(Key.DirectionRight) }
+        press(Key.DirectionRight)
+        compose.onNode(hasText(context.getString(R.string.more)) and isFocused()).assertIsDisplayed()
+        press(Key.DirectionCenter)
+        repeat(8) { press(Key.DirectionRight) }
         compose.onNode(hasText(context.getString(R.string.scale_auto), substring = true) and isFocused())
             .assertIsDisplayed()
         press(Key.DirectionUp)

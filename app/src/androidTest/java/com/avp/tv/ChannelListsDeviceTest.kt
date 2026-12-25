@@ -138,7 +138,8 @@ class ChannelListsDeviceTest {
             }
         }
         compose.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
-        compose.onNodeWithText("Add to list").performClick()
+        compose.onNodeWithText(app.getString(R.string.more)).performClick()
+        compose.onNodeWithText("Add to list").performScrollTo().performClick()
         compose.onNodeWithText("Sports", substring = true).performClick()
         compose.onNodeWithText("News").performClick()
         Assert.assertEquals(listOf(item), lists.value.lists["News"])

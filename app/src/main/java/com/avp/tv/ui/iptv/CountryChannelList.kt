@@ -4,7 +4,6 @@ import com.avp.tv.ui.modern.previewed
 import androidx.compose.foundation.shape.CircleShape
 import com.avp.tv.ui.modern.SourceColors
 import androidx.compose.ui.graphics.FilterQuality
-import com.avp.tv.ui.theme.LocalModernUi
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -180,7 +179,7 @@ internal fun CountryChannelList(
         )
     }
 
-    val stripe = if (LocalModernUi.current) remember(group.country) { SourceColors.of(group.country) } else null
+    val stripe = remember(group.country) { SourceColors.of(group.country) }
     Column(modifier = Modifier.fillMaxSize()) {
         if (availableCategories.size >= 2) {
             LazyRow(
@@ -434,9 +433,8 @@ internal fun ChannelStatusBadge(
     compact: Boolean = false
 ) {
     // "Unknown" on every channel says nothing.
-    val modern = LocalModernUi.current
-    if (modern && !isDead && !isHidden && !isAlive) return
-    if (modern && !isHidden) {
+    if (!isDead && !isHidden && !isAlive) return
+    if (!isHidden) {
         val color = if (isDead) AvpColors.Danger else if (isSlow) SourceColors.Slow else SourceColors.Works
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(if (compact) 8.dp else 10.dp).background(color, CircleShape))
@@ -445,36 +443,15 @@ internal fun ChannelStatusBadge(
         }
         return
     }
-    val bgColor = when {
-        isHidden -> AvpColors.TextMuted.copy(alpha = 0.22f)
-        isDead -> AvpColors.Danger.copy(alpha = 0.2f)
-        isAlive -> AvpColors.Secondary.copy(alpha = 0.16f)
-        else -> AvpColors.TextMuted.copy(alpha = 0.16f)
-    }
-    val fgColor = when {
-        isHidden -> AvpColors.TextSecondary
-        isDead -> AvpColors.Danger
-        isAlive -> AvpColors.Secondary
-        else -> AvpColors.TextMuted
-    }
-    val label = when {
-        isHidden -> str(R.string.badge_hidden)
-        isDead -> str(R.string.badge_offline)
-        isAlive -> str(R.string.badge_live)
-        else -> str(R.string.badge_unknown)
-    }
-    Box(
-        modifier = Modifier
+    Text(
+        str(R.string.badge_hidden),
+        Modifier
             .clip(RoundedCornerShape(if (compact) 5.dp else 6.dp))
-            .background(bgColor)
-            .padding(horizontal = if (compact) 6.dp else 8.dp, vertical = if (compact) 2.dp else 3.dp)
-    ) {
-        Text(
-            text = label,
-            style = if (compact || isHidden) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
-            color = fgColor
-        )
-    }
+            .background(AvpColors.TextMuted.copy(alpha = 0.22f))
+            .padding(horizontal = if (compact) 6.dp else 8.dp, vertical = if (compact) 2.dp else 3.dp),
+        color = AvpColors.TextSecondary,
+        style = MaterialTheme.typography.labelSmall
+    )
 }
 
 @Composable

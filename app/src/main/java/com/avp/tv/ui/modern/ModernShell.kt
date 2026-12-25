@@ -37,7 +37,7 @@ internal enum class TopTab(@param:StringRes val labelRes: Int) {
     SETTINGS(R.string.nav_settings),
     HELP(R.string.nav_help);
 
-    /** Stored beside the hidden entries of the classic menu, which has its own switches. */
+    /** The prefix keeps it apart from entries an older version stored in the same place. */
     val hiddenKey get() = "TOP_$name"
 
     /** Settings is where a hidden entry is brought back, and Help says so. */
@@ -60,7 +60,7 @@ internal fun topTab(section: NavSection, browsing: Boolean, searching: Boolean, 
     else -> TopTab.LIBRARY
 }
 
-/** The new layout: the menu along the top, and the current page below it. */
+/** The menu along the top, and the current page below it. */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun ModernShell(

@@ -1,31 +1,14 @@
 package com.avp.tv.player
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.tv.material3.ExperimentalTvMaterial3Api
-import androidx.tv.material3.Icon
-import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Text
 import com.avp.tv.R
 import com.avp.tv.i18n.str
 import com.avp.tv.ui.components.AvpContextDialog
@@ -219,40 +202,6 @@ internal suspend fun fetchHlsVariants(streamUrl: String): List<BitstreamOption> 
         emptyList()
     } finally {
         conn?.disconnect()
-    }
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-internal fun HudBitrateBadge(
-    label: String,
-    modifier: Modifier = Modifier
-) {
-    val shape = RoundedCornerShape(24.dp)
-    Row(
-        modifier = modifier
-            .heightIn(min = 42.dp)
-            .clip(shape)
-            .background(Color.White.copy(alpha = 0.06f))
-            .border(1.dp, HudHairline, shape)
-            .padding(horizontal = 13.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp)
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.HighQuality,
-            contentDescription = null,
-            tint = AvpColors.TextSecondary,
-            modifier = Modifier.size(18.dp)
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Medium,
-            color = AvpColors.TextSecondary,
-            maxLines = 1,
-            softWrap = false
-        )
     }
 }
 

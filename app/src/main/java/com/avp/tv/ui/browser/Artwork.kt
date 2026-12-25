@@ -1,5 +1,8 @@
 package com.avp.tv.ui.browser
 
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -171,4 +174,14 @@ internal fun ArtworkActions(source: String, dismiss: () -> Unit) {
             dismiss()
         }
     }
+}
+
+/** The video's picture, darkened towards the bottom so text stays readable over it. */
+@Composable
+internal fun TilePicture(source: String, modifier: Modifier) {
+    val picture = rememberVideoPicture(source) ?: return
+    Image(remember(picture) { picture.asImageBitmap() }, null, modifier.drawWithContent {
+        drawContent()
+        drawRect(Brush.verticalGradient(listOf(Color(0x80000000), Color(0xD9000000))))
+    }, contentScale = ContentScale.Crop)
 }

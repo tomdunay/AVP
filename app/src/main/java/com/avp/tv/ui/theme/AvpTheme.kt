@@ -16,9 +16,6 @@ import androidx.tv.material3.darkColorScheme
 /** True while a page must leave the highlight where it is, because the user is stepping through what to open. */
 internal val LocalKeepFocus = staticCompositionLocalOf { { false } }
 
-/** True in the new layout. Shared pieces use it to show plainer names, fewer badges and fewer buttons. */
-internal val LocalModernUi = staticCompositionLocalOf { false }
-
 internal val LocalHighContrast = staticCompositionLocalOf { false }
 
 object AvpColors {
@@ -26,7 +23,6 @@ object AvpColors {
     val Surface = Color(0xFF121824)
     val SurfaceElevated = Color(0xFF1A2233)
     val SurfaceFocused = Color(0xFF22304C)
-    val SurfaceGlass = Color(0xD9121824)
     val Primary = Color(0xFF4F8CFF)
     val PrimaryGlow = Color(0xFF7AA9FF)
     val Secondary = Color(0xFF38D9A9)
@@ -39,7 +35,6 @@ object AvpColors {
 
     /** Dark text and icons on a bright [Primary] or [Secondary] button. */
     val OnAccent = Color(0xFF061124)
-    val PipAccent = Color(0xFF9B7BFF)
     val Watched = Color(0xFF4ADE80)
 
     val AmbientBackdrop = Brush.linearGradient(

@@ -7,7 +7,6 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
@@ -19,9 +18,8 @@ import androidx.tv.material3.Text
 import com.avp.tv.data.db.AvpDatabase
 import com.avp.tv.data.db.WatchHistoryEntity
 import com.avp.tv.ui.components.*
-import com.avp.tv.ui.home.ResumeCard
 import com.avp.tv.ui.iptv.ChannelDirectory
-import com.avp.tv.ui.recent.ContinueWatchingScreen
+import com.avp.tv.ui.recent.HistoryActions
 import com.avp.tv.ui.theme.AvpTheme
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -68,29 +66,15 @@ class AvpDeviceTest {
         }
     }
 
-    @Test fun continueOpensNetworkFolderByButtonAndLongPress() {
+    @Test fun heldVideoOpensItsNetworkFolder() {
         val entry = WatchHistoryEntity("smb://nas/TV/sample.mkv", "Example", 0, "", 754000L, 2756000L)
         val opened = mutableListOf<WatchHistoryEntity>()
         val label = ApplicationProvider.getApplicationContext<Context>().getString(R.string.open_folder)
         compose.setContent {
-            AvpTheme {
-                ContinueWatchingScreen(
-                    history = listOf(entry), onResume = { fail("Unexpected playback") },
-                    onOpenFolder = { opened.add(it) }, onRemoveItem = {}, onDeleteItem = {}, onClearHistory = {}
-                )
-            }
+            AvpTheme { HistoryActions(entry, {}, { opened.add(it) }, { fail("Unexpected removal") }, { fail("Unexpected deletion") }) }
         }
-        compose.onNodeWithContentDescription(label).performClick()
-        compose.onNodeWithText(entry.title).performSemanticsAction(SemanticsActions.OnLongClick)
         compose.onNodeWithText(label).assertIsDisplayed().performClick()
-        compose.runOnIdle { assertEquals(listOf(entry, entry), opened) }
-    }
-
-    @Test fun resumeLabelShowsBothTimes() {
-        val entry = WatchHistoryEntity("sample", "Example", 1, "/", 754000L, 2756000L)
-        compose.setContent { AvpTheme { ResumeCard(entry) {} } }
-        compose.onNodeWithText("12:34", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("45:56", substring = true).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(listOf(entry), opened) }
     }
 
     @Test fun narrowToolbarKeepsLastActionReachable() {

@@ -1,8 +1,6 @@
 package com.avp.tv.ui
 
-import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
-import com.avp.tv.R
 import com.avp.tv.data.db.FavoriteEntity
 import com.avp.tv.data.db.isCountry
 import com.avp.tv.data.model.FileFormatUtils
@@ -14,26 +12,12 @@ import com.avp.tv.data.model.NetworkFileItem
 import com.avp.tv.data.model.NetworkServer
 import com.avp.tv.data.model.SortOrder
 import com.avp.tv.data.model.ViewMode
-import com.avp.tv.i18n.str
 import kotlinx.coroutines.flow.map
 
-enum class NavSection(@param:StringRes val labelRes: Int) {
-    HOME(R.string.nav_home),
-    FAVORITES(R.string.nav_favorites),
-    NETWORK(R.string.nav_network),
-    RECENT(R.string.nav_recent),
-    IPTV(R.string.nav_iptv),
-    SETTINGS(R.string.nav_settings);
+/** What is open under the top menu; Search and Help lie over it. */
+enum class NavSection { HOME, NETWORK, IPTV, SETTINGS }
 
-    val label: String get() = str(labelRes)
-
-    fun visibleInRail(hidden: Set<String>) = this == SETTINGS || name !in hidden
-
-    fun visibleOrFallback(hidden: Set<String>): NavSection =
-        if (visibleInRail(hidden)) this else entries.first { it.visibleInRail(hidden) }
-}
-
-/** The pages of Live TV in the new layout. */
+/** The pages of Live TV. */
 enum class LiveTab { MINE, RECENT, BROWSE }
 
 /** Everything Home, Live TV and Library show from the database, once it has all been read. */
@@ -86,7 +70,6 @@ data class IptvUiState(
     val isBackgroundUpdating: Boolean = false,
     val lastUpdatedMs: Long = 0L,
     val errorMessage: String? = null,
-    val searchQuery: String = "",
     val savedChannelIndexByCountry: Map<String, Int> = emptyMap(),
     /** The channel itself: pinning one, or finding one offline, changes positions in the list. */
     val savedChannelUrlByCountry: Map<String, String> = emptyMap(),

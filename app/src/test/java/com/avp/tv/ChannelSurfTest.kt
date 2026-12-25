@@ -145,11 +145,10 @@ class ChannelSurfTest {
         assertEquals("750 kbps", formatBitrateMbps(0.75f))
     }
 
-    @Test fun bitstreamSettingDefaultsOffAndRoundTrips() {
-        assertFalse(AppSettings().showBitstreamSelector)
-        val encoded = PortableSettings.encode(AppSettings(showBitstreamSelector = true))
-        assertTrue(PortableSettings.decode(encoded).showBitstreamSelector)
-        val legacy = org.json.JSONObject(encoded).apply { remove("bitstream") }.toString()
-        assertFalse(PortableSettings.decode(legacy).showBitstreamSelector)
+    @Test fun settingsFromOlderVersionsStillImport() {
+        val saved = AppSettings(interfaceScale = 110, startOnLastChannel = true)
+        // Settings that no longer exist.
+        val old = org.json.JSONObject(PortableSettings.encode(saved)).put("modern", false).put("bitstream", true).toString()
+        assertEquals(saved, PortableSettings.decode(old))
     }
 }

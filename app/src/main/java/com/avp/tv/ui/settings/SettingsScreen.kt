@@ -2,7 +2,6 @@ package com.avp.tv.ui.settings
 
 import com.avp.tv.ui.modern.isTv
 import com.avp.tv.ui.modern.TopTab
-import com.avp.tv.ui.settings.SettingsGroup.CLASSIC
 import com.avp.tv.ui.settings.SettingsGroup.ADVANCED
 import com.avp.tv.ui.settings.SettingsGroup.LIBRARY
 import com.avp.tv.ui.settings.SettingsGroup.LIVE
@@ -15,7 +14,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.annotation.StringRes
 import com.avp.tv.ui.modern.ChipBar
 import com.avp.tv.ui.modern.Chip
-import com.avp.tv.ui.theme.LocalModernUi
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -25,9 +23,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -41,8 +37,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.ExperimentalTvMaterial3Api
-import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Text
 import com.avp.tv.R
 import com.avp.tv.data.model.ColorPreset
 import com.avp.tv.data.model.SharpeningLevel
@@ -52,7 +46,6 @@ import com.avp.tv.data.prefs.SettingsRepository.Keys
 import com.avp.tv.data.share.ShareSupport
 import com.avp.tv.i18n.AppLanguage
 import com.avp.tv.i18n.str
-import com.avp.tv.ui.NavSection
 import com.avp.tv.ui.components.AvpConfirmDialog
 import com.avp.tv.ui.share.ShareAvpDialog
 import com.avp.tv.ui.theme.AvpColors
@@ -61,16 +54,13 @@ private val CACHE_OPTIONS = listOf(500, 1000, 1500, 2500, 4000, 6000)
 private val IPTV_BUFFER_OPTIONS = listOf(2500, 4000, 6000, 10000, 15000)
 private val SKIP_OPTIONS = listOf(5, 10, 15, 30, 60)
 
-/** The pages of Settings in the new layout. The classic layout shows everything on one page. */
+/** The pages of Settings. */
 private enum class SettingsGroup(@param:StringRes val labelRes: Int) {
     APPEARANCE(R.string.settings_appearance),
     PLAYBACK(R.string.settings_playback),
     LIVE(R.string.nav_live_tv),
     LIBRARY(R.string.nav_library),
-    ADVANCED(R.string.settings_advanced),
-
-    /** Only of use with the menu on the left. */
-    CLASSIC(R.string.layout_classic)
+    ADVANCED(R.string.settings_advanced)
 }
 
 @OptIn(ExperimentalTvMaterial3Api::class)
@@ -96,48 +86,27 @@ fun SettingsScreen(
     ) { granted -> prefs.setPref(Keys.LEARN_INTROS, granted) }
     val canShareAvp = remember(context) { ShareSupport.isAvailable(context) }
 
-    val modern = LocalModernUi.current
     val tvContext = LocalContext.current
     val onTv = remember { tvContext.isTv }
     var category by rememberSaveable { mutableStateOf(APPEARANCE) }
     fun LazyListScope.entry(group: SettingsGroup, content: @Composable LazyItemScope.() -> Unit) {
-        if (if (modern) group == category else true) item(content = content)
+        if (group == category) item(content = content)
     }
 
     Column(Modifier.fillMaxSize()) {
-    if (modern) ChipBar(
-        SettingsGroup.entries.filter { it != CLASSIC }.map { group -> Chip(group.name, str(group.labelRes)) { category = group } },
+    ChipBar(
+        SettingsGroup.entries.map { group -> Chip(group.name, str(group.labelRes)) { category = group } },
         category.name, Modifier.padding(top = 4.dp)
     )
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Transparent)
-            .padding(horizontal = 32.dp, vertical = if (modern) 8.dp else 24.dp),
+            .padding(horizontal = 32.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         contentPadding = PaddingValues(bottom = 44.dp)
     ) {
-        if (!modern) item {
-            Text(str(R.string.settings_title), style = MaterialTheme.typography.displaySmall, color = AvpColors.TextPrimary)
-            Text(
-                str(R.string.settings_subtitle),
-                style = MaterialTheme.typography.bodyMedium,
-                color = AvpColors.TextSecondary
-            )
-            Spacer(Modifier.height(10.dp))
-        }
-
-        entry(APPEARANCE) {
-            SettingCycleRow(
-                title = str(R.string.layout),
-                subtitle = str(R.string.layout_sub),
-                value = str(if (settings.modernLayout) R.string.layout_new else R.string.layout_classic),
-                onClick = { prefs.setPref(Keys.MODERN_LAYOUT, !settings.modernLayout) }
-            )
-        }
-
         // --- Language (first, so it's easy to find even in a language you can't read) ---
-        entry(CLASSIC) { SectionHeader(str(R.string.section_language)) }
         entry(APPEARANCE) {
             val currentTag = remember(context) { AppLanguage.currentTag(context) }
             val current = AppLanguage.options.firstOrNull { it.tag == currentTag }
@@ -165,59 +134,18 @@ fun SettingsScreen(
 
         entry(ADVANCED) { SettingsTransfer(settings) }
 
-        if (modern) {
-            entry(APPEARANCE) { SectionHeader(str(R.string.top_menu)) }
-            TopTab.entries.filter { it.canHide }.forEach { tab ->
-                entry(APPEARANCE) {
-                    val hidden = settings.hiddenSections
-                    val shown = tab.isShown(hidden)
-                    SettingToggleRow(str(tab.labelRes), if (tab == TopTab.LIVE || tab == TopTab.LIBRARY) str(R.string.top_menu_sub) else "", shown) {
-                        prefs.setPref(Keys.HIDDEN_SECTIONS, if (shown) hidden + tab.hiddenKey else hidden - tab.hiddenKey)
-                    }
-                }
-            }
-        }
-
-        entry(CLASSIC) { SectionHeader(str(R.string.sidebar_buttons)) }
-        if (!modern) NavSection.entries.filterNot { it == NavSection.SETTINGS }.forEach { section ->
-            item(key = "sidebar_${section.name}") {
+        entry(APPEARANCE) { SectionHeader(str(R.string.top_menu)) }
+        TopTab.entries.filter { it.canHide }.forEach { tab ->
+            entry(APPEARANCE) {
                 val hidden = settings.hiddenSections
-                val visible = section.visibleInRail(hidden)
-                SettingToggleRow(section.label, "", visible) {
-                    prefs.setPref(Keys.HIDDEN_SECTIONS, if (visible) hidden + section.name else hidden - section.name)
+                val shown = tab.isShown(hidden)
+                SettingToggleRow(str(tab.labelRes), if (tab == TopTab.LIVE || tab == TopTab.LIBRARY) str(R.string.top_menu_sub) else "", shown) {
+                    prefs.setPref(Keys.HIDDEN_SECTIONS, if (shown) hidden + tab.hiddenKey else hidden - tab.hiddenKey)
                 }
-            }
-        }
-
-        // --- Startup Screen ---
-        entry(CLASSIC) { SectionHeader(str(R.string.section_startup)) }
-
-        entry(CLASSIC) {
-            SettingToggleRow(
-                title = str(R.string.custom_start_screen),
-                subtitle = str(R.string.custom_start_screen_sub),
-                checked = settings.customStartScreenEnabled,
-                onClick = { prefs.setPref(Keys.CUSTOM_START_SCREEN_ENABLED, !settings.customStartScreenEnabled) }
-            )
-        }
-
-        if (settings.customStartScreenEnabled) {
-            entry(CLASSIC) {
-                val choices = NavSection.entries.filter { it.visibleInRail(settings.hiddenSections) }
-                val activeStart = choices.firstOrNull { it.name == settings.customStartScreen } ?: choices.first()
-                SettingCycleRow(
-                    title = str(R.string.start_screen),
-                    subtitle = str(R.string.start_screen_sub),
-                    value = activeStart.label,
-                    accent = AvpColors.Secondary,
-                    onClick = { prefs.setPref(Keys.CUSTOM_START_SCREEN, choices.nextAfter(activeStart).name) }
-                )
             }
         }
 
         // --- Playback Engine (LibVLC) ---
-        entry(CLASSIC) { SectionHeader(str(R.string.section_vlc_engine)) }
-
         entry(ADVANCED) {
             SettingCycleRow(
                 title = str(R.string.hw_acceleration),
@@ -260,7 +188,7 @@ fun SettingsScreen(
             }
         }
 
-        if (modern && onTv) entry(LIVE) {
+        if (onTv) entry(LIVE) {
             SettingToggleRow(str(R.string.channel_preview), str(R.string.channel_preview_sub), settings.channelPreview) {
                 prefs.setPref(Keys.CHANNEL_PREVIEW, !settings.channelPreview)
             }
@@ -272,16 +200,6 @@ fun SettingsScreen(
                 subtitle = str(R.string.auto_lower_bitrate_sub),
                 checked = settings.autoLowerBitrate,
                 onClick = { prefs.setPref(Keys.AUTO_LOWER_BITRATE, !settings.autoLowerBitrate) }
-            )
-        }
-
-        // The new layout always has this choice under More.
-        if (!modern) entry(LIVE) {
-            SettingToggleRow(
-                title = str(R.string.show_bitstream_selector),
-                subtitle = str(R.string.show_bitstream_selector_sub),
-                checked = settings.showBitstreamSelector,
-                onClick = { prefs.setPref(Keys.SHOW_BITSTREAM_SELECTOR, !settings.showBitstreamSelector) }
             )
         }
 
@@ -401,8 +319,6 @@ fun SettingsScreen(
         }
 
         // --- Navigation & UI ---
-        entry(CLASSIC) { SectionHeader(str(R.string.section_file_browser)) }
-
         entry(LIBRARY) {
             SettingCycleRow(
                 title = str(R.string.default_view_mode),

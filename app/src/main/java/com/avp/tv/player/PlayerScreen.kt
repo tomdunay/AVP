@@ -3,7 +3,6 @@ package com.avp.tv.player
 import com.avp.tv.data.iptv.ChannelWatch
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.MoreHoriz
-import com.avp.tv.ui.theme.LocalModernUi
 import android.app.Activity
 import android.content.Context
 import android.content.pm.PackageManager
@@ -26,10 +25,8 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -49,7 +46,6 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Replay
-import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.List
 import androidx.compose.material.icons.rounded.LiveTv
@@ -259,7 +255,6 @@ fun PlayerScreen(
     // Auto Frame-Rate Matching (HDMI Display.Mode switching): reset to default during PiP or casting
     // A retry briefly clears FPS. Keep one HDMI mode through adaptive changes on this channel.
     val mediaUri = session.currentItem.fullUri
-    val modern = LocalModernUi.current
     var bitstreams by remember(mediaUri) { mutableStateOf<List<BitstreamOption>>(emptyList()) }
     var selectedBitstream by remember(mediaUri) { mutableStateOf<BitstreamOption?>(null) }
     var liveBitrateMbps by remember(mediaUri) { mutableFloatStateOf(0f) }
@@ -332,13 +327,13 @@ fun PlayerScreen(
     fun bucketFor(ms: Long): Long = (ms.coerceAtLeast(0L) / 5000L) * 5000L
 
     val hud = remember { PlaybackHud() }
-    // The new layout always offers the choice under More, and asks for it once the controls have been opened.
-    val offerQuality = session.isIptv && (settings.showBitstreamSelector || modern)
+    // Offered under More, and only asked for once the controls have been opened.
+    val offerQuality = session.isIptv
     var controlsOpened by remember(mediaUri) { mutableStateOf(false) }
     LaunchedEffect(mediaUri, hud.showControls) { if (hud.showControls) controlsOpened = true }
-    LaunchedEffect(mediaUri, offerQuality, settings.showBitstreamSelector || controlsOpened) {
+    LaunchedEffect(mediaUri, offerQuality, controlsOpened) {
         if (!offerQuality) bitstreams = emptyList()
-        else if (bitstreams.isEmpty() && (settings.showBitstreamSelector || controlsOpened)) bitstreams = fetchHlsVariants(mediaUri)
+        else if (bitstreams.isEmpty() && controlsOpened) bitstreams = fetchHlsVariants(mediaUri)
     }
     fun switchQuality(option: BitstreamOption?) {
         if (option == selectedBitstream) return
@@ -1494,13 +1489,13 @@ fun PlayerScreen(
                             controller.retryPlayback()
                         }
                     )
-                    HudPillButton(icon = Icons.Rounded.Close, label = str(if (modern) R.string.cd_back else R.string.back_to_browser), onClick = onExit)
+                    HudPillButton(icon = Icons.Rounded.Close, label = str(R.string.cd_back), onClick = onExit)
                 }
             }
 
             // Error overlay
             uiState.errorMessage?.let { err ->
-                PlaybackNotice(if (modern && isIptvStream) str(R.string.channel_not_playing) else err, AvpColors.Danger) {
+                PlaybackNotice(if (isIptvStream) str(R.string.channel_not_playing) else err, AvpColors.Danger) {
                     HudPillButton(
                         icon = Icons.Rounded.PlayArrow,
                         label = str(R.string.retry_playback),
@@ -1514,7 +1509,7 @@ fun PlayerScreen(
                             onClick = { onPlayNext() }
                         )
                     }
-                    HudPillButton(icon = Icons.Rounded.Close, label = str(if (modern) R.string.cd_back else R.string.back_to_browser), onClick = onExit)
+                    HudPillButton(icon = Icons.Rounded.Close, label = str(R.string.cd_back), onClick = onExit)
                 }
             }
 
@@ -1659,37 +1654,6 @@ fun PlayerScreen(
                             }
                         },
                         tools = {
-                            val pipButton = @Composable {
-                                HudPillButton(
-                                    icon = Icons.Rounded.PictureInPictureAlt,
-                                    label = "PiP",
-                                    onClick = {
-                                        hud.showControls = false
-                                        onEnterPip()
-                                    }
-                                )
-                            }
-                            val favoriteButton = @Composable {
-                                HudPillButton(
-                                    icon = if (isFavoriteChannel) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                                    label = str(R.string.cd_favorite),
-                                    highlighted = isFavoriteChannel,
-                                    onClick = {
-                                        pingControls(true)
-                                        onToggleFavoriteChannel()
-                                    }
-                                )
-                            }
-                            val subtitlesButton = @Composable {
-                                HudPillButton(
-                                    icon = Icons.Rounded.Subtitles,
-                                    label = str(R.string.subtitles),
-                                    onClick = {
-                                        pingControls(true)
-                                        hud.showSubtitleDialog = true
-                                    }
-                                )
-                            }
                             if (session.isIptv && session.previousChannelItem != null) {
                                 HudPillButton(
                                     icon = Icons.Rounded.History,
@@ -1713,47 +1677,43 @@ fun PlayerScreen(
                                     )
                                 }
                             }
-                            if (modern) {
-                                // Picture-in-Picture is on Menu here, or a swipe down on a touchscreen.
-                                if (!session.isIptv) subtitlesButton()
-                                if (session.isIptv) favoriteButton()
-                                HudPillButton(
-                                    icon = if (hud.showMore) Icons.Rounded.ExpandLess else Icons.Rounded.MoreHoriz,
-                                    label = str(if (hud.showMore) R.string.fewer else R.string.more),
-                                    highlighted = hud.showMore,
+                            // Picture-in-Picture is on Menu, or a swipe down on a touchscreen.
+                            if (session.isIptv) HudPillButton(
+                                icon = if (isFavoriteChannel) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                label = str(R.string.cd_favorite),
+                                highlighted = isFavoriteChannel,
+                                onClick = {
+                                    pingControls(true)
+                                    onToggleFavoriteChannel()
+                                }
+                            ) else HudPillButton(
+                                icon = Icons.Rounded.Subtitles,
+                                label = str(R.string.subtitles),
+                                onClick = {
+                                    pingControls(true)
+                                    hud.showSubtitleDialog = true
+                                }
+                            )
+                            HudPillButton(
+                                icon = if (hud.showMore) Icons.Rounded.ExpandLess else Icons.Rounded.MoreHoriz,
+                                label = str(if (hud.showMore) R.string.fewer else R.string.more),
+                                highlighted = hud.showMore,
+                                onClick = {
+                                    pingControls(true)
+                                    hud.showMore = !hud.showMore
+                                }
+                            )
+                            if (!hud.showMore) return@PlaybackDeck
+                            if (session.isIptv) {
+                                if (bitstreams.size > 1) HudPillButton(
+                                    icon = Icons.Rounded.HighQuality,
+                                    label = "${str(R.string.bitstream_title)} · ${selectedBitstream?.label ?: str(R.string.bitstream_auto)}",
+                                    highlighted = selectedBitstream != null,
                                     onClick = {
                                         pingControls(true)
-                                        hud.showMore = !hud.showMore
+                                        hud.showBitstreamDialog = true
                                     }
                                 )
-                                if (!hud.showMore) return@PlaybackDeck
-                            }
-                            if (session.isIptv) {
-                                if (offerQuality) {
-                                    if (bitstreams.size > 1) {
-                                        val qualityLabel = when {
-                                            modern -> "${str(R.string.bitstream_title)} · ${selectedBitstream?.label ?: str(R.string.bitstream_auto)}"
-                                            selectedBitstream != null -> selectedBitstream!!.label
-                                            liveBitrateMbps > 0.01f -> "${str(R.string.bitstream_auto)} · ${formatBitrateMbps(liveBitrateMbps)}"
-                                            else -> str(R.string.bitstream_auto)
-                                        }
-                                        HudPillButton(
-                                            icon = Icons.Rounded.HighQuality,
-                                            label = qualityLabel,
-                                            highlighted = selectedBitstream != null,
-                                            onClick = {
-                                                pingControls(true)
-                                                hud.showBitstreamDialog = true
-                                            }
-                                        )
-                                    } else if (settings.showBitstreamSelector) {
-                                        val singleRate = bitstreams.firstOrNull()?.bandwidthBps
-                                            ?.takeIf { it > 0L }
-                                            ?.let(::formatBitrate)
-                                            ?: formatBitrateMbps(liveBitrateMbps).ifEmpty { str(R.string.bitrate_measuring) }
-                                        HudBitrateBadge(label = singleRate)
-                                    }
-                                }
                                 HudPillButton(
                                     icon = Icons.Rounded.List,
                                     label = str(R.string.channel_lists),
@@ -1764,10 +1724,9 @@ fun PlayerScreen(
                                         onSwitchChannelList()
                                     }
                                 )
-                                if (!modern) favoriteButton()
                                 HudPillButton(
                                     icon = Icons.Rounded.PushPin,
-                                    label = str(if (modern) R.string.keep_at_top else if (isPinnedChannel) R.string.pinned else R.string.action_pin),
+                                    label = str(R.string.keep_at_top),
                                     highlighted = isPinnedChannel,
                                     onClick = {
                                         pingControls(true)
@@ -1795,7 +1754,6 @@ fun PlayerScreen(
                                     }
                                 )
                             }
-                            if (!modern) pipButton()
                             if (!isIptvStream) {
                                 val audioLabel = if (uiState.audioDelayMs != 0L) {
                                     val sign = if (uiState.audioDelayMs > 0L) "+" else ""
@@ -1812,7 +1770,6 @@ fun PlayerScreen(
                                         hud.showAudioDialog = true
                                     }
                                 )
-                                if (!modern) subtitlesButton()
                                 HudPillButton(
                                     icon = Icons.Rounded.Speed,
                                     label = String.format(Locale.US, "%.2gx", uiState.playbackRate),

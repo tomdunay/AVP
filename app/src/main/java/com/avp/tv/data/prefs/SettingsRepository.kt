@@ -37,7 +37,6 @@ data class AppSettings(
     val networkCacheMs: Int = 1500,
     val iptvBufferMs: Int = 2500,
     val autoLowerBitrate: Boolean = true,
-    val showBitstreamSelector: Boolean = false,
     val audioPassthrough: Boolean = false,
     val skipIntervalSeconds: Int = 10,
     val resumeMode: ResumeMode = ResumeMode.AUTO,
@@ -60,15 +59,10 @@ data class AppSettings(
     val pinnedIptvChannels: Set<String> = emptySet(),
     val hiddenIptvChannels: Set<String> = emptySet(),
     val iptvChannelGridView: Boolean = false,
-    val customStartScreenEnabled: Boolean = false,
-    val customStartScreen: String = "NETWORK",
     val folderLayouts: Set<String> = emptySet(),
     val interfaceScale: Int = 100,
     val highContrast: Boolean = false,
-    val navRailHidden: Boolean = false,
     val hiddenSections: Set<String> = emptySet(),
-    /** Home, Live TV and Library along the top, instead of the menu on the left. */
-    val modernLayout: Boolean = true,
     val smartChannelSort: Boolean = true,
     /** Televisions only: the highlighted channel plays small and muted in a corner. */
     val channelPreview: Boolean = true,
@@ -99,7 +93,6 @@ class SettingsRepository(private val context: Context) {
         val NETWORK_CACHE_MS = intPreferencesKey("network_cache_ms")
         val IPTV_BUFFER_MS = intPreferencesKey("iptv_buffer_ms")
         val AUTO_LOWER_BITRATE = booleanPreferencesKey("auto_lower_bitrate")
-        val SHOW_BITSTREAM_SELECTOR = booleanPreferencesKey("show_bitstream_selector")
         val AUDIO_PASSTHROUGH = booleanPreferencesKey("audio_passthrough")
         val SKIP_INTERVAL = intPreferencesKey("skip_interval")
         val RESUME_MODE = stringPreferencesKey("resume_mode")
@@ -122,8 +115,6 @@ class SettingsRepository(private val context: Context) {
         val PINNED_IPTV_CHANNELS = stringSetPreferencesKey("iptv_pinned_channels")
         val HIDDEN_IPTV_CHANNELS = stringSetPreferencesKey("iptv_hidden_channels")
         val IPTV_CHANNEL_GRID_VIEW = booleanPreferencesKey("iptv_channel_grid_view")
-        val CUSTOM_START_SCREEN_ENABLED = booleanPreferencesKey("startup_custom_enabled")
-        val CUSTOM_START_SCREEN = stringPreferencesKey("startup_custom_screen")
         val FOLDER_LAYOUTS = stringSetPreferencesKey("folder_layouts")
         val INTERFACE_SCALE = intPreferencesKey("interface_scale")
         val HIGH_CONTRAST = booleanPreferencesKey("high_contrast")
@@ -132,8 +123,6 @@ class SettingsRepository(private val context: Context) {
         val CHANNEL_PREVIEW = booleanPreferencesKey("iptv_channel_preview")
         val START_ON_LAST_CHANNEL = booleanPreferencesKey("startup_last_channel")
         val CHANNEL_WATCH = stringPreferencesKey("iptv_channel_watch")
-        val MODERN_LAYOUT = booleanPreferencesKey("ui_modern_layout")
-        val NAV_RAIL_HIDDEN = booleanPreferencesKey("ui_nav_rail_hidden")
     }
 
     val settingsFlow: Flow<AppSettings> = context.avpDataStore.data
@@ -146,7 +135,6 @@ class SettingsRepository(private val context: Context) {
                 networkCacheMs = prefs[Keys.NETWORK_CACHE_MS] ?: 1500,
                 iptvBufferMs = prefs[Keys.IPTV_BUFFER_MS] ?: 2500,
                 autoLowerBitrate = prefs[Keys.AUTO_LOWER_BITRATE] ?: true,
-                showBitstreamSelector = prefs[Keys.SHOW_BITSTREAM_SELECTOR] ?: false,
                 audioPassthrough = prefs[Keys.AUDIO_PASSTHROUGH] ?: false,
                 skipIntervalSeconds = prefs[Keys.SKIP_INTERVAL] ?: 10,
                 resumeMode = enumByName(prefs[Keys.RESUME_MODE], ResumeMode.AUTO),
@@ -169,14 +157,10 @@ class SettingsRepository(private val context: Context) {
                 pinnedIptvChannels = prefs[Keys.PINNED_IPTV_CHANNELS] ?: emptySet(),
                 hiddenIptvChannels = prefs[Keys.HIDDEN_IPTV_CHANNELS] ?: emptySet(),
                 iptvChannelGridView = prefs[Keys.IPTV_CHANNEL_GRID_VIEW] ?: false,
-                customStartScreenEnabled = prefs[Keys.CUSTOM_START_SCREEN_ENABLED] ?: false,
-                customStartScreen = prefs[Keys.CUSTOM_START_SCREEN] ?: "NETWORK",
                 folderLayouts = prefs[Keys.FOLDER_LAYOUTS].orEmpty(),
                 interfaceScale = (prefs[Keys.INTERFACE_SCALE] ?: 100).coerceIn(90, 120),
                 highContrast = prefs[Keys.HIGH_CONTRAST] ?: false,
                 hiddenSections = prefs[Keys.HIDDEN_SECTIONS].orEmpty(),
-                navRailHidden = prefs[Keys.NAV_RAIL_HIDDEN] ?: false,
-                modernLayout = prefs[Keys.MODERN_LAYOUT] ?: true,
                 smartChannelSort = prefs[Keys.SMART_CHANNEL_SORT] ?: true,
                 channelPreview = prefs[Keys.CHANNEL_PREVIEW] ?: true,
                 startOnLastChannel = prefs[Keys.START_ON_LAST_CHANNEL] ?: false,
@@ -210,14 +194,6 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
-    suspend fun addCustomIptvUrl(url: String) {
-        val clean = url.trim()
-        if (clean.isBlank()) return
-        context.avpDataStore.edit { prefs ->
-            prefs[Keys.CUSTOM_IPTV_URLS] = (prefs[Keys.CUSTOM_IPTV_URLS] ?: emptySet()) + clean
-        }
-    }
-
     suspend fun togglePinnedIptvCountry(country: String): Boolean = toggleInSet(Keys.PINNED_IPTV_COUNTRIES, country)
     suspend fun togglePinnedIptvChannel(streamUrl: String): Boolean = toggleInSet(Keys.PINNED_IPTV_CHANNELS, streamUrl)
     suspend fun toggleHiddenIptvChannel(streamUrl: String): Boolean = toggleInSet(Keys.HIDDEN_IPTV_CHANNELS, streamUrl)
@@ -248,7 +224,6 @@ class SettingsRepository(private val context: Context) {
         context.avpDataStore.edit {
             it[Keys.INTERFACE_SCALE] = s.interfaceScale
             it[Keys.HIGH_CONTRAST] = s.highContrast
-            it[Keys.MODERN_LAYOUT] = s.modernLayout
             it[Keys.SMART_CHANNEL_SORT] = s.smartChannelSort
             it[Keys.CHANNEL_PREVIEW] = s.channelPreview
             it[Keys.START_ON_LAST_CHANNEL] = s.startOnLastChannel
@@ -263,7 +238,6 @@ class SettingsRepository(private val context: Context) {
             it[Keys.NETWORK_CACHE_MS] = s.networkCacheMs
             it[Keys.IPTV_BUFFER_MS] = s.iptvBufferMs
             it[Keys.AUTO_LOWER_BITRATE] = s.autoLowerBitrate
-            it[Keys.SHOW_BITSTREAM_SELECTOR] = s.showBitstreamSelector
         }
     }
 

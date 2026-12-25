@@ -2,7 +2,6 @@ package com.avp.tv.ui.components
 
 import com.avp.tv.ui.theme.LocalKeepFocus
 import androidx.compose.foundation.focusGroup
-import com.avp.tv.ui.theme.LocalModernUi
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -145,32 +144,6 @@ fun AvpTextPill(
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-fun AvpRowIconButton(
-    icon: ImageVector,
-    contentDescription: String,
-    tint: Color = AvpColors.TextSecondary,
-    focusedContainerColor: Color = AvpColors.Primary,
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = AvpColors.SurfaceElevated,
-            focusedContainerColor = focusedContainerColor,
-            contentColor = tint,
-            focusedContentColor = Color.White
-        ),
-        modifier = Modifier.size(48.dp)
-    ) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Icon(imageVector = icon, contentDescription = contentDescription, modifier = Modifier.size(20.dp))
-        }
-    }
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
 fun AvpAlphabetRail(
     letterIndexMap: Map<Char, Int>,
     onJumpToLetter: (Char, Int) -> Unit
@@ -254,36 +227,6 @@ fun AvpSearchBar(
 }
 
 @Composable
-fun AvpEmptyStateCard(
-    icon: ImageVector,
-    iconTint: Color,
-    title: String,
-    subtitle: String
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(AvpColors.Surface)
-            .padding(32.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = iconTint,
-                modifier = Modifier.size(40.dp)
-            )
-            Spacer(Modifier.height(10.dp))
-            Text(title, style = MaterialTheme.typography.titleLarge, color = AvpColors.TextPrimary)
-            Spacer(Modifier.height(4.dp))
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = AvpColors.TextSecondary)
-        }
-    }
-}
-
-@Composable
 fun AvpErrorState(
     title: String,
     message: String,
@@ -303,7 +246,7 @@ fun AvpErrorState(
             Spacer(Modifier.height(16.dp))
             val retryFocus = remember { FocusRequester() }
             val keepFocus = LocalKeepFocus.current
-            if (LocalModernUi.current) LaunchedEffect(Unit) { if (!keepFocus()) runCatching { retryFocus.requestFocus() } }
+            LaunchedEffect(Unit) { if (!keepFocus()) runCatching { retryFocus.requestFocus() } }
             Box(Modifier.focusRequester(retryFocus).focusGroup()) {
                 AvpTextPill(icon = Icons.Rounded.Refresh, label = str(R.string.action_retry), onClick = onRetry)
             }

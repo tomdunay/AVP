@@ -21,7 +21,6 @@ import com.avp.tv.i18n.Strings
 import com.avp.tv.ui.MainViewModel
 import com.avp.tv.ui.theme.AvpTheme
 import com.avp.tv.ui.theme.LocalHighContrast
-import com.avp.tv.ui.theme.LocalModernUi
 
 class MainActivity : ComponentActivity() {
 
@@ -46,7 +45,6 @@ class MainActivity : ComponentActivity() {
             val scale = preferences.interfaceScale / 100f
             CompositionLocalProvider(
                 LocalHighContrast provides preferences.highContrast,
-                LocalModernUi provides preferences.modernLayout,
                 LocalDensity provides Density(density.density * scale, density.fontScale)
             ) {
                 AvpTheme { AvpRootApp(viewModel = viewModel) }

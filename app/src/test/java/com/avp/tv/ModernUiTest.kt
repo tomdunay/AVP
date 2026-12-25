@@ -56,7 +56,7 @@ class ModernUiTest {
         assertEquals(TopTab.SETTINGS, startTab(all))
         assertEquals(TopTab.LIVE, startTab(setOf(TopTab.HOME.hiddenKey)))
         assertEquals(TopTab.HOME, startTab(emptySet()))
-        // Hiding Network in the classic menu does not touch the new one.
+        // Left over from the menu older versions had.
         assertTrue(TopTab.LIBRARY.isShown(setOf("NETWORK")))
         assertTrue(TopTab.entries.all { it.isShown(emptySet()) })
     }
@@ -80,7 +80,7 @@ class ModernUiTest {
     @Test fun openPageDecidesTheHighlightedTab() {
         assertEquals(TopTab.LIBRARY, topTab(NavSection.HOME, browsing = true, searching = false))
         assertEquals(TopTab.SEARCH, topTab(NavSection.HOME, browsing = false, searching = true))
-        assertEquals(TopTab.LIBRARY, topTab(NavSection.FAVORITES, browsing = false, searching = false))
+        assertEquals(TopTab.LIBRARY, topTab(NavSection.NETWORK, browsing = false, searching = false))
         assertEquals(TopTab.LIVE, topTab(NavSection.IPTV, browsing = false, searching = false))
     }
 

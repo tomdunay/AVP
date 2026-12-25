@@ -4,7 +4,6 @@ import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
 import com.avp.tv.R
 import com.avp.tv.i18n.str
-import java.util.Locale
 
 /** The entry called [name], or [default] for an unknown or missing name. */
 inline fun <reified T : Enum<T>> enumByName(name: String?, default: T, ignoreCase: Boolean = false): T =
@@ -144,7 +143,6 @@ data class NetworkFileItem(
     val formattedSize: String by lazy(LazyThreadSafetyMode.PUBLICATION) {
         FileFormatUtils.formatFileSize(sizeBytes)
     }
-    val extensionLabel: String get() = if (isDirectory) str(R.string.badge_folder) else FileFormatUtils.extensionOf(name).uppercase(Locale.US)
 
     companion object {
         /** A playable video or stream that was not listed from a folder (history, favorites, IPTV, URLs). */

@@ -18,24 +18,24 @@ The debug APK is under `app/build/outputs/apk/debug`. Reports are under `app/bui
 
 ## Using the changes
 
-- Choose Home on the rail. To open it by default, enable the custom startup screen in Settings and cycle to Home. Existing installations still start in Network unless configured otherwise.
-- Search from any IPTV screen to find channels across countries, custom M3U playlists and every provider. Results appear as sources load. Clear the field to return to the current list.
-- In a network folder, use the movie icon for season progress, the next unwatched episode and files ordered by modification date. Hold OK on a file or folder to import or remove local cover art. The browser remembers layout and sort overrides for up to 256 folders.
+- Home, Live TV and Library are along the top, with Search, Settings and Help on the right. AVP opens on the first of them that is not hidden in Settings.
+- Search finds channels across countries and every provider, along with files on saved servers. Results appear as sources load.
+- In a network folder, open Options for season progress, the next unwatched episode and files ordered by modification date. Hold OK on a file or folder to import or remove local cover art. The browser remembers layout and sort overrides for up to 256 folders.
 - In the player, open Playback details for resolution, frame rate, the configured decoding mode, audio track and timing, subtitle delay and a sleep timer. The timer exits playback. It does not turn the TV off. Track IDs and timing preferences are remembered locally for up to 512 media items. Providers can change track IDs.
 - While watching live TV, press Left or Right, or Channel Up or Down, to change channels. Type a number to jump to that channel: a number you assigned comes first, then the position in the current list. Press Up or Down to reach the player buttons. Movies in an M3U playlist still use Left and Right to seek.
-- Use the arrows next to favorites to change their order.
-- Settings export covers layout, resume behavior, play-next, seeking and buffering. Import asks before replacing those preferences. Server credentials, lock settings, source URLs, watch history and device-specific decoder choices are excluded.
-- On phones with narrow screens the navigation rail opens from the menu button. Settings file selection requires a system document picker.
+- Hold OK on a favorite to rename it or change its place.
+- Settings export covers size, contrast, resume behavior, play-next, seeking and buffering. Import asks before replacing those preferences. Server credentials, lock settings, source URLs, watch history and device-specific decoder choices are excluded.
+- On phones with narrow screens the top menu scrolls sideways. Settings file selection requires a system document picker.
 
 ## Channel organization
 
-Open **IPTV → Channel lists → New channel list** to create a list. Hold OK or long-press a channel and choose **Add channel to a channel list**, or use **Add to list** in the player. Check or uncheck as many lists as you like, then choose **Done**. Changes save automatically on that device.
+Open **Live TV → Channel lists → New channel list** to create a list. Hold OK or long-press a channel and choose **Add channel to a channel list**, or use **Add to list** in the player. Check or uncheck as many lists as you like, then choose **Done**. Changes save automatically on that device.
 
 Select a list in the manager to edit it. Use the pencil button to rename it without changing its channels, order or active status. On TV, focus a channel, hold OK, move it with the arrows, then press OK to drop it or Back to cancel. On a tablet, drag the handle at the left edge of a channel. The minus button removes one channel. The trash button deletes the list after confirmation.
 
 **Activate** limits channel switching to one list in your chosen order. In the player, use **Channel lists** to switch lists or restore the **Original lineup** without interrupting playback. The HUD shows the active list and position. From outside the list, Next starts at the first entry and Previous at the last. Removing the last entry deactivates the list.
 
-Hold OK on a channel, then choose **Number & health**. Enter a unique number from 1 to 9999. Clear the field and save to remove it. Type **#12** in IPTV search to find channel 12. Search results respect hidden-channel settings. Assignments follow the stream URL, so a provider URL change requires reassignment.
+Hold OK on a channel, then choose **Number & health**. Enter a unique number from 1 to 9999. Clear the field and save to remove it. Type **#12** in Search to find channel 12. Search results respect hidden-channel settings. Assignments follow the stream URL, so a provider URL change requires reassignment.
 
 The channel editor lists the last five checks or playback failures. Run the existing stream check in a provider group to refresh that history. An unavailable source may leave a group incomplete. Clearing search and searching again retries missing providers.
 

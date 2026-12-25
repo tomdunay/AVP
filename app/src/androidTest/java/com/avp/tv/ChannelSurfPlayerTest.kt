@@ -76,9 +76,11 @@ class ChannelSurfPlayerTest {
         press(Key.DirectionCenter)
         compose.onNodeWithText("Favorite").performClick()
         compose.waitUntil(3000) { favorite.value }
-        compose.onNodeWithText("Pin").performClick()
+        compose.onNodeWithText("Pin", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("More").performClick()
+        compose.onNodeWithText("Keep at top of list").performScrollTo().performClick()
         compose.waitUntil(3000) { pinned.value }
-        compose.onNodeWithText("Pinned").performClick()
+        compose.onNodeWithText("Keep at top of list").performClick()
         compose.waitUntil(3000) { !pinned.value }
         assertEquals(0, index.value)
     }

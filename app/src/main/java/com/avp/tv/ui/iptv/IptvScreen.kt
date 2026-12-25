@@ -5,9 +5,6 @@ import androidx.compose.material.icons.rounded.MoreHoriz
 import com.avp.tv.ui.components.onMenuKey
 import com.avp.tv.ui.components.MenuOption
 import com.avp.tv.ui.components.OptionsDialog
-import com.avp.tv.ui.theme.LocalModernUi
-import android.view.KeyEvent
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
@@ -18,31 +15,20 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ViewList
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GridView
-import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.PushPin
@@ -52,7 +38,6 @@ import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -70,12 +55,7 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.onPreInterceptKeyBeforeSoftKeyboard
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
@@ -94,16 +74,11 @@ import com.avp.tv.ui.components.AdaptiveHeader
 import com.avp.tv.ui.components.AvpAlphabetRail
 import com.avp.tv.ui.components.AvpErrorState
 import com.avp.tv.ui.components.AvpIconPill
-import com.avp.tv.ui.components.AvpSearchBar
 import com.avp.tv.ui.components.AvpTextPill
 import com.avp.tv.ui.theme.AvpColors
 import com.avp.tv.ui.theme.Surface
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 
 @OptIn(ExperimentalTvMaterial3Api::class)
@@ -160,53 +135,17 @@ fun IptvScreen(
     onHideOfflineChannels: () -> Unit,
     onSelectCategory: (String?) -> Unit,
     directory: ChannelDirectory,
-    loadSearchSource: suspend (IptvSource) -> Result<List<IptvCountryGroup>>,
-    onUpdateSearch: (String) -> Unit,
     onRefresh: () -> Unit,
-    onAddCustomM3uUrl: (String) -> Unit,
     onAddToList: (IptvChannel) -> Unit = {}
 ) {
     val activeGroup = state.activeCountryGroup
-    val query = state.searchQuery.trim()
-    val firstMatch = remember { FocusRequester() }
     val headerActions = remember { FocusRequester() }
-    val keyboard = LocalSoftwareKeyboardController.current
-    val imeVisible = WindowInsets.isImeVisible
-    var searchFocused by remember { mutableStateOf(false) }
-    var editingWithIme by remember { mutableStateOf(false) }
-    var focusRequested by remember(state.source, query) { mutableStateOf(false) }
-    var noMatches by remember(state.source, query) { mutableStateOf(false) }
-    val canMove = query.isNotEmpty() && !noMatches
-
-    fun finishSearch() {
-        editingWithIme = false
-        keyboard?.hide()
-        if (canMove) focusRequested = true
-    }
-
-    // TV keyboards can consume Back before Compose receives the normal key event.
-    fun handleBack(key: KeyEvent): Boolean {
-        if (!canMove || key.keyCode != KeyEvent.KEYCODE_BACK) return false
-        if (key.action == KeyEvent.ACTION_UP && !key.isCanceled) finishSearch()
-        return true
-    }
-    BackHandler(enabled = searchFocused && canMove) { finishSearch() }
-    LaunchedEffect(imeVisible, searchFocused) {
-        if (searchFocused && imeVisible) editingWithIme = true
-        else if (editingWithIme) {
-            editingWithIme = false
-            if (searchFocused && canMove) focusRequested = true
-        }
-    }
     val numbers by directory.numbers.collectAsState()
     var editing by remember { mutableStateOf<IptvChannel?>(null) }
-    var cachedIndex by remember(state.source, state.countries, state.isBackgroundUpdating) { mutableStateOf<ChannelSearch?>(null) }
     editing?.let { channel ->
         ChannelEditor(directory, channel, numbers[channel.streamUrl]) { editing = null }
     }
-    val modern = LocalModernUi.current
     var showOptions by remember { mutableStateOf(false) }
-    var showAddM3uDialog by remember { mutableStateOf(false) }
     var contextChannel by remember { mutableStateOf<IptvChannel?>(null) }
     var contextCountry by remember { mutableStateOf<String?>(null) }
 
@@ -214,75 +153,25 @@ fun IptvScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Transparent)
-            .onMenuKey(modern && activeGroup != null) { showOptions = true }
-            .padding(horizontal = 28.dp, vertical = if (modern) 6.dp else 20.dp)
+            .onMenuKey(activeGroup != null) { showOptions = true }
+            .padding(horizontal = 28.dp, vertical = 6.dp)
     ) {
-        // Above the header, so moving up from the list reaches the buttons without opening the keyboard.
-        if (!modern) AvpSearchBar(
-            visible = true,
-            query = state.searchQuery,
-            placeholder = str(R.string.search_countries_channels),
-            modifier = Modifier
-                .onFocusChanged { searchFocused = it.hasFocus }
-                .onPreInterceptKeyBeforeSoftKeyboard { handleBack(it.nativeKeyEvent) }
-                .onPreviewKeyEvent { event ->
-                    val key = event.nativeKeyEvent
-                    if (canMove && key.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-                        if (key.action == KeyEvent.ACTION_UP && !key.isCanceled) finishSearch()
-                        true
-                    } else handleBack(key)
-                },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { finishSearch() }),
-            onQueryChange = onUpdateSearch
-        )
-
         // --- Header ---
-        // In the new layout the menu shows the counts and the chip names the source, so a source page starts with its groups.
-        if (!modern || activeGroup != null) AdaptiveHeader(heading = {
-            if (activeGroup != null) {
-                AvpIconPill(
-                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = str(R.string.all_countries),
-                    onClick = {
-                        onSelectCountry(null, null)
-                    }
-                )
-            }
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = activeGroup?.country?.let { IptvSource.displayName(it) }
-                        ?: state.source.label.ifBlank { str(R.string.live_iptv) },
-                    style = MaterialTheme.typography.displaySmall,
-                    color = AvpColors.TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                val updatedHint = when {
-                    state.isBackgroundUpdating -> str(R.string.auto_updating)
-                    state.lastUpdatedMs > 0L -> {
-                        val ageHours = ((System.currentTimeMillis() - state.lastUpdatedMs) / 3_600_000L).coerceAtLeast(0L)
-                        if (ageHours == 0L) str(R.string.auto_updated_recently) else str(R.string.auto_updated_hours, ageHours)
-                    }
-                    else -> str(R.string.auto_updates_12h)
-                }
-                val subtitle = if (activeGroup != null) {
-                    str(R.string.iptv_country_sub, activeGroup.channels.size, updatedHint)
-                } else if (state.countries.isNotEmpty()) {
-                    if (state.source == IptvSource.COUNTRIES) str(R.string.iptv_all_sub, state.countries.size, state.totalChannels, updatedHint)
-                    else str(R.string.iptv_source_sub, state.countries.size, state.totalChannels)
-                } else {
-                    if (state.source == IptvSource.COUNTRIES) str(R.string.iptv_empty_sub) else ""
-                }
-                if (!modern) Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = AvpColors.TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+        // The menu shows the counts and the chip names the source, so a source page starts with its groups.
+        if (activeGroup != null) AdaptiveHeader(heading = {
+            AvpIconPill(
+                icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                contentDescription = str(R.string.all_countries),
+                onClick = { onSelectCountry(null, null) }
+            )
+            Text(
+                text = IptvSource.displayName(activeGroup.country),
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.displaySmall,
+                color = AvpColors.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }, actionsModifier = Modifier.focusRequester(headerActions).focusGroup()) {
             if (state.isBackgroundUpdating) {
                 CircularProgressIndicator(
@@ -292,265 +181,33 @@ fun IptvScreen(
                 )
             }
 
-            if (modern && activeGroup != null) {
-                val saved = "iptv-country://${activeGroup.country}" in favoriteUris
-                AvpTextPill(
-                    if (saved) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                    str(if (saved) R.string.remove_from_favorites else R.string.add_to_favorites),
-                    tint = if (saved) AvpColors.FavoriteGold else AvpColors.TextPrimary
-                ) { onToggleFavoriteCountry(activeGroup.country) }
-                AvpTextPill(
-                    Icons.Rounded.NetworkCheck,
-                    if (state.isCheckingStreams) str(R.string.checking_streams, state.streamCheckCheckedCount, state.streamCheckTotalCount)
-                    else str(R.string.find_working_channels),
-                    tint = if (state.isCheckingStreams) AvpColors.Secondary else AvpColors.TextPrimary,
-                    onClick = onCheckCountryStreams
-                )
-                AvpTextPill(Icons.Rounded.MoreHoriz, str(R.string.options)) { showOptions = true }
-                return@AdaptiveHeader
-            }
-
-            if (activeGroup != null) {
-                val hiddenInCountryCount = remember(activeGroup.channels, hiddenChannels) {
-                    activeGroup.channels.count { it.streamUrl in hiddenChannels }
-                }
-                val offlineVisibleCount = remember(activeGroup.channels, state.deadChannelUrls, hiddenChannels) {
-                    activeGroup.channels.count { it.streamUrl in state.deadChannelUrls && it.streamUrl !in hiddenChannels }
-                }
-                AvpTextPill(
-                    icon = Icons.Rounded.NetworkCheck,
-                    label = if (state.isCheckingStreams) {
-                        str(R.string.checking_streams, state.streamCheckCheckedCount, state.streamCheckTotalCount)
-                    } else {
-                        str(R.string.check_streams)
-                    },
-                    tint = if (state.isCheckingStreams) AvpColors.Secondary else AvpColors.TextPrimary,
-                    onClick = onCheckCountryStreams
-                )
-                if (offlineVisibleCount > 0 && !state.isCheckingStreams) {
-                    AvpTextPill(
-                        icon = Icons.Rounded.VisibilityOff,
-                        label = str(R.string.hide_offline_count, offlineVisibleCount),
-                        tint = AvpColors.Danger,
-                        onClick = onHideOfflineChannels
-                    )
-                }
-                if (hiddenInCountryCount > 0 || state.showHiddenChannels) {
-                    AvpTextPill(
-                        icon = if (state.showHiddenChannels) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                        label = if (state.showHiddenChannels) str(R.string.showing_hidden) else str(R.string.hidden_count, hiddenInCountryCount),
-                        tint = if (state.showHiddenChannels) AvpColors.Secondary else AvpColors.TextSecondary,
-                        onClick = onToggleShowHiddenChannels
-                    )
-                    if (state.showHiddenChannels && hiddenChannels.isNotEmpty()) {
-                        AvpTextPill(
-                            icon = Icons.Rounded.Refresh,
-                            label = str(R.string.unhide_all),
-                            tint = AvpColors.Primary,
-                            onClick = onUnhideAllChannels
-                        )
-                    }
-                }
-                val isCountryPinned = "iptv-country://${activeGroup.country}" in favoriteUris
-                AvpTextPill(
-                    icon = if (isCountryPinned) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                    label = if (isCountryPinned) str(R.string.pinned) else str(R.string.pin_country),
-                    tint = if (isCountryPinned) AvpColors.FavoriteGold else AvpColors.TextPrimary,
-                    onClick = { onToggleFavoriteCountry(activeGroup.country) }
-                )
-                AvpIconPill(
-                    icon = if (channelGridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
-                    contentDescription = if (channelGridView) str(R.string.list_view) else str(R.string.view_mode_grid),
-                    tint = if (channelGridView) AvpColors.Primary else AvpColors.TextPrimary,
-                    onClick = onToggleChannelGridView
-                )
-            }
-
-            if (state.searchQuery.isNotEmpty()) {
-                AvpIconPill(
-                    icon = Icons.Rounded.Close,
-                    contentDescription = str(R.string.action_clear),
-                    onClick = { onUpdateSearch("") }
-                )
-            }
-
-            if (activeGroup == null) {
-                AvpTextPill(
-                    icon = Icons.Rounded.Add,
-                    label = str(R.string.add_m3u),
-                    onClick = { showAddM3uDialog = true }
-                )
-            }
-
-            AvpIconPill(
-                icon = Icons.Rounded.Refresh,
-                contentDescription = str(R.string.cd_refresh),
-                onClick = onRefresh
+            val saved = "iptv-country://${activeGroup.country}" in favoriteUris
+            AvpTextPill(
+                if (saved) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                str(if (saved) R.string.remove_from_favorites else R.string.add_to_favorites),
+                tint = if (saved) AvpColors.FavoriteGold else AvpColors.TextPrimary
+            ) { onToggleFavoriteCountry(activeGroup.country) }
+            AvpTextPill(
+                Icons.Rounded.NetworkCheck,
+                if (state.isCheckingStreams) str(R.string.checking_streams, state.streamCheckCheckedCount, state.streamCheckTotalCount)
+                else str(R.string.find_working_channels),
+                tint = if (state.isCheckingStreams) AvpColors.Secondary else AvpColors.TextPrimary,
+                onClick = onCheckCountryStreams
             )
+            AvpTextPill(Icons.Rounded.MoreHoriz, str(R.string.options)) { showOptions = true }
         }
 
-        Spacer(Modifier.height(if (modern) 6.dp else 14.dp))
+        Spacer(Modifier.height(6.dp))
 
         // --- Body ---
-        // The buttons sit to the right, so plain Up from the left side would skip them, land in
-        // the search field and open the keyboard. Always stop at the buttons first.
+        // The buttons sit to the right, so plain Up from the left side would skip them.
         @OptIn(ExperimentalComposeUiApi::class)
         @Suppress("DEPRECATION")
         val upToButtons = Modifier.focusProperties {
-            exit = { if (it == FocusDirection.Up && (!modern || activeGroup != null)) headerActions else FocusRequester.Default }
+            exit = { if (it == FocusDirection.Up && activeGroup != null) headerActions else FocusRequester.Default }
         }.focusGroup()
         Box(modifier = Modifier.weight(1f).fillMaxWidth().then(upToButtons)) {
             when {
-                query.isNotEmpty() && !state.isLoading -> androidx.compose.runtime.key(state.source, state.countries) {
-                    var index by remember { mutableStateOf(cachedIndex) }
-                    var loading by remember { mutableStateOf(index == null) }
-                    LaunchedEffect(Unit) {
-                        if (index != null) return@LaunchedEffect
-                        delay(180)
-                        searchCatalog(state.source, state.countries, loadSearchSource)
-                            .flowOn(Dispatchers.Default)
-                            .collect { index = it }
-                        cachedIndex = index?.takeIf { it.missing == 0 }
-                        loading = false
-                    }
-                    val excluded = if (state.showHiddenChannels) emptySet() else hiddenChannels
-                    var matches by remember(query, excluded, favoriteUris, numbers) {
-                        mutableStateOf<Pair<ChannelSearch, List<IptvChannel>>?>(null)
-                    }
-                    LaunchedEffect(query, excluded, favoriteUris, numbers) {
-                        delay(120)
-                        snapshotFlow { index }.collect { search ->
-                            if (search != null) matches = search to withContext(Dispatchers.Default) {
-                                search.find(query, excluded, favoriteUris, numbers)
-                            }
-                        }
-                    }
-                    val results = matches?.second
-                    // Provider loading can finish before its last background search does.
-                    val searching = loading || matches?.first !== index || results == null
-                    Column(Modifier.fillMaxSize()) {
-                        val missing = index?.missing ?: 0
-                        if (missing > 0) Text(str(R.string.sources_unavailable, missing), color = AvpColors.TextSecondary)
-                        if (searching && !results.isNullOrEmpty()) {
-                            LinearProgressIndicator(Modifier.fillMaxWidth())
-                        }
-                        val globalResults = results.orEmpty()
-                        val listState = rememberLazyListState()
-                        val firstKey = globalResults.firstOrNull()?.streamUrl
-                        LaunchedEffect(focusRequested, firstKey, searching) {
-                            noMatches = !searching && firstKey == null
-                            if (noMatches) focusRequested = false
-                            if (!focusRequested || firstKey == null) return@LaunchedEffect
-                            // Item zero is a non-focusable count header. Scroll it into view
-                            // before requesting the first channel, even after a long scroll.
-                            listState.scrollToItem(0)
-                            snapshotFlow {
-                                listState.layoutInfo.visibleItemsInfo.any { it.key == firstKey }
-                            }.first { it }
-                            firstMatch.requestFocus()
-                            focusRequested = false
-                        }
-                        if (searching && globalResults.isEmpty()) {
-                            LinearProgressIndicator(Modifier.fillMaxWidth())
-                        } else if (globalResults.isEmpty()) {
-                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = str(R.string.no_channels_match, query),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = AvpColors.TextSecondary
-                                )
-                            }
-                        } else {
-                            LazyColumn(
-                                state = listState,
-                                contentPadding = PaddingValues(top = 4.dp, bottom = 36.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.fillMaxSize()
-                            ) {
-                                item(key = "global_header", contentType = "header") {
-                                    Text(
-                                        text = str(R.string.matching_channels_all, globalResults.size.toString()),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = AvpColors.Secondary,
-                                        modifier = Modifier.padding(bottom = 6.dp)
-                                    )
-                                }
-                                itemsIndexed(
-                                    items = globalResults,
-                                    key = { _, ch -> ch.streamUrl },
-                                    contentType = { _, _ -> "global_channel" }
-                                ) { index, channel ->
-                                    val isFav = channel.streamUrl in favoriteUris
-                                    val isDead = channel.streamUrl in state.deadChannelUrls
-                                    Surface(
-                                        onClick = { onPlayChannel(channel, globalResults, index) },
-                                        onLongClick = { contextChannel = channel },
-                                        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-                                        colors = ClickableSurfaceDefaults.colors(
-                                            containerColor = AvpColors.Surface.copy(alpha = 0.88f),
-                                            focusedContainerColor = AvpColors.SurfaceFocused,
-                                            contentColor = AvpColors.TextPrimary,
-                                            focusedContentColor = Color.White
-                                        ),
-                                        border = ClickableSurfaceDefaults.border(
-                                            focusedBorder = Border(BorderStroke(2.dp, AvpColors.PrimaryGlow))
-                                        ),
-                                        modifier = Modifier.fillMaxWidth()
-                                            .then(if (index == 0) Modifier.focusRequester(firstMatch) else Modifier)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.LiveTv,
-                                                contentDescription = null,
-                                                tint = if (isDead) AvpColors.Danger else AvpColors.Secondary,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                            Spacer(Modifier.width(12.dp))
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = channelLabel(channel, numbers),
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                Text(
-                                                    text = buildString {
-                                                        append(channel.country)
-                                                        if (channel.category.isNotBlank()) append("  •  ${channel.category}")
-                                                    },
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    color = AvpColors.TextSecondary,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                            if (isFav) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Star,
-                                                    contentDescription = str(R.string.cd_favorite),
-                                                    tint = AvpColors.FavoriteGold,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                                Spacer(Modifier.width(8.dp))
-                                            }
-                                            ChannelStatusBadge(
-                                                isDead = isDead,
-                                                isAlive = channel.streamUrl in state.aliveChannelUrls,
-                                                isSlow = channel.streamUrl in state.slowChannelUrls
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
                 state.isLoading -> {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -620,7 +277,7 @@ fun IptvScreen(
                     if (filteredCountries.isEmpty()) {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Text(
-                                text = str(R.string.no_countries_match, query),
+                                text = str(R.string.could_not_load_iptv),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = AvpColors.TextSecondary
                             )
@@ -699,16 +356,6 @@ fun IptvScreen(
         add(MenuOption(Icons.Rounded.Refresh, str(R.string.cd_refresh), onClick = onRefresh))
     }, onDismiss = { showOptions = false })
 
-    if (showAddM3uDialog) {
-        AddM3uDialog(
-            onDismiss = { showAddM3uDialog = false },
-            onAdd = { url ->
-                showAddM3uDialog = false
-                onAddCustomM3uUrl(url)
-            }
-        )
-    }
-
     contextChannel?.let { channel ->
         val isFav = channel.streamUrl in favoriteUris
         val isPinnedTop = channel.streamUrl in pinnedChannels
@@ -717,7 +364,7 @@ fun IptvScreen(
             title = channelLabel(channel, numbers),
             onAddToList = { contextChannel = null; onAddToList(channel) },
             onEdit = { contextChannel = null; editing = channel },
-            pinLabel = if (isPinnedTop) str(if (modern) R.string.stop_keeping_top else R.string.unpin_channel_top) else str(if (modern) R.string.keep_at_top else R.string.pin_channel_top),
+            pinLabel = str(if (isPinnedTop) R.string.stop_keeping_top else R.string.keep_at_top),
             isPinnedTop = isPinnedTop,
             favoriteLabel = if (isFav) str(R.string.remove_channel_favorites) else str(R.string.add_channel_favorites),
             isFavorite = isFav,
@@ -743,8 +390,8 @@ fun IptvScreen(
         val isFav = "iptv-country://$country" in favoriteUris
         val isPinnedTop = country in pinnedCountries
         ChannelContextDialog(
-            title = if (modern) IptvSource.displayName(country) else "$country (IPTV)",
-            pinLabel = if (isPinnedTop) str(if (modern) R.string.stop_keeping_top else R.string.unpin_country_top) else str(if (modern) R.string.keep_at_top else R.string.pin_country_top),
+            title = IptvSource.displayName(country),
+            pinLabel = str(if (isPinnedTop) R.string.stop_keeping_top else R.string.keep_at_top),
             isPinnedTop = isPinnedTop,
             favoriteLabel = if (isFav) str(R.string.remove_country_favorites) else str(R.string.add_country_favorites),
             isFavorite = isFav,
