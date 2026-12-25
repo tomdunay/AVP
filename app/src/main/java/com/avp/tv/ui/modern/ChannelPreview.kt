@@ -2,6 +2,8 @@ package com.avp.tv.ui.modern
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.SystemClock
+import android.util.Log
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -29,6 +31,7 @@ import com.avp.tv.player.PreviewPlayer
 import com.avp.tv.ui.theme.AvpColors
 import kotlinx.coroutines.delay
 import org.videolan.libvlc.util.VLCVideoLayout
+import kotlin.math.abs
 
 /** A television or a TV stick, as opposed to a tablet or phone. */
 internal val Context.isTv: Boolean
@@ -39,6 +42,22 @@ internal val Context.isTv: Boolean
 internal class PreviewTarget {
     var url by mutableStateOf<String?>(null)
     var bounds by mutableStateOf(Rect.Zero)
+
+    /** Every channel on the page, to know which ones are a step away. */
+    val places = HashMap<String, LayoutCoordinates>()
+
+    /** The channels one step from the highlighted one; those in the direction of the last step first. */
+    fun neighbors(from: Rect): List<String> {
+        val own = url ?: return emptyList()
+        val here = places[own]?.takeIf { it.isAttached }?.boundsInRoot()?.center ?: return emptyList()
+        val step = here - from.center
+        return places.mapNotNull { (other, place) ->
+            if (other == own || !place.isAttached) null else other to (place.boundsInRoot().center - here)
+        }.groupBy { (_, away) -> if (abs(away.x) > abs(away.y)) (if (away.x > 0) 0 else 1) else (if (away.y > 0) 2 else 3) }
+            .values.mapNotNull { side -> side.minByOrNull { it.second.getDistanceSquared() } }
+            .sortedByDescending { (_, away) -> (away.x * step.x + away.y * step.y) / away.getDistance().coerceAtLeast(1f) }
+            .map { it.first }.take(NEIGHBORS)
+    }
 }
 
 /** Null where there are no previews: on tablets, in the classic layout, or when switched off. */
@@ -52,15 +71,29 @@ internal fun Modifier.previewed(url: String?): Modifier {
     val place = remember(url) { arrayOfNulls<LayoutCoordinates>(1) }
     var focused by remember(url) { mutableStateOf(false) }
     fun report() { place[0]?.takeIf { it.isAttached }?.let { target.bounds = it.boundsInRoot() } }
-    DisposableEffect(target, url) { onDispose { if (focused && target.url == url) target.url = null } }
-    return onGloballyPositioned { place[0] = it; if (focused) report() }.onFocusChanged {
+    DisposableEffect(target, url) {
+        onDispose {
+            if (focused && target.url == url) target.url = null
+            if (target.places[url] === place[0]) target.places.remove(url)
+        }
+    }
+    return onGloballyPositioned { place[0] = it; target.places[url] = it; if (focused) report() }.onFocusChanged {
         focused = it.hasFocus
         if (it.hasFocus) { target.url = url; report() } else if (target.url == url) target.url = null
     }
 }
 
-/** Long enough to walk past channels without opening their streams; the stream itself needs over a second. */
-private const val REST_MS = 300L
+/** Long enough to walk past channels without starting a player for each. */
+private const val REST_MS = 200L
+
+/** With the button held down, the highlight moves on faster than this. */
+private const val PASSING_MS = 80L
+
+/** More would take the connection from the channel being shown. */
+private const val NEIGHBORS = 3
+
+/** The highlighted channel comes first. */
+private const val NEIGHBORS_AFTER_MS = 300L
 
 /** A forgotten preview must not use the connection all night. */
 private const val LONGEST_MS = 2 * 60_000L
@@ -74,12 +107,25 @@ internal fun BoxWithConstraintsScope.ChannelPreview(target: PreviewTarget, setti
     val player = remember { PreviewPlayer(context, settings) }
     DisposableEffect(player) { onDispose { player.release() } }
     var playing by remember { mutableStateOf<String?>(null) }
+    val since = remember { LongArray(1) }
+    val lastBounds = remember { arrayOf(Rect.Zero) }
     LaunchedEffect(url) {
         playing = null
-        if (url == null) return@LaunchedEffect
+        since[0] = SystemClock.elapsedRealtime()
+        if (url == null) {
+            // Nothing highlighted for a while: let go of what was fetched.
+            delay(REST_MS * 5)
+            return@LaunchedEffect player.fetchNext(emptyList())
+        }
         player.prepare()
-        delay(REST_MS)
+        val from = lastBounds[0]
+        lastBounds[0] = target.bounds
+        delay(PASSING_MS)
+        player.fetch(url)
+        delay(REST_MS - PASSING_MS)
         playing = url
+        delay(NEIGHBORS_AFTER_MS)
+        player.fetchNext(target.neighbors(from))
         delay(LONGEST_MS)
         playing = null
     }
@@ -100,7 +146,10 @@ internal fun BoxWithConstraintsScope.ChannelPreview(target: PreviewTarget, setti
         Box(Modifier.align(if (onLeft) Alignment.BottomStart else Alignment.BottomEnd).padding(margin).size(width, height)
             .graphicsLayer { this.alpha = alpha }.clip(shape).background(Color.Black).border(2.dp, AvpColors.PrimaryGlow, shape)) {
             AndroidView(
-                factory = { VLCVideoLayout(it).apply { isFocusable = false; player.play(this, shown) { started = true } } },
+                factory = { VLCVideoLayout(it).apply { isFocusable = false; player.play(this, shown) {
+                    if (!started) Log.i("AvpPreview", "Picture after ${SystemClock.elapsedRealtime() - since[0]} ms")
+                    started = true
+                } } },
                 modifier = Modifier.fillMaxSize().padding(2.dp).clip(shape),
                 onRelease = { player.stop() }
             )
