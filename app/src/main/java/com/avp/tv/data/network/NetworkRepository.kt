@@ -82,17 +82,18 @@ class NetworkRepository(
         return try {
             val smb = server.protocol == NetworkProtocol.SMB
             val hostKey = "${server.host.trim().lowercase()}:${server.port}"
-            val hasShare = smb && smbBrowser.resolveShareAndPath(server, relativePath).first.isNotBlank()
             val rawItems = directoryCache.readDirectory(key, smb, manualRefresh = reconnect, onUnconfirmed = onUnconfirmed) { retry ->
                 if (smb && (reconnect || retry)) {
                     smbjUnavailableHosts.remove(hostKey)
                     NetBiosResolver.invalidate(server.host)
                 }
                 var smbFailure: Throwable? = null
-                val smbItems = if (hasShare && !isSmbjUnavailable(hostKey)) {
+                val smbItems = if (smb && !isSmbjUnavailable(hostKey)) {
                     try {
                         smbBrowser.listDirectory(server, relativePath, reconnect || retry)
                     } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: NoSharedFoldersException) {
                         throw e
                     } catch (e: Exception) {
                         smbFailure = e
@@ -171,7 +172,7 @@ class NetworkRepository(
     suspend fun testConnection(server: NetworkServer): Result<String> {
         if (server.protocol == NetworkProtocol.SMB) {
             val smbRes = smbBrowser.testConnection(server)
-            if (smbRes.isSuccess) return smbRes
+            if (smbRes.isSuccess || smbRes.exceptionOrNull() is NoSharedFoldersException) return smbRes
         }
         return try {
             val uri = FileFormatUtils.buildVlcUri(server, "")

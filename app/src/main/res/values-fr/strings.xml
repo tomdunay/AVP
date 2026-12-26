@@ -185,8 +185,11 @@
     <string name="field_display_name">Nom affiché (ex. NAS maison)</string>
     <string name="field_host">Hôte / adresse IP</string>
     <string name="field_port">Port</string>
-    <string name="field_share_name">Nom du partage (ex. Films — laisser vide pour lister les partages)</string>
-    <string name="field_username">Nom d\'utilisateur (vide = invité)</string>
+    <string name="field_share_name">Dossier (facultatif : laissez vide pour les voir tous)</string>
+    <string name="guest_access">Accès invité (sans nom ni mot de passe)</string>
+    <string name="err_no_guest_folders">Il a répondu, mais ne partage aucun dossier avec les invités. Autorisez-y les invités à ouvrir le dossier partagé. Ou maintenez OK dessus dans Bibliothèque et saisissez un nom et un mot de passe.</string>
+    <string name="err_no_shared_folders">Il a répondu, mais ne partage aucun dossier. Partagez-y d’abord un dossier.</string>
+    <string name="field_username">Nom d\'utilisateur</string>
     <string name="testing">Test en cours…</string>
     <string name="action_test">Tester</string>
     <string name="error_prefixed">Erreur : %1$s</string>
@@ -497,6 +500,8 @@
     <string name="help_resume">Choisissez « %1$s » en haut. Les vidéos non terminées sont dans « %2$s ».</string>
     <string name="help_find_video_t">Trouver vos vidéos</string>
     <string name="help_find_video">Choisissez « %1$s » en haut. Ouvrez l’endroit où sont vos vidéos, puis un dossier.</string>
+    <string name="help_add_server_t">Regarder les vidéos de votre ordinateur</string>
+    <string name="help_add_server">Partagez d’abord un dossier sur l’ordinateur. Choisissez ensuite « %1$s » et « %2$s », puis saisissez l’adresse de l’ordinateur. Allez sur une case et appuyez sur OK pour écrire. Si l’ordinateur accepte tout le monde, laissez « %3$s » activé. AVP affiche alors les dossiers partagés.</string>
     <string name="help_skip_t">Avancer ou reculer</string>
     <string name="help_skip">Pendant une vidéo, appuyez sur Droite ou Gauche. Maintenez le bouton pour aller plus vite, et relâchez où vous voulez regarder.</string>
     <string name="help_skip_touch">Pendant une vidéo, touchez l’écran. Touchez ensuite la ligne du bas à l’endroit voulu.</string>

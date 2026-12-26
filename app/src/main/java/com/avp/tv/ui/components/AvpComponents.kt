@@ -1,5 +1,20 @@
 package com.avp.tv.ui.components
 
+import com.avp.tv.ui.modern.isTv
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import com.avp.tv.ui.theme.LocalKeepFocus
 import androidx.compose.foundation.focusGroup
 import androidx.compose.animation.AnimatedVisibility
@@ -55,7 +70,10 @@ import com.avp.tv.ui.theme.Surface
 
 val AVP_ALPHABET: List<Char> = listOf('#') + ('A'..'Z').toList()
 
-/** Single-line text field in the app style; [password] masks the input. */
+/**
+ * Single-line text field in the app style; [password] masks the input.
+ * On a TV the highlight only passes over it: the keyboard opens with OK, so the fields below stay within reach.
+ */
 @Composable
 fun AvpTextField(
     value: String,
@@ -63,15 +81,52 @@ fun AvpTextField(
     label: String,
     modifier: Modifier = Modifier.fillMaxWidth(),
     password: Boolean = false
-) = OutlinedTextField(
-    value = value,
-    onValueChange = onValueChange,
-    label = { Text(label) },
-    singleLine = true,
-    visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
-    colors = avpOutlinedTextFieldColors(),
-    modifier = modifier
-)
+) {
+    val context = LocalContext.current
+    val onTv = remember { context.isTv }
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    var typing by remember { mutableStateOf(!onTv) }
+    var pressed by remember { mutableStateOf(false) }
+    LaunchedEffect(typing) {
+        if (!onTv || !typing) return@LaunchedEffect
+        withFrameNanos { }
+        keyboard?.show()
+    }
+    var focused by remember { mutableStateOf(false) }
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label, color = if (focused) AvpColors.PrimaryGlow else AvpColors.TextSecondary) },
+        singleLine = true,
+        readOnly = !typing,
+        keyboardOptions = if (onTv) KeyboardOptions(imeAction = ImeAction.Done) else KeyboardOptions.Default,
+        keyboardActions = if (onTv) KeyboardActions(onDone = { typing = false; keyboard?.hide() }) else KeyboardActions.Default,
+        visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
+        colors = avpOutlinedTextFieldColors(),
+        modifier = modifier
+            .onFocusChanged { focused = it.isFocused; if (onTv && !it.isFocused) { typing = false; pressed = false } }
+            .onPreviewKeyEvent { event ->
+                // An open keyboard keeps these keys to itself, so while typing they mean that it was closed.
+                if (!onTv) return@onPreviewKeyEvent false
+                val down = event.type == KeyEventType.KeyDown
+                when (event.key) {
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                        if (down) pressed = true else if (pressed) {
+                            pressed = false
+                            if (typing) keyboard?.show() else typing = true
+                        }
+                        true
+                    }
+                    Key.DirectionUp -> down && focus.moveFocus(FocusDirection.Up)
+                    Key.DirectionDown -> down && focus.moveFocus(FocusDirection.Down)
+                    Key.DirectionLeft -> down && focus.moveFocus(FocusDirection.Left)
+                    Key.DirectionRight -> down && focus.moveFocus(FocusDirection.Right)
+                    else -> false
+                }
+            }
+    )
+}
 
 @Composable
 fun avpOutlinedTextFieldColors(): TextFieldColors = OutlinedTextFieldDefaults.colors(

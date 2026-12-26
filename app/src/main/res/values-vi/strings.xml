@@ -185,8 +185,11 @@
     <string name="field_display_name">Tên hiển thị (vd. NAS ở nhà)</string>
     <string name="field_host">Máy chủ / Địa chỉ IP</string>
     <string name="field_port">Cổng</string>
-    <string name="field_share_name">Tên thư mục chia sẻ (vd. Phim — để trống để liệt kê)</string>
-    <string name="field_username">Tên người dùng (trống = Khách)</string>
+    <string name="field_share_name">Thư mục (không bắt buộc: để trống để xem tất cả)</string>
+    <string name="guest_access">Truy cập khách (không cần tên và mật khẩu)</string>
+    <string name="err_no_guest_folders">Máy chủ có trả lời, nhưng không chia sẻ thư mục nào với khách. Hãy cho phép khách mở thư mục chia sẻ trên máy đó. Hoặc giữ OK trên máy chủ trong Thư viện rồi nhập tên và mật khẩu.</string>
+    <string name="err_no_shared_folders">Máy chủ có trả lời, nhưng không chia sẻ thư mục nào. Trước tiên hãy chia sẻ một thư mục trên máy đó.</string>
+    <string name="field_username">Tên người dùng</string>
     <string name="testing">Đang kiểm tra…</string>
     <string name="action_test">Kiểm tra</string>
     <string name="error_prefixed">Lỗi: %1$s</string>
@@ -497,6 +500,8 @@
     <string name="help_resume">Chọn “%1$s” ở trên cùng. Các video chưa xem hết nằm trong “%2$s”.</string>
     <string name="help_find_video_t">Tìm video của bạn</string>
     <string name="help_find_video">Chọn “%1$s” ở trên cùng. Mở nơi chứa video của bạn, rồi mở một thư mục.</string>
+    <string name="help_add_server_t">Xem video từ máy tính</string>
+    <string name="help_add_server">Trước tiên, hãy chia sẻ một thư mục trên máy tính. Sau đó chọn “%1$s” và “%2$s”, rồi nhập địa chỉ của máy tính. Đi tới một ô và bấm OK để gõ. Nếu máy tính cho mọi người vào, hãy để bật “%3$s”. AVP sẽ hiện các thư mục được chia sẻ.</string>
     <string name="help_skip_t">Tua tới hoặc tua lùi</string>
     <string name="help_skip">Khi đang phát video, bấm Phải hoặc Trái. Giữ nút để tua nhanh hơn, và thả ra ở chỗ bạn muốn xem.</string>
     <string name="help_skip_touch">Khi đang phát video, chạm vào màn hình. Rồi chạm vào vị trí bạn muốn trên thanh ở phía dưới.</string>

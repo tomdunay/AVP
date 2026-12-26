@@ -185,8 +185,11 @@
     <string name="field_display_name">显示名称（如：家用 NAS）</string>
     <string name="field_host">主机 / IP 地址</string>
     <string name="field_port">端口</string>
-    <string name="field_share_name">共享名称（如：电影 — 留空则列出所有共享）</string>
-    <string name="field_username">用户名（留空 = 访客）</string>
+    <string name="field_share_name">文件夹（可选：留空可查看全部）</string>
+    <string name="guest_access">访客访问（无需用户名和密码）</string>
+    <string name="err_no_guest_folders">它有回应，但没有向访客共享任何文件夹。请在那台设备上允许访客打开共享文件夹。或者在媒体库中长按 OK，输入用户名和密码。</string>
+    <string name="err_no_shared_folders">它有回应，但没有共享任何文件夹。请先在那台设备上共享一个文件夹。</string>
+    <string name="field_username">用户名</string>
     <string name="testing">正在测试…</string>
     <string name="action_test">测试</string>
     <string name="error_prefixed">错误：%1$s</string>
@@ -497,6 +500,8 @@
     <string name="help_resume">选择顶部的“%1$s”。没看完的视频在“%2$s”中。</string>
     <string name="help_find_video_t">查找您的视频</string>
     <string name="help_find_video">选择顶部的“%1$s”。打开存放视频的位置，再打开文件夹。</string>
+    <string name="help_add_server_t">观看电脑上的视频</string>
+    <string name="help_add_server">先在电脑上共享一个文件夹。然后选择“%1$s”和“%2$s”，输入电脑的地址。移到输入框并按 OK 键即可输入。如果电脑允许任何人访问，请保持“%3$s”开启。AVP 会显示共享的文件夹。</string>
     <string name="help_skip_t">快进或后退</string>
     <string name="help_skip">播放视频时，按向右键或向左键。按住可加快速度，到想看的地方松开即可。</string>
     <string name="help_skip_touch">播放视频时，点一下屏幕，然后在底部的进度条上点您想看的位置。</string>

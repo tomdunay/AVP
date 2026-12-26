@@ -31,7 +31,7 @@ internal suspend fun DirectoryLruCache.readDirectory(
         val items = try {
             fetch(attempt > 0)
         } catch (e: IOException) {
-            if (hadFailure || attempt == waits.size || budgetExpired() ||
+            if (e is NoSharedFoldersException || hadFailure || attempt == waits.size || budgetExpired() ||
                 e.message?.contains("auth", ignoreCase = true) == true ||
                 e.message?.contains("access denied", ignoreCase = true) == true) throw e
             hadFailure = true

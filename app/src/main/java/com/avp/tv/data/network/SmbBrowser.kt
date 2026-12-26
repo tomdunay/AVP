@@ -12,15 +12,22 @@ import com.hierynomus.smbj.SMBClient
 import com.hierynomus.smbj.SmbConfig
 import com.hierynomus.smbj.auth.AuthenticationContext
 import com.hierynomus.smbj.connection.Connection
+import com.hierynomus.smbj.server.Server
 import com.hierynomus.smbj.session.Session
 import com.hierynomus.smbj.share.DiskShare
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.FileNotFoundException
+import java.io.IOException
 import java.net.URLDecoder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+
+/** The server answered, and has nothing to show this user. */
+internal class NoSharedFoldersException(message: String) : IOException(message)
+
+private const val SIGNING_REQUIRED = 0x02
 
 /**
  * High-speed SMB2/3 browser backed by SMBJ with pooled connections/sessions.
@@ -129,8 +136,9 @@ class SmbBrowser {
     }
 
     private fun authenticateWithFallback(connection: Connection, server: NetworkServer): Session {
-        return if (server.username.isBlank()) {
+        return if (isGuest(server)) {
             try {
+                allowUnsignedGuest(connection)
                 connection.authenticate(AuthenticationContext.guest())
             } catch (_: Exception) {
                 connection.authenticate(AuthenticationContext.anonymous())
@@ -138,6 +146,45 @@ class SmbBrowser {
         } else {
             connection.authenticate(
                 AuthenticationContext(server.username, server.password.toCharArray(), server.domain.ifBlank { null })
+            )
+        }
+    }
+
+    /** Without a password there is nothing to log in with but guest access. */
+    private fun isGuest(server: NetworkServer) = server.username.isBlank() ||
+        (server.username.equals("guest", ignoreCase = true) && server.password.isEmpty())
+
+    /**
+     * macOS asks for signed messages and still lets guests in without them, as a guest has no key to sign with.
+     * SMBJ gives up on that combination, so for guests only it does not get to see the request for signing.
+     */
+    private fun allowUnsignedGuest(connection: Connection) {
+        val context = connection.connectionContext
+        if (!context.isServerRequiresSigning) return
+        val known = context.server
+        context.server = Server(known.serverName, known.port).apply {
+            init(known.serverGUID, known.dialectRevision, known.securityMode and SIGNING_REQUIRED.inv(), known.capabilities)
+        }
+    }
+
+    /** The folders a server shares, shown when no folder was chosen for it. */
+    private fun listShares(server: NetworkServer): List<NetworkFileItem> {
+        val host = NetBiosResolver.resolveHost(server.host)
+        val names = client.connect(host, if (server.port > 0) server.port else 445).use { connection ->
+            authenticateWithFallback(connection, server).use { SmbShareList.read(it, host) }
+        }
+        if (names.isEmpty()) throw NoSharedFoldersException(str(if (isGuest(server)) R.string.err_no_guest_folders else R.string.err_no_shared_folders))
+        return names.map { name ->
+            NetworkFileItem(
+                id = "${server.id}:$name",
+                name = name,
+                path = name,
+                fullUri = FileFormatUtils.buildVlcUri(server, name),
+                isDirectory = true,
+                sizeBytes = 0L,
+                lastModifiedMs = 0L,
+                protocol = NetworkProtocol.SMB,
+                serverId = server.id
             )
         }
     }
@@ -161,7 +208,7 @@ class SmbBrowser {
     ): List<NetworkFileItem> = withContext(Dispatchers.IO) {
         if (reconnect) closeSession(sessionKey(server))
         val (shareName, dirPath) = resolveShareAndPath(server, relativePath)
-        require(shareName.isNotBlank()) { "Share name is required for SMB listing" }
+        if (shareName.isBlank()) return@withContext listShares(server)
 
         val smbPath = dirPath.toSmbPath()
         val entries = try {
@@ -299,6 +346,8 @@ class SmbBrowser {
                             share.list("")
                         }
                         str(R.string.connected_to, "//${resolvedHost}/${topShare}")
+                    } else if (SmbShareList.read(session, resolvedHost).isEmpty()) {
+                        throw NoSharedFoldersException(str(if (isGuest(server)) R.string.err_no_guest_folders else R.string.err_no_shared_folders))
                     } else {
                         str(R.string.authenticated_with, resolvedHost)
                     }

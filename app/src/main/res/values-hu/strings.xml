@@ -185,8 +185,11 @@
     <string name="field_display_name">Megjelenített név (pl. Otthoni NAS)</string>
     <string name="field_host">Gazdagép / IP-cím</string>
     <string name="field_port">Port</string>
-    <string name="field_share_name">Megosztás neve (pl. Filmek — üresen hagyva listázza a megosztásokat)</string>
-    <string name="field_username">Felhasználónév (üres = vendég)</string>
+    <string name="field_share_name">Mappa (nem kötelező: üresen hagyva mind látszik)</string>
+    <string name="guest_access">Vendég hozzáférés (név és jelszó nélkül)</string>
+    <string name="err_no_guest_folders">Válaszolt, de a vendégekkel egy mappát sem oszt meg. Engedélyezze ott a vendégeknek a megosztott mappa megnyitását. Vagy tartsa rajta nyomva az OK gombot a Könyvtárban, és adjon meg nevet és jelszót.</string>
+    <string name="err_no_shared_folders">Válaszolt, de egy mappát sem oszt meg. Előbb osszon meg ott egy mappát.</string>
+    <string name="field_username">Felhasználónév</string>
     <string name="testing">Tesztelés…</string>
     <string name="action_test">Teszt</string>
     <string name="error_prefixed">Hiba: %1$s</string>
@@ -497,6 +500,8 @@
     <string name="help_resume">Válassza felül ezt: „%1$s”. A be nem fejezett videókat itt találja: „%2$s”.</string>
     <string name="help_find_video_t">Videók megkeresése</string>
     <string name="help_find_video">Válassza felül ezt: „%1$s”. Nyissa meg a videók helyét, majd egy mappát.</string>
+    <string name="help_add_server_t">Videók nézése a számítógépről</string>
+    <string name="help_add_server">Előbb osszon meg egy mappát a számítógépen. Ezután válassza ezeket: „%1$s”, majd „%2$s”, és írja be a számítógép címét. Íráshoz menjen egy mezőre, és nyomja meg az OK gombot. Ha a számítógép bárkit beenged, hagyja bekapcsolva ezt: „%3$s”. Az AVP ekkor megmutatja a megosztott mappákat.</string>
     <string name="help_skip_t">Előre- vagy visszaugrás</string>
     <string name="help_skip">Videó közben nyomja meg a Jobb vagy a Bal gombot. Nyomva tartva gyorsabb; engedje el ott, ahonnan nézni szeretné.</string>
     <string name="help_skip_touch">Videó közben koppintson a képernyőre, majd az alsó sávon a kívánt helyre.</string>

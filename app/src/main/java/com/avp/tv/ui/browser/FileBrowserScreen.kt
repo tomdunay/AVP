@@ -353,10 +353,12 @@ fun FileBrowserScreen(
                 }
 
                 state.errorMessage != null && state.rawItems.isEmpty() -> {
+                    // Reached, but with nothing to open: say what to change on the server.
+                    val noFolders = listOf(str(R.string.err_no_guest_folders), str(R.string.err_no_shared_folders)).find { it == state.errorMessage }
                     val refused = listOf("LOGON", "ACCESS_DENIED", "password", "auth").any { state.errorMessage.contains(it, true) }
                     AvpErrorState(
                         title = str(R.string.could_not_load_folder),
-                        message = str(if (refused) R.string.folder_refused else R.string.folder_unreachable,
+                        message = noFolders ?: str(if (refused) R.string.folder_refused else R.string.folder_unreachable,
                             state.server?.name.orEmpty()),
                         onRetry = onRefresh
                     )

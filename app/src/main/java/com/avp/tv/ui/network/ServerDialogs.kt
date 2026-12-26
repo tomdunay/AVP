@@ -11,6 +11,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Link
@@ -55,6 +57,8 @@ internal fun AddEditServerDialog(
     var shareName by remember { mutableStateOf(initial?.shareName ?: "") }
     var username by remember { mutableStateOf(initial?.username ?: "") }
     var password by remember { mutableStateOf(initial?.password ?: "") }
+    // Guests need neither a name nor a password. Only SMB servers know them.
+    var guest by remember { mutableStateOf(initial?.username.isNullOrBlank()) }
     var testStatus by remember { mutableStateOf<String?>(null) }
     var testOk by remember { mutableStateOf(false) }
     var hostError by remember { mutableStateOf(false) }
@@ -63,6 +67,7 @@ internal fun AddEditServerDialog(
     val scope = rememberCoroutineScope()
 
     fun buildCandidate(): NetworkServer {
+        val asGuest = guest && protocol == NetworkProtocol.SMB
         val parsedPort = port.toIntOrNull()?.takeIf { it in 1..65535 } ?: protocol.defaultPort
         return NetworkServer(
             id = initial?.id ?: 0L,
@@ -71,8 +76,8 @@ internal fun AddEditServerDialog(
             host = host.trim(),
             port = parsedPort,
             shareName = if (protocol == NetworkProtocol.SMB) shareName.trim() else "",
-            username = username.trim(),
-            password = password,
+            username = if (asGuest) "" else username.trim(),
+            password = if (asGuest) "" else password,
             domain = initial?.domain?.trim() ?: ""
         )
     }
@@ -132,12 +137,20 @@ internal fun AddEditServerDialog(
         }
 
         if (protocol == NetworkProtocol.SMB) {
-            AvpTextField(shareName, { shareName = it; testStatus = null }, str(R.string.field_share_name))
+            AvpTextPill(
+                icon = if (guest) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
+                label = str(R.string.guest_access),
+                onClick = { guest = !guest; testStatus = null }
+            )
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (!guest || protocol != NetworkProtocol.SMB) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             AvpTextField(username, { username = it; testStatus = null }, str(R.string.field_username), modifier = Modifier.weight(1f))
             AvpTextField(password, { password = it; testStatus = null }, str(R.string.password), password = true, modifier = Modifier.weight(1f))
+        }
+
+        if (protocol == NetworkProtocol.SMB) {
+            AvpTextField(shareName, { shareName = it; testStatus = null }, str(R.string.field_share_name))
         }
 
         if (testStatus != null) {

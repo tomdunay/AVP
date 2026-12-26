@@ -185,8 +185,11 @@
     <string name="field_display_name">Nume afișat (ex. NAS acasă)</string>
     <string name="field_host">Gazdă / adresă IP</string>
     <string name="field_port">Port</string>
-    <string name="field_share_name">Nume partajare (ex. Filme — lăsați gol pentru a lista partajările)</string>
-    <string name="field_username">Nume utilizator (gol = Invitat)</string>
+    <string name="field_share_name">Dosar (opțional: lasă gol ca să le vezi pe toate)</string>
+    <string name="guest_access">Acces ca invitat (fără nume și parolă)</string>
+    <string name="err_no_guest_folders">A răspuns, dar nu partajează niciun dosar cu invitații. Permite acolo invitaților să deschidă dosarul partajat. Sau ține apăsat OK pe el în Bibliotecă și introdu un nume și o parolă.</string>
+    <string name="err_no_shared_folders">A răspuns, dar nu partajează niciun dosar. Partajează mai întâi un dosar acolo.</string>
+    <string name="field_username">Nume utilizator</string>
     <string name="testing">Se testează…</string>
     <string name="action_test">Testează</string>
     <string name="error_prefixed">Eroare: %1$s</string>
@@ -497,6 +500,8 @@
     <string name="help_resume">Alege „%1$s” sus. Videoclipurile neterminate sunt la „%2$s”.</string>
     <string name="help_find_video_t">Găsește-ți videoclipurile</string>
     <string name="help_find_video">Alege „%1$s” sus. Deschide locul unde îți ții videoclipurile, apoi un dosar.</string>
+    <string name="help_add_server_t">Vezi videoclipuri de pe calculator</string>
+    <string name="help_add_server">Mai întâi partajează un dosar pe calculator. Apoi alege „%1$s” și „%2$s” și scrie adresa calculatorului. Mergi la o casetă și apasă OK ca să scrii. Dacă în calculator poate intra oricine, lasă „%3$s” pornit. AVP arată apoi dosarele partajate.</string>
     <string name="help_skip_t">Sari înainte sau înapoi</string>
     <string name="help_skip">În timpul unui videoclip, apasă Dreapta sau Stânga. Ține butonul apăsat ca să mergi mai repede și dă-i drumul unde vrei să privești.</string>
     <string name="help_skip_touch">În timpul unui videoclip, atinge ecranul. Apoi atinge linia de jos în locul dorit.</string>

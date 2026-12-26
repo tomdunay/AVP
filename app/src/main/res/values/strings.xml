@@ -242,8 +242,11 @@
     <string name="field_display_name">Display Name (e.g. Home NAS)</string>
     <string name="field_host">Host / IP Address</string>
     <string name="field_port">Port</string>
-    <string name="field_share_name">Share Name (e.g. Movies — leave blank to list shares)</string>
-    <string name="field_username">Username (blank = Guest)</string>
+    <string name="field_share_name">Folder (optional: leave empty to see them all)</string>
+    <string name="guest_access">Guest access (no name or password)</string>
+    <string name="err_no_guest_folders">It answered, but it shares no folder with guests. Allow guests to open the shared folder there. Or hold OK on it in Library and enter a name and password.</string>
+    <string name="err_no_shared_folders">It answered, but it shares no folders. Share a folder there first.</string>
+    <string name="field_username">Username</string>
     <string name="testing">Testing…</string>
     <string name="action_test">Test</string>
     <string name="error_prefixed">Error: %1$s</string>
@@ -596,6 +599,8 @@
     <string name="help_resume">Choose “%1$s” at the top. Videos you have not finished are under “%2$s”.</string>
     <string name="help_find_video_t">Find your videos</string>
     <string name="help_find_video">Choose “%1$s” at the top. Open the place where your videos are kept, then open a folder.</string>
+    <string name="help_add_server_t">Watch videos from your computer</string>
+    <string name="help_add_server">First share a folder on the computer. Then choose “%1$s” and “%2$s”, and type the address of the computer. Go to a box and press OK to type. If the computer lets anyone in, leave “%3$s” on. AVP then shows the shared folders.</string>
     <string name="help_skip_t">Skip ahead or go back</string>
     <string name="help_skip">While a video plays, press Right or Left. Hold the button to go faster, and let go where you want to watch.</string>
     <string name="help_skip_touch">While a video plays, tap the screen. Then tap the line at the bottom at the place you want.</string>

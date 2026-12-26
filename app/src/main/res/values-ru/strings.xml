@@ -185,8 +185,11 @@
     <string name="field_display_name">Отображаемое имя (напр. Домашний NAS)</string>
     <string name="field_host">Хост / IP-адрес</string>
     <string name="field_port">Порт</string>
-    <string name="field_share_name">Общая папка (напр. Фильмы — оставьте пустым для списка папок)</string>
-    <string name="field_username">Имя пользователя (пусто = гость)</string>
+    <string name="field_share_name">Папка (необязательно: оставьте пустым, чтобы видеть все)</string>
+    <string name="guest_access">Гостевой доступ (без имени и пароля)</string>
+    <string name="err_no_guest_folders">Сервер ответил, но не открывает гостям ни одной папки. Разрешите на нём гостям открывать общую папку. Или удерживайте OK на нём в медиатеке и введите имя и пароль.</string>
+    <string name="err_no_shared_folders">Сервер ответил, но общих папок на нём нет. Сначала откройте на нём общий доступ к папке.</string>
+    <string name="field_username">Имя пользователя</string>
     <string name="testing">Проверка…</string>
     <string name="action_test">Проверить</string>
     <string name="error_prefixed">Ошибка: %1$s</string>
@@ -497,6 +500,8 @@
     <string name="help_resume">Выберите «%1$s» вверху. Недосмотренные видео находятся в разделе «%2$s».</string>
     <string name="help_find_video_t">Как найти свои видео</string>
     <string name="help_find_video">Выберите «%1$s» вверху. Откройте место, где хранятся ваши видео, затем папку.</string>
+    <string name="help_add_server_t">Как смотреть видео с компьютера</string>
+    <string name="help_add_server">Сначала откройте общий доступ к папке на компьютере. Затем выберите «%1$s» и «%2$s» и введите адрес компьютера. Чтобы писать, перейдите к полю и нажмите OK. Если компьютер пускает всех, оставьте «%3$s» включённым. AVP покажет общие папки.</string>
     <string name="help_skip_t">Как перемотать</string>
     <string name="help_skip">Во время видео нажмите «Вправо» или «Влево». Удерживайте кнопку, чтобы перематывать быстрее, и отпустите в нужном месте.</string>
     <string name="help_skip_touch">Во время видео коснитесь экрана. Затем коснитесь полосы внизу в нужном месте.</string>

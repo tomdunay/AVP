@@ -86,6 +86,7 @@ internal fun helpLines(topic: HelpTopic, onTv: Boolean, hidden: Set<String>): Li
         HelpTopic.VIDEOS -> listOf(
             HelpLine(R.string.help_resume_t, R.string.help_resume, R.string.nav_home, R.string.continue_watching),
             HelpLine(R.string.help_find_video_t, R.string.help_find_video, R.string.nav_library),
+            HelpLine(R.string.help_add_server_t, R.string.help_add_server, R.string.nav_library, R.string.add_server, R.string.guest_access),
             HelpLine(R.string.help_skip_t, if (onTv) R.string.help_skip else R.string.help_skip_touch),
             HelpLine(R.string.help_subtitles_t, if (onTv) R.string.help_subtitles else R.string.help_subtitles_touch, R.string.subtitles),
             HelpLine(R.string.help_keep_video_t, if (onTv) R.string.help_keep_video else R.string.help_keep_video_touch, R.string.nav_home)
