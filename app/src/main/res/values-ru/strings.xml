@@ -366,6 +366,9 @@
     <!-- Pages -->
     <string name="nav_live_tv">ТВ</string>
     <string name="nav_library">Медиатека</string>
+    <string name="clear_searches">Очистить запросы</string>
+    <string name="remove_search">Удалить этот запрос</string>
+    <string name="recent_searches">Недавние запросы</string>
     <string name="nav_search">Поиск</string>
     <string name="time_left_hours">Осталось %1$d ч %2$d мин</string>
     <string name="time_left_minutes">Осталось %1$d мин</string>
@@ -421,7 +424,6 @@
     <string name="smart_channel_sort_sub">Каналы, которые вы чаще смотрите, поднимаются выше, под закреплёнными</string>
     <string name="key_space">Пробел</string>
     <string name="key_backspace">Стереть. Удерживайте, чтобы очистить</string>
-    <string name="key_keyboard">Клавиатура телевизора</string>
     <string name="status_works">Работает</string>
     <string name="status_slow">Медленно</string>
     <string name="status_offline">Не в сети</string>
@@ -504,8 +506,8 @@
     <string name="help_keep_video">Удерживайте на нём OK. В открывшемся списке выберите строку со звёздочкой. Вы найдёте его на странице «%1$s».</string>
     <string name="help_keep_video_touch">Удерживайте на нём палец. В открывшемся списке коснитесь строки со звёздочкой. Вы найдёте его на странице «%1$s».</string>
     <string name="help_search_t">Как найти по названию</string>
-    <string name="help_search">Выберите «%1$s» вверху. Перейдите к букве и нажмите OK, затем к следующей. Для начала хватит двух букв.</string>
-    <string name="help_search_touch">Коснитесь «%1$s» вверху и введите название. Для начала хватит двух букв.</string>
+    <string name="help_search">Выберите «%1$s» вверху. Перейдите к букве и нажмите OK, затем к следующей. Для начала хватит двух букв. Чтобы меньше печатать, нажмите вправо и выберите подсказку. Ваши последние запросы — под буквами. Кнопка «Очистить запросы» удаляет их все. Удерживайте OK на запросе, чтобы удалить только его. После просмотра нажмите «Назад», чтобы вернуться к тому же списку.</string>
+    <string name="help_search_touch">Коснитесь «%1$s» вверху и введите название. Для начала хватит двух букв. Чтобы меньше печатать, коснитесь подсказки. После просмотра нажмите «Назад», чтобы вернуться к тому же списку.</string>
     <string name="help_results_t">Как открыть найденное</string>
     <string name="help_results">Нажимайте «Вправо», пока не попадёте в список. Перейдите к нужной строке и нажмите OK.</string>
     <string name="help_results_touch">Коснитесь его в списке.</string>

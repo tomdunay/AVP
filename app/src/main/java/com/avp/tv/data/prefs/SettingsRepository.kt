@@ -123,6 +123,7 @@ class SettingsRepository(private val context: Context) {
         val CHANNEL_PREVIEW = booleanPreferencesKey("iptv_channel_preview")
         val START_ON_LAST_CHANNEL = booleanPreferencesKey("startup_last_channel")
         val CHANNEL_WATCH = stringPreferencesKey("iptv_channel_watch")
+        val RECENT_SEARCHES = stringPreferencesKey("recent_searches")
     }
 
     val settingsFlow: Flow<AppSettings> = context.avpDataStore.data
@@ -167,6 +168,17 @@ class SettingsRepository(private val context: Context) {
                 channelWatch = ChannelWatch.decode(prefs[Keys.CHANNEL_WATCH])
             )
         }
+
+    /** The newest first. */
+    val recentSearches: Flow<List<String>> = context.avpDataStore.data
+        .catch { err -> if (err is IOException) emit(emptyPreferences()) else throw err }
+        .map { prefs -> prefs[Keys.RECENT_SEARCHES].orEmpty().split('\n').filter { it.isNotBlank() } }
+
+    suspend fun updateRecentSearches(change: (List<String>) -> List<String>) {
+        context.avpDataStore.edit { prefs ->
+            prefs[Keys.RECENT_SEARCHES] = change(prefs[Keys.RECENT_SEARCHES].orEmpty().split('\n').filter { it.isNotBlank() }).joinToString("\n")
+        }
+    }
 
     suspend fun <T> set(key: Preferences.Key<T>, value: T) {
         context.avpDataStore.edit { it[key] = value }

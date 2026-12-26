@@ -366,6 +366,9 @@
     <!-- Pages -->
     <string name="nav_live_tv">TV în direct</string>
     <string name="nav_library">Bibliotecă</string>
+    <string name="clear_searches">Șterge căutările</string>
+    <string name="remove_search">Elimină căutarea</string>
+    <string name="recent_searches">Căutări recente</string>
     <string name="nav_search">Căutare</string>
     <string name="time_left_hours">%1$d h %2$d min rămase</string>
     <string name="time_left_minutes">%1$d min rămase</string>
@@ -421,7 +424,6 @@
     <string name="smart_channel_sort_sub">Canalele vizionate cel mai mult urcă în listă, sub cele păstrate sus</string>
     <string name="key_space">Spațiu</string>
     <string name="key_backspace">Ștergere. Ține apăsat pentru a goli</string>
-    <string name="key_keyboard">Tastatura televizorului</string>
     <string name="status_works">Funcționează</string>
     <string name="status_slow">Lent</string>
     <string name="status_offline">Offline</string>
@@ -504,8 +506,8 @@
     <string name="help_keep_video">Ține apăsat OK pe el. În lista care se deschide, alege rândul cu steaua. Îl găsești la „%1$s”.</string>
     <string name="help_keep_video_touch">Ține degetul pe el. În lista care se deschide, atinge rândul cu steaua. Îl găsești la „%1$s”.</string>
     <string name="help_search_t">Găsește ceva după nume</string>
-    <string name="help_search">Alege „%1$s” sus. Mergi la o literă și apasă OK, apoi la următoarea. Două litere ajung pentru început.</string>
-    <string name="help_search_touch">Atinge „%1$s” sus și scrie numele. Două litere ajung pentru început.</string>
+    <string name="help_search">Alege „%1$s” sus. Mergi la o literă și apasă OK, apoi la următoarea. Două litere ajung pentru început. Ca să scrii mai puțin, apasă dreapta și alege o sugestie. Ultimele tale căutări sunt sub litere. „Șterge căutările” le șterge pe toate. Ține apăsat OK pe o căutare ca s-o ștergi doar pe ea. După ce te uiți, apasă Înapoi ca să revii la aceeași listă.</string>
+    <string name="help_search_touch">Atinge „%1$s” sus și scrie numele. Două litere ajung pentru început. Ca să scrii mai puțin, atinge o sugestie. După ce te uiți, apasă Înapoi ca să revii la aceeași listă.</string>
     <string name="help_results_t">Deschide ce ai găsit</string>
     <string name="help_results">Apasă Dreapta până ajungi în listă. Mergi la ce vrei și apasă OK.</string>
     <string name="help_results_touch">Atinge-l în listă.</string>

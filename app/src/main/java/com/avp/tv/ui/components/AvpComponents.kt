@@ -119,10 +119,12 @@ fun AvpTextPill(
     tint: Color = AvpColors.TextPrimary,
     primary: Boolean = false,
     focusedContainerColor: Color = if (primary) AvpColors.PrimaryGlow else AvpColors.Primary,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     Surface(
         onClick = onClick,
+        modifier = modifier,
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = if (primary) AvpColors.Primary else AvpColors.SurfaceElevated,

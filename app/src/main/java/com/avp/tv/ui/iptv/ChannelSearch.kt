@@ -16,6 +16,21 @@ class ChannelSearch private constructor(private val entries: List<Entry>, val mi
         val category = foldText(channel.category)
     }
 
+    /** Names that go on from [term]: countries and kinds of channel first, then words from channel names. */
+    internal suspend fun complete(term: String, hidden: Set<String>): Pair<List<String>, List<String>> {
+        val groups = HashMap<String, Int>()
+        val names = Completions(term)
+        val context = currentCoroutineContext()
+        for ((i, entry) in entries.withIndex()) {
+            if (i % 256 == 0) context.ensureActive()
+            if (entry.channel.streamUrl in hidden) continue
+            if (entry.country.startsWith(term)) groups.merge(IptvSource.displayName(entry.channel.country), 1, Int::plus)
+            if (entry.category.startsWith(term)) groups.merge(entry.channel.category.trim(), 1, Int::plus)
+            names.add(entry.channel.name, entry.name)
+        }
+        return groups.entries.sortedByDescending { it.value }.map { it.key } to names.best()
+    }
+
     constructor(groups: List<IptvCountryGroup>) : this(groups.flatMap { group ->
         val country = foldText(IptvSource.displayName(group.country))
         group.channels.map { Entry(it, country) }

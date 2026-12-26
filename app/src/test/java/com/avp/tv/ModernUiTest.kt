@@ -225,6 +225,60 @@ class ModernUiTest {
         assertTrue(asked.get() < 200)
     }
 
+    @Test fun searchListStaysAfterWatchingAChannel() {
+        fun state(vararg urls: String, done: Boolean) =
+            com.avp.tv.ui.iptv.SearchCheckState(urls.map(::searchChannel), checked = urls.size, total = 5, done = done)
+        val results = com.avp.tv.ui.modern.SearchResults()
+        fun shown() = results.check.working.map { it.streamUrl }
+        results.show("news", state("a", "b", "c", done = false), last = true)
+        assertEquals(null, results.settled)
+        // Back before the check was over: it goes on without taking anything away.
+        results.checking("news")
+        results.show("news", state("a", done = false), last = false)
+        results.show("news", state("a", done = true), last = false)
+        assertEquals(listOf("a", "b", "c"), shown())
+        results.show("news", state("a", "c", "d", "e", done = true), last = true)
+        assertEquals(listOf("a", "c", "d", "e"), shown())
+        assertEquals("news", results.settled)
+        // Another search starts over.
+        results.show("sport", state("x", done = false), last = true)
+        assertEquals(listOf("x"), shown())
+        results.clear()
+        assertTrue(shown().isEmpty() && results.settled == null)
+    }
+
+    @Test fun searchSuggestsHowNamesGoOn() = kotlinx.coroutines.runBlocking {
+        fun channel(name: String, country: String = "US", category: String = "") =
+            com.avp.tv.data.iptv.IptvChannel(name, name, "https://tv.example/$name", country, category = category)
+        val catalog = com.avp.tv.ui.iptv.ChannelSearch(listOf(
+            com.avp.tv.data.iptv.IptvCountryGroup("US", listOf(channel("BBC News (720p)"), channel("CNN News HD"), channel("News Nation"),
+                channel("Newsmax", category = "News"), channel("Old news Nation"), channel("Knews"))),
+            com.avp.tv.data.iptv.IptvCountryGroup("Netherlands", listOf(channel("NPO 1", "Netherlands")))))
+        val (groups, names) = catalog.complete("ne", emptySet())
+        assertEquals(setOf("News", "Netherlands"), groups.toSet())
+        assertEquals(listOf("News", "Newsmax"), names)
+        // A finished word goes on to the next one, but not to the picture quality.
+        assertEquals(listOf("Newsmax", "News Nation").sorted(), catalog.complete("news", emptySet()).second.sorted())
+        assertTrue(catalog.complete("nation", emptySet()).second.isEmpty())
+        val shown = com.avp.tv.ui.iptv.suggestions("ne", listOf("Netflix", "cnn"), groups, listOf("New Girl"), names)
+        assertEquals("Netflix", shown.first().text)
+        assertTrue(shown.first().recent)
+        assertEquals(1, shown.count { it.text == "News" })
+        assertEquals(listOf("Netflix", "cnn"), com.avp.tv.ui.iptv.suggestions("", listOf("Netflix", "cnn"), groups, emptyList(), names).map { it.text })
+    }
+
+    @Test fun recentSearchesKeepTheWholeWord() {
+        var recent = listOf("sport", "ne")
+        recent = com.avp.tv.ui.iptv.addRecentSearch(recent, " news ")
+        assertEquals(listOf("news", "sport"), recent)
+        recent = com.avp.tv.ui.iptv.addRecentSearch(recent, "Sport")
+        assertEquals(listOf("Sport", "news"), recent)
+        assertEquals(recent, com.avp.tv.ui.iptv.addRecentSearch(recent, "x"))
+        val many = (1000..1120).fold(emptyList<String>()) { list, i -> com.avp.tv.ui.iptv.addRecentSearch(list, "s$i") }
+        assertEquals(100, many.size)
+        assertEquals("s1120", many.first())
+    }
+
     private fun searchChannel(url: String) = com.avp.tv.data.iptv.IptvChannel(url, url, url, "US")
 
     @Test fun onlyLiveChannelsLoseTheirRunningTime() {

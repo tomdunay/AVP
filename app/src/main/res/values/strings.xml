@@ -465,6 +465,9 @@
     <!-- Pages -->
     <string name="nav_live_tv">Live TV</string>
     <string name="nav_library">Library</string>
+    <string name="clear_searches">Clear searches</string>
+    <string name="remove_search">Remove this search</string>
+    <string name="recent_searches">Recent searches</string>
     <string name="nav_search">Search</string>
     <string name="time_left_hours">%1$d h %2$d min left</string>
     <string name="time_left_minutes">%1$d min left</string>
@@ -520,7 +523,6 @@
     <string name="smart_channel_sort_sub">Channels you watch most move up the list, below the ones you keep at the top</string>
     <string name="key_space">Space</string>
     <string name="key_backspace">Backspace. Hold to clear</string>
-    <string name="key_keyboard">TV keyboard</string>
     <string name="status_works">Works</string>
     <string name="status_slow">Slow</string>
     <string name="status_offline">Offline</string>
@@ -603,8 +605,8 @@
     <string name="help_keep_video">Hold OK on it. In the list that opens, choose the line with the star. You will find it under “%1$s”.</string>
     <string name="help_keep_video_touch">Keep your finger on it. In the list that opens, tap the line with the star. You will find it under “%1$s”.</string>
     <string name="help_search_t">Find something by its name</string>
-    <string name="help_search">Choose “%1$s” at the top. Go to a letter and press OK, then the next one. Two letters are enough to start.</string>
-    <string name="help_search_touch">Tap “%1$s” at the top and type the name. Two letters are enough to start.</string>
+    <string name="help_search">Choose “%1$s” at the top. Go to a letter and press OK, then the next one. Two letters are enough to start. To save typing, press Right and choose one of the suggestions. Your last searches are below the letters. “Clear searches” removes them all. Hold OK on one to remove just that one. After watching, press Back to return to the same list.</string>
+    <string name="help_search_touch">Tap “%1$s” at the top and type the name. Two letters are enough to start. To save typing, tap one of the suggestions. After watching, press Back to return to the same list.</string>
     <string name="help_results_t">Open what you found</string>
     <string name="help_results">Press Right until you are in the list. Go to the one you want and press OK.</string>
     <string name="help_results_touch">Tap it in the list.</string>

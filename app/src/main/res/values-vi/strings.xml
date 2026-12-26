@@ -366,6 +366,9 @@
     <!-- Pages -->
     <string name="nav_live_tv">TV trực tiếp</string>
     <string name="nav_library">Thư viện</string>
+    <string name="clear_searches">Xóa tìm kiếm</string>
+    <string name="remove_search">Xóa mục này</string>
+    <string name="recent_searches">Tìm kiếm gần đây</string>
     <string name="nav_search">Tìm kiếm</string>
     <string name="time_left_hours">Còn %1$d giờ %2$d phút</string>
     <string name="time_left_minutes">Còn %1$d phút</string>
@@ -421,7 +424,6 @@
     <string name="smart_channel_sort_sub">Kênh bạn xem nhiều nhất sẽ lên trên, dưới các kênh được giữ ở đầu</string>
     <string name="key_space">Dấu cách</string>
     <string name="key_backspace">Xóa lùi. Giữ để xóa hết</string>
-    <string name="key_keyboard">Bàn phím TV</string>
     <string name="status_works">Hoạt động</string>
     <string name="status_slow">Chậm</string>
     <string name="status_offline">Ngoại tuyến</string>
@@ -504,8 +506,8 @@
     <string name="help_keep_video">Giữ OK trên mục đó. Trong danh sách mở ra, chọn dòng có ngôi sao. Bạn sẽ thấy nó trong “%1$s”.</string>
     <string name="help_keep_video_touch">Giữ ngón tay trên mục đó. Trong danh sách mở ra, chạm dòng có ngôi sao. Bạn sẽ thấy nó trong “%1$s”.</string>
     <string name="help_search_t">Tìm theo tên</string>
-    <string name="help_search">Chọn “%1$s” ở trên cùng. Đến một chữ cái rồi bấm OK, sau đó đến chữ tiếp theo. Chỉ cần hai chữ là bắt đầu tìm.</string>
-    <string name="help_search_touch">Chạm “%1$s” ở trên cùng rồi gõ tên. Chỉ cần hai chữ là bắt đầu tìm.</string>
+    <string name="help_search">Chọn “%1$s” ở trên cùng. Đến một chữ cái rồi bấm OK, sau đó đến chữ tiếp theo. Chỉ cần hai chữ là bắt đầu tìm. Để gõ ít hơn, bấm nút sang phải rồi chọn một gợi ý. Những lần tìm gần đây nằm bên dưới các chữ cái. “Xóa tìm kiếm” sẽ xóa hết. Giữ OK trên một mục để chỉ xóa mục đó. Xem xong, bấm Quay lại để trở về đúng danh sách đó.</string>
+    <string name="help_search_touch">Chạm “%1$s” ở trên cùng rồi gõ tên. Chỉ cần hai chữ là bắt đầu tìm. Để gõ ít hơn, chạm vào một gợi ý. Xem xong, bấm Quay lại để trở về đúng danh sách đó.</string>
     <string name="help_results_t">Mở mục đã tìm thấy</string>
     <string name="help_results">Bấm Phải cho đến khi vào danh sách. Đến mục bạn muốn rồi bấm OK.</string>
     <string name="help_results_touch">Chạm vào mục đó trong danh sách.</string>

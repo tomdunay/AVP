@@ -366,6 +366,9 @@
     <!-- Pages -->
     <string name="nav_live_tv">TV en direct</string>
     <string name="nav_library">Bibliothèque</string>
+    <string name="clear_searches">Effacer les recherches</string>
+    <string name="remove_search">Supprimer cette recherche</string>
+    <string name="recent_searches">Recherches récentes</string>
     <string name="nav_search">Rechercher</string>
     <string name="time_left_hours">%1$d h %2$d min restantes</string>
     <string name="time_left_minutes">%1$d min restantes</string>
@@ -421,7 +424,6 @@
     <string name="smart_channel_sort_sub">Les chaînes les plus regardées remontent dans la liste, sous celles gardées en haut</string>
     <string name="key_space">Espace</string>
     <string name="key_backspace">Retour arrière. Maintenir pour effacer</string>
-    <string name="key_keyboard">Clavier du téléviseur</string>
     <string name="status_works">Fonctionne</string>
     <string name="status_slow">Lente</string>
     <string name="status_offline">Hors ligne</string>
@@ -504,8 +506,8 @@
     <string name="help_keep_video">Maintenez OK dessus. Dans la liste qui s’ouvre, choisissez la ligne avec l’étoile. Vous le trouverez dans « %1$s ».</string>
     <string name="help_keep_video_touch">Laissez le doigt dessus. Dans la liste qui s’ouvre, touchez la ligne avec l’étoile. Vous le trouverez dans « %1$s ».</string>
     <string name="help_search_t">Trouver quelque chose par son nom</string>
-    <string name="help_search">Choisissez « %1$s » en haut. Allez sur une lettre et appuyez sur OK, puis la suivante. Deux lettres suffisent pour commencer.</string>
-    <string name="help_search_touch">Touchez « %1$s » en haut et tapez le nom. Deux lettres suffisent pour commencer.</string>
+    <string name="help_search">Choisissez « %1$s » en haut. Allez sur une lettre et appuyez sur OK, puis la suivante. Deux lettres suffisent pour commencer. Pour taper moins, appuyez à droite et choisissez une suggestion. Vos dernières recherches sont sous les lettres. « Effacer les recherches » les supprime toutes. Maintenez OK sur une recherche pour ne supprimer que celle-ci. Après avoir regardé, appuyez sur Retour pour retrouver la même liste.</string>
+    <string name="help_search_touch">Touchez « %1$s » en haut et tapez le nom. Deux lettres suffisent pour commencer. Pour taper moins, touchez une suggestion. Après avoir regardé, appuyez sur Retour pour retrouver la même liste.</string>
     <string name="help_results_t">Ouvrir ce que vous avez trouvé</string>
     <string name="help_results">Appuyez sur Droite jusqu’à la liste. Allez sur ce que vous voulez et appuyez sur OK.</string>
     <string name="help_results_touch">Touchez-le dans la liste.</string>

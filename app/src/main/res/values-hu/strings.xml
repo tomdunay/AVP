@@ -366,6 +366,9 @@
     <!-- Pages -->
     <string name="nav_live_tv">Élő TV</string>
     <string name="nav_library">Könyvtár</string>
+    <string name="clear_searches">Keresések törlése</string>
+    <string name="remove_search">Keresés eltávolítása</string>
+    <string name="recent_searches">Legutóbbi keresések</string>
     <string name="nav_search">Keresés</string>
     <string name="time_left_hours">%1$d ó %2$d p van hátra</string>
     <string name="time_left_minutes">%1$d perc van hátra</string>
@@ -421,7 +424,6 @@
     <string name="smart_channel_sort_sub">A legtöbbet nézett csatornák előrébb kerülnek, az elöl tartottak alá</string>
     <string name="key_space">Szóköz</string>
     <string name="key_backspace">Törlés. Tartsa nyomva az ürítéshez</string>
-    <string name="key_keyboard">A tévé billentyűzete</string>
     <string name="status_works">Működik</string>
     <string name="status_slow">Lassú</string>
     <string name="status_offline">Nem elérhető</string>
@@ -504,8 +506,8 @@
     <string name="help_keep_video">Tartsa rajta nyomva az OK gombot. A megnyíló listában válassza a csillagos sort. Itt találja meg: „%1$s”.</string>
     <string name="help_keep_video_touch">Tartsa rajta az ujját. A megnyíló listában koppintson a csillagos sorra. Itt találja meg: „%1$s”.</string>
     <string name="help_search_t">Keresés név alapján</string>
-    <string name="help_search">Válassza felül ezt: „%1$s”. Álljon egy betűre, és nyomja meg az OK gombot, majd jöhet a következő. Két betű már elég a kezdéshez.</string>
-    <string name="help_search_touch">Koppintson felül erre: „%1$s”, és írja be a nevet. Két betű már elég a kezdéshez.</string>
+    <string name="help_search">Válassza felül ezt: „%1$s”. Álljon egy betűre, és nyomja meg az OK gombot, majd jöhet a következő. Két betű már elég a kezdéshez. Hogy kevesebbet kelljen írnia, nyomja meg a jobbra gombot, és válasszon egy javaslatot. A legutóbbi keresései a betűk alatt vannak. A „Keresések törlése” gomb mindet törli. Egy keresésen tartsa lenyomva az OK gombot, ha csak azt szeretné törölni. Nézés után a Vissza gombbal ugyanahhoz a listához tér vissza.</string>
+    <string name="help_search_touch">Koppintson felül erre: „%1$s”, és írja be a nevet. Két betű már elég a kezdéshez. Hogy kevesebbet kelljen írnia, koppintson egy javaslatra. Nézés után a Vissza gombbal ugyanahhoz a listához tér vissza.</string>
     <string name="help_results_t">A találat megnyitása</string>
     <string name="help_results">Nyomja a Jobb gombot, amíg a listához ér. Álljon a kívánt sorra, és nyomja meg az OK gombot.</string>
     <string name="help_results_touch">Koppintson rá a listában.</string>

@@ -6,6 +6,8 @@ import com.avp.tv.data.iptv.ChannelLogos
 import com.avp.tv.data.iptv.ChannelWatch
 import com.avp.tv.ui.modern.topTab
 import com.avp.tv.ui.modern.startTab
+import com.avp.tv.ui.iptv.addRecentSearch
+import com.avp.tv.ui.modern.SearchResults
 import com.avp.tv.ui.modern.TopTab
 import kotlinx.coroutines.CancellationException
 import java.io.File
@@ -75,6 +77,9 @@ import java.util.UUID
 private const val OPENING_LAST = "opening_last_channel"
 private const val OPENING_LAST_MS = 10_000L
 
+/** Reading what is saved takes a fraction of this; the screen must not stay empty if it fails. */
+private const val FIRST_PAGE_MS = 3_000L
+
 class MainViewModel(application: Application) : AndroidViewModel(application), PrefWriter {
 
     private val app = application as AvpApplication
@@ -136,6 +141,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
     private val _helpOpen = MutableStateFlow(false)
     val helpOpen: StateFlow<Boolean> = _helpOpen.asStateFlow()
     val searchQuery = MutableStateFlow("")
+    internal val searchResults = SearchResults()
+    val recentSearches: StateFlow<List<String>> = settingsRepo.recentSearches.distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun forgetSearch(text: String) { viewModelScope.launch { settingsRepo.updateRecentSearches { it - text } } }
+    fun clearRecentSearches() { viewModelScope.launch { settingsRepo.updateRecentSearches { emptyList() } } }
+
+    /** Called when a suggestion is chosen or a result opened, not for every letter typed. */
+    fun rememberSearch() {
+        val query = searchQuery.value
+        viewModelScope.launch { settingsRepo.updateRecentSearches { addRecentSearch(it, query) } }
+    }
 
     private val _liveTab = MutableStateFlow(LiveTab.MINE)
     val liveTab: StateFlow<LiveTab> = _liveTab.asStateFlow()
@@ -249,15 +266,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
         }
         viewModelScope.launch {
             var lastShowHidden: Boolean? = null
+            var started = false
             settingsRepo.settingsFlow.collect { s ->
                 latestSettings = s
-                if (!_settingsLoaded.value) {
-                    _settingsLoaded.value = true
+                if (!started) {
+                    started = true
                     if (!s.passwordProtectEnabled || s.appPassword.isBlank()) {
                         _isAppUnlocked.value = true
                     }
-                    if (s.startOnLastChannel) startOnLastChannel()
-                    openTab(startTab(s.hiddenSections))
+                    viewModelScope.launch { openFirstPage(s) }
                 }
                 val hiddenChanged = lastShowHidden != null && lastShowHidden != s.showHiddenFiles
                 lastShowHidden = s.showHiddenFiles
@@ -283,17 +300,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
         }
     }
 
+    /** Nothing is drawn until the first page is chosen, so that no other page flashes by. */
+    private suspend fun openFirstPage(s: AppSettings) {
+        val start = startTab(s.hiddenSections)
+        if (start == TopTab.LIVE || s.startOnLastChannel) withTimeoutOrNull(FIRST_PAGE_MS) { home.first { it != null } }
+        if (start == TopTab.LIVE) openLiveTv() else openTab(start)
+        if (!s.startOnLastChannel) {
+            _settingsLoaded.value = true
+        } else if (_isAppUnlocked.value) {
+            openLastChannel()
+            _settingsLoaded.value = true
+        } else {
+            _settingsLoaded.value = true
+            _isAppUnlocked.first { it }
+            openLastChannel()
+        }
+    }
+
     /** Like a television: straight to the channel that was on last. Back leads to the usual first page. */
-    private fun startOnLastChannel() {
+    private fun openLastChannel() {
         val prefs = app.getSharedPreferences("startup", android.content.Context.MODE_PRIVATE)
         // A channel that took the app down must not do so on every start.
         if (prefs.getBoolean(OPENING_LAST, false)) return prefs.edit { remove(OPENING_LAST) }
+        val last = home.value?.recentChannels?.firstOrNull { !isVideoFileUrl(it.uri) } ?: return
+        if (_playbackSession.value != null) return
+        prefs.edit(commit = true) { putBoolean(OPENING_LAST, true) }
+        playRecentChannel(last)
         viewModelScope.launch {
-            _isAppUnlocked.first { it }
-            val last = home.first { it != null }?.recentChannels?.firstOrNull { !isVideoFileUrl(it.uri) } ?: return@launch
-            if (_playbackSession.value != null) return@launch
-            prefs.edit(commit = true) { putBoolean(OPENING_LAST, true) }
-            playRecentChannel(last)
             withTimeoutOrNull(OPENING_LAST_MS) { _playbackSession.first { it == null } }
             prefs.edit { remove(OPENING_LAST) }
         }
@@ -347,6 +380,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
     private fun closeSearch() {
         _searchOpen.value = false
         searchQuery.value = ""
+        searchResults.clear()
         focusMemory.remove("search")
         // Thousands of names: only keep them in memory while search is showing.
         if (indexJob?.isActive != true) _indexState.value = IndexState()
@@ -1655,6 +1689,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), P
         viewModelScope.launch {
             db.watchHistoryDao().clearAll()
             settingsRepo.clearChannelWatch()
+            settingsRepo.updateRecentSearches { emptyList() }
             withContext(Dispatchers.IO) { VideoFrames.clear(getApplication()) }
             showToast(str(R.string.watch_history_cleared))
         }
