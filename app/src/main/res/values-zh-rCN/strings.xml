@@ -349,6 +349,7 @@
     <string name="cancel_reconnect">取消重新连接</string>
     <string name="playback_stopped">已取消重新连接</string>
     <string name="still_buffering">仍在缓冲…</string>
+    <string name="previous_channel">上一个频道</string>
     <string name="next_channel">下一个频道</string>
     <string name="retry_playback">重试</string>
     <string name="skip_intro">跳过片头</string>
@@ -460,7 +461,7 @@
     <string name="help_pages">一直按向上键，直到到达屏幕顶部的名称。移到其中一个上，按 OK 键。</string>
     <string name="help_pages_touch">点一下屏幕顶部的任意名称。</string>
     <string name="help_change_t">换台</string>
-    <string name="help_change">按向左键或向右键。</string>
+    <string name="help_change">按向右键看下一个频道，按向左键看上一个频道。如果下方有按钮被选中，请先按返回键。</string>
     <string name="help_guide_t">查看频道列表</string>
     <string name="help_guide">按住 OK 键一秒钟。移到某个频道上，按 OK 键即可观看。</string>
     <string name="help_guide_touch">点一下屏幕，再点“%1$s”。</string>

@@ -349,6 +349,7 @@
     <string name="cancel_reconnect">Újracsatlakozás megszakítása</string>
     <string name="playback_stopped">Újracsatlakozás megszakítva</string>
     <string name="still_buffering">Még mindig pufferel…</string>
+    <string name="previous_channel">Előző csatorna</string>
     <string name="next_channel">Következő csatorna</string>
     <string name="retry_playback">Újra</string>
     <string name="skip_intro">Intró átugrása</string>
@@ -460,7 +461,7 @@
     <string name="help_pages">Nyomja a Fel gombot, amíg a képernyő tetején lévő nevekhez ér. Álljon az egyikre, és nyomja meg az OK gombot.</string>
     <string name="help_pages_touch">Koppintson a képernyő tetején lévő nevek egyikére.</string>
     <string name="help_change_t">Csatornaváltás</string>
-    <string name="help_change">Nyomja meg a Bal vagy a Jobb gombot.</string>
+    <string name="help_change">A Jobb gomb a következő, a Bal gomb az előző csatornára vált. Ha lent egy gomb ki van jelölve, előbb nyomja meg a Vissza gombot.</string>
     <string name="help_guide_t">Csatornák listája</string>
     <string name="help_guide">Tartsa nyomva az OK gombot egy másodpercig. Álljon egy csatornára, és az OK gombbal indítsa el.</string>
     <string name="help_guide_touch">Koppintson a képernyőre, majd erre: „%1$s”.</string>

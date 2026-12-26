@@ -8,8 +8,10 @@ import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,6 +34,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -49,6 +53,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -81,18 +86,46 @@ internal val HudBottomScrimBrush = Brush.verticalGradient(
     0f to Color.Transparent, 0.25f to Color(0x99030911), 0.66f to Color(0xDF030911), 1f to Color(0xF7030911)
 )
 
-/** Takes the place of the progress bar on live TV, where there is nothing to seek in. */
+/**
+ * Takes the place of the progress bar on live TV, where there is nothing to seek in.
+ * [arrowsChange] shows what Left and Right do, for as long as they change the channel.
+ */
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-internal fun LiveBar(modifier: Modifier = Modifier) {
+internal fun LiveBar(arrowsChange: Boolean, modifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth().height(38.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-        val line = Modifier.weight(1f).height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.22f))
-        Box(line)
+        val line = Modifier.height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.22f))
+        // Equal halves keep LIVE in the middle, however long the two names are.
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            AnimatedVisibility(arrowsChange, enter = HudEnter + expandHorizontally(), exit = HudExit + shrinkHorizontally()) {
+                Row(Modifier.padding(end = 14.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                    ArrowHint(Icons.AutoMirrored.Rounded.ArrowBack)
+                    ArrowHint(str(R.string.previous_channel))
+                }
+            }
+            Box(line.weight(1f))
+        }
         Text(str(R.string.badge_live), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
             color = Color.White.copy(alpha = 0.7f))
-        Box(line)
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Box(line.weight(1f))
+            AnimatedVisibility(arrowsChange, enter = HudEnter + expandHorizontally(), exit = HudExit + shrinkHorizontally()) {
+                Row(Modifier.padding(start = 14.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                    ArrowHint(str(R.string.next_channel))
+                    ArrowHint(Icons.AutoMirrored.Rounded.ArrowForward)
+                }
+            }
+        }
     }
 }
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun ArrowHint(text: String) = Text(text, style = MaterialTheme.typography.labelLarge, color = Color.White, maxLines = 1)
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun ArrowHint(icon: ImageVector) = Icon(icon, null, Modifier.size(20.dp), tint = Color.White)
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable

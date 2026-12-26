@@ -349,6 +349,7 @@
     <string name="cancel_reconnect">Anulează reconectarea</string>
     <string name="playback_stopped">Reconectare anulată</string>
     <string name="still_buffering">Încă se încarcă…</string>
+    <string name="previous_channel">Canalul anterior</string>
     <string name="next_channel">Canalul următor</string>
     <string name="retry_playback">Reîncearcă</string>
     <string name="skip_intro">Omite introul</string>
@@ -460,7 +461,7 @@
     <string name="help_pages">Apasă Sus până ajungi la numele din partea de sus a ecranului. Alege unul și apasă OK.</string>
     <string name="help_pages_touch">Atinge unul dintre numele din partea de sus a ecranului.</string>
     <string name="help_change_t">Schimbă canalul</string>
-    <string name="help_change">Apasă Stânga sau Dreapta.</string>
+    <string name="help_change">Apasă Dreapta pentru canalul următor și Stânga pentru cel anterior. Dacă un buton de jos este selectat, apasă mai întâi Înapoi.</string>
     <string name="help_guide_t">Vezi lista de canale</string>
     <string name="help_guide">Ține apăsat OK o secundă. Mergi la un canal și apasă OK ca să-l vezi.</string>
     <string name="help_guide_touch">Atinge ecranul, apoi „%1$s”.</string>

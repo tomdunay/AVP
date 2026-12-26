@@ -96,6 +96,7 @@ import com.avp.tv.R
 import com.avp.tv.data.model.FileFormatUtils
 import com.avp.tv.data.prefs.AppSettings
 import com.avp.tv.i18n.str
+import com.avp.tv.ui.modern.isTv
 import com.avp.tv.ui.PlaybackSession
 import com.avp.tv.ui.browser.VideoFrames
 import com.avp.tv.ui.components.AvpTextPill
@@ -699,6 +700,7 @@ fun PlayerScreen(
     // Focus management when toggling HUD:
     // Keep focus on root container so NO button is highlighted/selected by default;
     // pressing Left/Right/Down immediately enters the HUD button row on the very first try!
+    val onTv = remember { context.isTv }
     var isRootFocused by remember { mutableStateOf(false) }
 
     LaunchedEffect(hud.showControls, isPipMode, isLocked) {
@@ -1567,7 +1569,9 @@ fun PlayerScreen(
                     PlaybackDeck(
                         modifier = Modifier.align(Alignment.BottomCenter),
                         timeline = {
-                            if (isLiveChannel(session)) LiveBar() else InteractiveScrubBar(
+                            if (isLiveChannel(session)) LiveBar(
+                                arrowsChange = onTv && isRootFocused && arrowsSurf(session)
+                            ) else InteractiveScrubBar(
                                 positionFlow = controller.positionMs,
                                 scrubTargetMs = scrubTargetMs,
                                 originProgress = originProgress,

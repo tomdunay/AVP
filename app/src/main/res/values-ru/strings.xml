@@ -349,6 +349,7 @@
     <string name="cancel_reconnect">Отменить переподключение</string>
     <string name="playback_stopped">Переподключение отменено</string>
     <string name="still_buffering">Буферизация продолжается…</string>
+    <string name="previous_channel">Предыдущий канал</string>
     <string name="next_channel">Следующий канал</string>
     <string name="retry_playback">Повторить</string>
     <string name="skip_intro">Пропустить заставку</string>
@@ -460,7 +461,7 @@
     <string name="help_pages">Нажимайте «Вверх», пока не дойдёте до названий вверху экрана. Выберите одно и нажмите OK.</string>
     <string name="help_pages_touch">Коснитесь одного из названий вверху экрана.</string>
     <string name="help_change_t">Как переключить канал</string>
-    <string name="help_change">Нажмите «Влево» или «Вправо».</string>
+    <string name="help_change">Нажмите «Вправо» для следующего канала и «Влево» для предыдущего. Если внизу выделена кнопка, сначала нажмите «Назад».</string>
     <string name="help_guide_t">Как увидеть список каналов</string>
     <string name="help_guide">Удерживайте OK одну секунду. Перейдите к каналу и нажмите OK, чтобы смотреть.</string>
     <string name="help_guide_touch">Коснитесь экрана, затем «%1$s».</string>

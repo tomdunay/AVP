@@ -349,6 +349,7 @@
     <string name="cancel_reconnect">Annuler la reconnexion</string>
     <string name="playback_stopped">Reconnexion annulée</string>
     <string name="still_buffering">Mise en mémoire tampon toujours en cours…</string>
+    <string name="previous_channel">Chaîne précédente</string>
     <string name="next_channel">Chaîne suivante</string>
     <string name="retry_playback">Réessayer</string>
     <string name="skip_intro">Passer l\'intro</string>
@@ -460,7 +461,7 @@
     <string name="help_pages">Appuyez sur Haut jusqu’aux noms en haut de l’écran. Allez sur l’un d’eux et appuyez sur OK.</string>
     <string name="help_pages_touch">Touchez l’un des noms en haut de l’écran.</string>
     <string name="help_change_t">Changer de chaîne</string>
-    <string name="help_change">Appuyez sur Gauche ou Droite.</string>
+    <string name="help_change">Appuyez sur Droite pour la chaîne suivante et sur Gauche pour la précédente. Si un bouton en bas est sélectionné, appuyez d’abord sur Retour.</string>
     <string name="help_guide_t">Voir la liste des chaînes</string>
     <string name="help_guide">Maintenez OK une seconde. Allez sur une chaîne et appuyez sur OK pour la regarder.</string>
     <string name="help_guide_touch">Touchez l’écran, puis « %1$s ».</string>

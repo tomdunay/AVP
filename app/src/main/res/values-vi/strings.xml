@@ -349,6 +349,7 @@
     <string name="cancel_reconnect">Hủy kết nối lại</string>
     <string name="playback_stopped">Đã hủy kết nối lại</string>
     <string name="still_buffering">Vẫn đang tải đệm…</string>
+    <string name="previous_channel">Kênh trước</string>
     <string name="next_channel">Kênh tiếp theo</string>
     <string name="retry_playback">Thử lại</string>
     <string name="skip_intro">Bỏ qua đoạn mở đầu</string>
@@ -460,7 +461,7 @@
     <string name="help_pages">Bấm Lên cho đến khi tới các tên ở đầu màn hình. Đến một tên rồi bấm OK.</string>
     <string name="help_pages_touch">Chạm vào một trong các tên ở đầu màn hình.</string>
     <string name="help_change_t">Đổi kênh</string>
-    <string name="help_change">Bấm Trái hoặc Phải.</string>
+    <string name="help_change">Bấm Phải để sang kênh tiếp theo, bấm Trái để về kênh trước. Nếu một nút ở dưới đang được chọn, hãy bấm Quay lại trước.</string>
     <string name="help_guide_t">Xem danh sách kênh</string>
     <string name="help_guide">Giữ OK một giây. Đến một kênh rồi bấm OK để xem.</string>
     <string name="help_guide_touch">Chạm vào màn hình, rồi chạm “%1$s”.</string>

@@ -292,6 +292,7 @@
     <string name="cancel_reconnect">Cancel reconnection</string>
     <string name="playback_stopped">Reconnection cancelled</string>
     <string name="still_buffering">Still buffering…</string>
+    <string name="previous_channel">Previous Channel</string>
     <string name="next_channel">Next Channel</string>
     <string name="retry_playback">Retry</string>
     <string name="buffering_pct">Buffering %1$d%%</string>
@@ -559,7 +560,7 @@
     <string name="help_pages">Press Up until you reach the names at the top of the screen. Go to one and press OK.</string>
     <string name="help_pages_touch">Tap one of the names at the top of the screen.</string>
     <string name="help_change_t">Change the channel</string>
-    <string name="help_change">Press Left or Right.</string>
+    <string name="help_change">Press Right for the next channel and Left for the previous one. If a button at the bottom is selected, press Back first.</string>
     <string name="help_guide_t">See the list of channels</string>
     <string name="help_guide">Hold OK for one second. Go to a channel and press OK to watch it.</string>
     <string name="help_guide_touch">Tap the screen, then tap “%1$s”.</string>
